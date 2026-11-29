@@ -446,7 +446,13 @@ export function project(root) {
         : {},
     // The key as written beside the map above, and the lines the parser could
     // not read, for `plans check`: the file is parsed once.
-    written: { deny: front.deny, executors: front.executors, resources: front.resources, unread },
+    written: {
+      deny: front.deny,
+      executors: front.executors,
+      resources: front.resources,
+      daily: front.daily,
+      unread,
+    },
     // How many executors build at once, each in its own worktree: a whole
     // number, 1 by default.
     executors: executorsOf(front.executors),
@@ -457,6 +463,9 @@ export function project(root) {
     // The context, in tokens, above which a finished session retires, by
     // agent and by whether the work waiting is related to its own.
     reuse: reuseOf(front.reuse),
+    // The prompt the queue gives the assistant chat once a day
+    // (decisions.md#daily-prompt): `{ prompt, at, minutes }`, or null.
+    daily: dailyOf(front.daily),
     // The reviews before a push: all three in the full form, none in the
     // compact form, unless the project names its own.
     reviews: front.reviews
@@ -568,6 +577,30 @@ function reuseOf(value) {
   };
 }
 
+/** The time of day a `daily` prompt is given when its key gives none, by the machine's clock. */
+export const DAILY_AT = "07:00";
+
+/**
+ * The `daily` key as `{ prompt, at, minutes }` (decisions.md#daily-prompt):
+ * a non-empty string is the prompt, given at `DAILY_AT`; a map gives its
+ * `prompt` and `at`, each a one-item list from the parser. `at` is `hh:mm`
+ * (`6:30` read as `06:30`), `minutes` since midnight; an `at` that is no time
+ * of day is `DAILY_AT`, which `plans check` says. Null with no prompt.
+ */
+export function dailyOf(value) {
+  const text = (one) => (Array.isArray(one) ? one.join(" ") : String(one ?? "")).trim();
+  const map = value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  const prompt = map ? text(map.prompt) : typeof value === "string" ? value.trim() : "";
+  if (!prompt) return null;
+  const time = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(map ? text(map.at) : "");
+  const [hours, mins] = time ? [Number(time[1]), Number(time[2])] : DAILY_AT.split(":").map(Number);
+  return {
+    prompt,
+    at: `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}`,
+    minutes: hours * 60 + mins,
+  };
+}
+
 /** The starter file `plans init` writes, for a project with none. */
 export function starter(root) {
   return `---
@@ -592,6 +625,7 @@ branch: ${defaultBranch(root, { checkedOut: true })}
 # resources:                # heavy steps only so many executors run at once; a step takes a slot with plans hold
 #   browser: 1
 # reuse: 200000 # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts; a map's assistant (150000) is where the assistant chat is compacted
+# daily: /file-reports   a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 # reviews:               the reviews before a push: plan, code-review, codex, or a plugin skill; omit for all three
 #   - code-review
 ---

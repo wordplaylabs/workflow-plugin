@@ -29,6 +29,10 @@
 //                            --timer, the end timer each stop arms an hour on
 //   plan-queue.mjs hold      `plans hold`: a heavy step run when a slot of
 //                            its resource is free (decisions.md#resource-slots)
+//   plan-queue.mjs daily     `plans daily`: the project file's daily prompt
+//                            given to the assistant chat when it is due; with
+//                            --timer, the timer that gives it with nobody
+//                            there (decisions.md#daily-prompt)
 //   plan-queue.mjs pause | resume | sync | init
 //   plan-queue.mjs help      the usage, on stdout; any other word: named on
 //                            stderr with the usage, exit 2
@@ -101,6 +105,8 @@ import {
   PROJECT_FILE,
   QUEUE_KINDS,
   checkoutOf,
+  DAILY_AT,
+  dailyOf,
   compiles,
   connectorAlone,
   couldNameMcp,
@@ -234,6 +240,9 @@ const files = {
   // file of the queue's own, which no older copy of the hooks writes
   // (decisions.md#one-chat).
   assistantCopy: () => join(root, ".claude", "assistant.copy.json"),
+  // The daily prompt's last give, its tries and its timer
+  // (decisions.md#daily-prompt): `{ given, tried, timer, giving }`.
+  daily: () => join(root, ".claude", "assistant.daily.json"),
 };
 
 /** What `plans` says, and `plans start` refuses with, in a project with no project file. */
@@ -4142,7 +4151,7 @@ export function start(paths, options = {}) {
   // files, so the executor it starts finds the checkout clean.
   const synced = options.dry
     ? ""
-    : options.timer || options.at > Date.now()
+    : options.timer || options.daily || options.at > Date.now()
       ? ignoreQueueFiles(primaryCheckout())
       : sync({ fetch: !options.replace });
   // **A usage reset starts as many as are free** (decisions.md#executor-pool):
@@ -4188,8 +4197,12 @@ export function start(paths, options = {}) {
       said = `${said}\n${startHere(rest, { ...next, passed, going, leased: started, again: true, out, lately })}`;
     }
   }
-  // **The listener is armed with a start** (decisions.md#github-webhook).
-  if (!options.dry) armWebhook().catch(() => {});
+  // **The listener is armed with a start** (decisions.md#github-webhook), and
+  // the daily prompt's timer (decisions.md#daily-prompt).
+  if (!options.dry) {
+    armWebhook().catch(() => {});
+    if (!options.daily) armDailySafely();
+  }
   return synced ? `${synced}\n${said}` : said;
 }
 
@@ -5174,6 +5187,7 @@ function startHere(
     again = false,
     out = {},
     lately = [],
+    daily = false,
   } = {},
 ) {
   if (!proj().found) return NO_PROJECT;
@@ -5595,7 +5609,9 @@ function startHere(
         ? replace
           ? copiedPrompt(decision.name, replace)
           : !paths.length
-            ? openedPrompt(starterName(live))
+            ? daily
+              ? dailyPrompt()
+              : openedPrompt(starterName(live))
             : isNote(paths[0])
               ? githubPrompt(paths[0])
               : assistantPrompt(paths[0])
@@ -5930,7 +5946,9 @@ function startHere(
   out.started = { name, path: paths[0], number: tree ? number : 0 };
   const what = paths.length
     ? `was started on: ${paths.join(", ")}${tree ? `, in ${basename(tree)}` : ""}`
-    : `was opened for ${owner()}`;
+    : daily
+      ? "was opened for the daily prompt"
+      : `was opened for ${owner()}`;
   return [
     `${name} ${what}.${unread}${decision.note ? ` ${decision.note}` : ""}${pastWords ? ` ${pastWords}` : ""}`,
     ...retiredWords,
@@ -6741,6 +6759,8 @@ export function list({ all = false, live, related = true, readers = null } = {})
       }).filter((one) => one.status !== "not running")
     : [];
   if (assistants.length) out.push(sessionsLine("assistant", assistants));
+  // **The daily prompt's line** (decisions.md#daily-prompt).
+  if (proj().found && proj().daily) out.push(dailyLine());
   const versions = versionLine(live);
   if (versions) out.push(versions);
   // **The webhook's line**, in a project with issues
@@ -8854,6 +8874,8 @@ function hook(mode, input) {
   if (mode === "session") {
     // Not awaited: the process stays up the port's check, at most 300 ms.
     armWebhook().catch(() => {});
+    // **A chat's start arms the daily prompt's timer** (decisions.md#daily-prompt).
+    armDailySafely();
     // One JSON object a start: the app's line waits for a start without the agent's.
     if (!saidAgent) sayApp(input);
     return;
@@ -10324,6 +10346,56 @@ export function relayResult(out) {
 }
 
 /**
+ * One one-shot run of Claude, from the temp folder with the message tool
+ * alone, that sends `text` to the chat at `address`
+ * (decisions.md#note-sent-to-open-chat): `{ ok: true }`, or `{ ok: false,
+ * why }`, the why the run's timeout, its error or the tool result's words.
+ */
+function relay(address, text) {
+  const { WORKFLOW_ROOT: _root, CLAUDE_PROJECT_DIR: _dir, ...env } = process.env;
+  const ran = spawnSync(
+    claudeBin(),
+    [
+      "-p",
+      "--model",
+      "haiku",
+      "--tools",
+      "SendMessage",
+      "--allowedTools",
+      "SendMessage",
+      "--no-session-persistence",
+      "--strict-mcp-config",
+      "--disable-slash-commands",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--system-prompt",
+      RELAY_PROMPT,
+      `Recipient: ${address}\nText:\n${text}`,
+    ],
+    {
+      // No project's hooks or `agent` setting apply in the temp folder.
+      cwd: tmpdir(),
+      env,
+      encoding: "utf8",
+      timeout: TELL_TIMEOUT,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  const result = relayResult(ran.stdout);
+  if (result.ok) return { ok: true };
+  return {
+    ok: false,
+    why:
+      ran.error?.code === "ETIMEDOUT"
+        ? `no answer in ${TELL_TIMEOUT / 1000} seconds`
+        : ran.error
+          ? ran.error.message
+          : result.why || "no tool result",
+  };
+}
+
+/**
  * **A note reaches an open assistant chat by a message the queue sends
  * itself** (decisions.md#note-sent-to-open-chat): when a note waits untold,
  * one one-shot run of Claude, from the temp folder with the message tool
@@ -10347,47 +10419,12 @@ export function tellAssistant({ dry = false, live, now = Date.now() } = {}) {
   let why = "";
   if (!chat.address) why = `no address for ${name}`;
   else {
-    const { WORKFLOW_ROOT: _root, CLAUDE_PROJECT_DIR: _dir, ...env } = process.env;
-    const ran = spawnSync(
-      claudeBin(),
-      [
-        "-p",
-        "--model",
-        "haiku",
-        "--tools",
-        "SendMessage",
-        "--allowedTools",
-        "SendMessage",
-        "--no-session-persistence",
-        "--strict-mcp-config",
-        "--disable-slash-commands",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--system-prompt",
-        RELAY_PROMPT,
-        `Recipient: ${chat.address}\nText:\n${noteMessage(path, { agent: chat.agent })}`,
-      ],
-      {
-        // No project's hooks or `agent` setting apply in the temp folder.
-        cwd: tmpdir(),
-        env,
-        encoding: "utf8",
-        timeout: TELL_TIMEOUT,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    const result = relayResult(ran.stdout);
-    if (result.ok) {
+    const sent = relay(chat.address, noteMessage(path, { agent: chat.agent }));
+    if (sent.ok) {
       markTold(name, now, versions);
       return `GitHub: ${name} was sent ${path}.`;
     }
-    why =
-      ran.error?.code === "ETIMEDOUT"
-        ? `no answer in ${TELL_TIMEOUT / 1000} seconds`
-        : ran.error
-          ? ran.error.message
-          : result.why || "no tool result";
+    why = sent.why;
   }
   const told = readTold();
   const before = told[path];
@@ -10396,6 +10433,307 @@ export function tellAssistant({ dry = false, live, now = Date.now() } = {}) {
   told[path] = { mtime, at: now, to: name, session, ok: false, tries, why };
   writeJson(files.githubTold(), told);
   return `GitHub: ${name} could not be sent ${path}: ${why}; ${tries < TELL_TRIES ? "tried again in a minute" : "plans lists it"}.`;
+}
+
+/**
+ * **The daily prompt's clock**: the tests' `WORKFLOW_NOW`, else now, read by
+ * the daily functions alone.
+ */
+function dailyNow() {
+  return Number(process.env.WORKFLOW_NOW) || Date.now();
+}
+
+/**
+ * **A daily prompt is due once its time has passed with nothing given
+ * since** (decisions.md#daily-prompt), systemd's `Persistent=` rule: `last`
+ * the latest instant of that time of day at or before `now`, built by the
+ * calendar so a clock change keeps the hour; `next` is `now` when due, else
+ * the same time a calendar day after `last`. Never given, it is due at once.
+ */
+export function dailyDue({ now, given = 0, minutes }) {
+  const day = new Date(now);
+  const at = (offset) =>
+    new Date(day.getFullYear(), day.getMonth(), day.getDate() + offset, 0, minutes).getTime();
+  const last = at(0) <= now ? at(0) : at(-1);
+  const due = !(given >= last);
+  const after = new Date(last);
+  const following = new Date(
+    after.getFullYear(),
+    after.getMonth(),
+    after.getDate() + 1,
+    0,
+    minutes,
+  ).getTime();
+  return { last, due, next: due ? now : following, following };
+}
+
+/** The command line of the daily prompt's timer. */
+const DAILY_TIMER = /plan-queue\.mjs daily --timer /;
+/** The command line of a run giving it: the timer's, or `plans daily`'s. */
+const DAILY_GIVING = /(plan-queue\.mjs|plans) daily\b/;
+
+/** What `plans daily` says with no `daily` key. */
+const NO_DAILY = `No daily prompt here: the daily key of ${PROJECT_FILE} names one.`;
+const DAILY_HELD = "The daily prompt is held while the queue is paused.";
+const DAILY_BUSY = "The daily prompt is being given by another run at this moment.";
+
+/** The start prompt and a message's first line: the path and what it is. */
+export function dailyPrompt() {
+  return `Daily: ${PROJECT_FILE}.`;
+}
+
+/**
+ * The message an open assistant chat is sent for the daily prompt: the line,
+ * what to read, and, to a chat the queue has not seen run the assistant's
+ * agent, the line asking it to tell the owner. Never the prompt itself: the
+ * chat reads it from the project file.
+ */
+export function dailyMessage({ agent = true, pluginRoot = join(here, "..") } = {}) {
+  return [
+    dailyPrompt(),
+    `From this project's queue, not a person: the project file's \`daily\` key names a prompt this chat is given once a day. Read "The daily prompt" in ${join(pluginRoot, "docs", "handing-on.md")} and do as it says.`,
+    ...(agent
+      ? []
+      : [
+          `If your instructions hold no heading "What crosses chats", this chat has the assistant's name and not its instructions: do nothing with this, and tell ${owner()} in a line that it was opened before this project's chats opened as the assistant, and that a new chat opened here has them.`,
+        ]),
+  ].join("\n");
+}
+
+function readDaily() {
+  const record = readJson(files.daily());
+  return record && typeof record === "object" ? record : {};
+}
+
+/** Changes the record under its guard, so a timer's write never drops a give's. */
+function patchDaily(change) {
+  const guard = `${files.daily()}.guard`;
+  const guarded = takeGuard(guard);
+  try {
+    writeJson(files.daily(), change(readDaily()));
+  } finally {
+    if (guarded) rmSync(guard, { force: true });
+  }
+}
+
+/** A time and a day as the queue's lines say them: "07:00 on 30 November". */
+function atOn(at) {
+  return `${hhmm(at)} on ${dayMonth(at)}`;
+}
+
+/**
+ * **The daily prompt's timer** (decisions.md#daily-prompt): `plan-queue.mjs
+ * daily --timer <at>`, detached, its pid and time in the record, at `at` or,
+ * with none, when it is next due. Nothing without a `daily` key, in the
+ * compact form or while paused. A live timer is left alone when it is the run
+ * giving it, or set for the time wanted and not over a minute past (one that
+ * slept through a suspend is replaced); while it is due, a timer up to a try's
+ * ten minutes on stands, so a chat's start keeps a retry's pace. In the tests
+ * the log records `daily at <at>` and a timer with no pid stands for a live one.
+ */
+function armDaily({ at, now = dailyNow() } = {}) {
+  projectRead = null;
+  const daily = proj().daily;
+  if (!proj().found || proj().form === "compact" || !daily || pausedSince()) return;
+  const record = readDaily();
+  const due = dailyDue({ now, given: record.given?.at || 0, minutes: daily.minutes });
+  const want = at ?? due.next;
+  const timer = record.timer;
+  const logged = Boolean(process.env.WORKFLOW_STOP_LOG);
+  const alive =
+    timer &&
+    timer.pid !== process.pid &&
+    (logged ? !timer.pid : DAILY_TIMER.test(commandOf(timer.pid)));
+  const fits =
+    timer &&
+    now - timer.at <= MINUTE &&
+    (timer.at === want || (at === undefined && due.due && timer.at <= now + AGAIN_LATER));
+  if (alive && ((timer.pid && timer.pid === record.giving) || fits)) return;
+  if (timer?.pid) killTimer(timer.pid, DAILY_TIMER);
+  let pid = null;
+  if (logged) appendFileSync(process.env.WORKFLOW_STOP_LOG, `daily at ${want}\n`);
+  else
+    pid = detached(
+      process.execPath,
+      [join(here, "plan-queue.mjs"), "daily", "--timer", String(want)],
+      // The timer runs as the command, so its root is said: this project's.
+      { ...process.env, WORKFLOW_ROOT: root },
+    );
+  patchDaily((one) => ({ ...one, timer: { pid, at: want } }));
+}
+
+/** Arms the timer, and breaks nothing when the record cannot be written. */
+function armDailySafely(options) {
+  try {
+    armDaily(options);
+  } catch {
+    // The next chat's start, `plans` or start arms it.
+  }
+}
+
+/**
+ * The pause's part: the timer killed and taken out of the record, unless it is
+ * the run giving it at this moment, which records what it gave and arms nothing
+ * while paused (Codex C1).
+ */
+function holdDaily() {
+  const record = readDaily();
+  if (!record.timer) return;
+  if (record.timer.pid !== record.giving) killTimer(record.timer.pid, DAILY_TIMER);
+  patchDaily(({ timer: _timer, ...rest }) => rest);
+}
+
+/**
+ * **The daily prompt given** (decisions.md#daily-prompt): when it is due, one
+ * message to the open assistant chat, sent as a note is, or, with none open,
+ * an assistant chat opened on it; five failed sends to one chat and none
+ * more before the next day's time. The line `plans daily` prints. The project
+ * is read afresh, since a timer has slept since its start.
+ */
+export function giveDaily({ now = dailyNow() } = {}) {
+  projectRead = null;
+  if (!proj().found) return NO_PROJECT;
+  if (proj().form === "compact") return COMPACT;
+  const daily = proj().daily;
+  if (!daily) return NO_DAILY;
+  if (pausedSince()) return DAILY_HELD;
+  // One run gives it at a time: its pid in the record while it gives; a guard
+  // not taken is another run's at this moment (Codex C5).
+  const guard = `${files.daily()}.guard`;
+  if (!takeGuard(guard)) return DAILY_BUSY;
+  try {
+    const record = readDaily();
+    const other = record.giving;
+    if (other && other !== process.pid && pidAlive(other) && DAILY_GIVING.test(commandOf(other)))
+      return DAILY_BUSY;
+    writeJson(files.daily(), { ...record, giving: process.pid });
+  } finally {
+    rmSync(guard, { force: true });
+  }
+  try {
+    return giveDue(daily, now);
+  } finally {
+    patchDaily((one) => {
+      if (one.giving !== process.pid) return one;
+      const { giving: _giving, ...rest } = one;
+      return rest;
+    });
+  }
+}
+
+/** `giveDaily`'s give, its record written and its next timer armed. */
+function giveDue(daily, now) {
+  const record = readDaily();
+  const due = dailyDue({ now, given: record.given?.at || 0, minutes: daily.minutes });
+  if (!due.due) {
+    armDailySafely({ now });
+    return dailyLine(now);
+  }
+  const again = now + AGAIN_LATER;
+  // A try: counted when a send was made, its why kept for `plans`.
+  const tried = (why, session = "", counted = false) => {
+    const before = readDaily().tried;
+    const same = before && before.for === due.last && before.session === session;
+    const tries = (same ? before.tries || 0 : 0) + (counted ? 1 : 0);
+    patchDaily((one) => ({
+      ...one,
+      tried: { for: due.last, session, tries, why, at: now },
+    }));
+    const spent = tries >= TELL_TRIES;
+    armDailySafely({ at: spent ? due.following : again, now });
+    return spent ? `not sent again before ${atOn(due.following)}` : `tried again at ${hhmm(again)}`;
+  };
+  const given = (to, how) => {
+    patchDaily(({ tried: _tried, ...one }) => ({ ...one, given: { at: now, to, how } }));
+    armDailySafely({ at: dailyDue({ now, given: now, minutes: daily.minutes }).next, now });
+  };
+  const live = liveSessions({ fresh: true });
+  if (!live)
+    return `Daily: claude agents could not be read; ${tried("claude agents could not be read")}.`;
+  const chat = assistantChat(live);
+  if (chat) {
+    const name = `${chat.row.name} [${String(chat.row.sessionId).slice(0, 8)}]`;
+    const session = chat.row.sessionId;
+    if (!chat.address)
+      return `Daily: ${name} could not be sent the daily prompt: no address for ${chat.row.name}; ${tried(`no address for ${chat.row.name}`, session)}.`;
+    const before = record.tried;
+    if (
+      before &&
+      before.for === due.last &&
+      before.session === session &&
+      (before.tries || 0) >= TELL_TRIES
+    ) {
+      armDailySafely({ at: due.following, now });
+      return `Daily: ${name} could not be sent the daily prompt: ${before.why}; not sent again before ${atOn(due.following)}.`;
+    }
+    const sent = relay(chat.address, dailyMessage({ agent: chat.agent }));
+    if (sent.ok) {
+      given(chat.row.name, "sent");
+      return `Daily: ${name} was sent the daily prompt.`;
+    }
+    return `Daily: ${name} could not be sent the daily prompt: ${sent.why}; ${tried(sent.why, session, true)}.`;
+  }
+  // **Five failed launches and none more before the next day's time**, as
+  // five failed sends (/code-review); a refusal or a deferral makes no call
+  // and is not counted.
+  const before = record.tried;
+  if (before && before.for === due.last && !before.session && (before.tries || 0) >= TELL_TRIES) {
+    armDailySafely({ at: due.following, now });
+    return `Daily: no assistant chat was opened: ${before.why}; not sent again before ${atOn(due.following)}.`;
+  }
+  // A daily open moves no checkout: nobody is watching it (/code-review).
+  const said = start([], { agent: "assistant", daily: true });
+  const opened = said.split("\n").find((line) => / was opened for /.test(line));
+  if (opened && !/ was not started: /.test(opened)) {
+    given(opened.split(" was opened for ")[0], "opened");
+    return said;
+  }
+  // The start's own line: a sync's line may come before it.
+  const line = (said.trim().split("\n").at(-1) || "").trim().replace(/\.$/, "");
+  return `Daily: no assistant chat was opened: ${line}; ${tried(line, "", / was not started: /.test(line))}.`;
+}
+
+/**
+ * **What `plans` says of the daily prompt** (decisions.md#daily-prompt): its
+ * prompt and time, when it was last given and to whom, and what comes next:
+ * the pause, the tries since its time, or the next give.
+ */
+export function dailyLine(now = dailyNow()) {
+  const daily = proj().daily;
+  if (!daily) return "";
+  const record = readDaily();
+  const prompt = daily.prompt.length > 60 ? `${daily.prompt.slice(0, 60)}…` : daily.prompt;
+  const given = record.given;
+  const middle = given
+    ? `last given at ${atOn(given.at)} to ${given.to}${given.how === "opened" ? ", opened for it" : ""}`
+    : "not given yet";
+  const due = dailyDue({ now, given: given?.at || 0, minutes: daily.minutes });
+  const tried = record.tried;
+  let end;
+  if (pausedSince()) end = "held while the queue is paused";
+  else if (due.due && tried && tried.for === due.last) {
+    const tries = tried.tries || 0;
+    const count = tries ? ` (${tries} ${tries === 1 ? "try" : "tries"})` : "";
+    end = `not given since: ${tried.why}${count}, ${
+      tries >= TELL_TRIES
+        ? `not sent again before ${atOn(due.following)}`
+        : `tried again at ${hhmm(record.timer?.at ?? tried.at + AGAIN_LATER)}`
+    }`;
+  } else end = `next at ${atOn(record.timer?.at ?? due.next)}`;
+  return `The daily prompt: ${prompt} at ${daily.at}, ${middle}, ${end}.`;
+}
+
+/** `plans check`'s lines for the `daily` key as written: an `at` that is no time, a key with no prompt. */
+function dailyFaults(written) {
+  if (written === undefined || written === "" || (Array.isArray(written) && !written.length))
+    return [];
+  const read = dailyOf(written);
+  if (!read) return ["daily: names no prompt."];
+  const at =
+    written && typeof written === "object" && !Array.isArray(written) ? written.at : undefined;
+  const value = (Array.isArray(at) ? at.join(" ") : String(at ?? "")).trim();
+  if (at === undefined || /^([01]?\d|2[0-3]):[0-5]\d$/.test(value)) return [];
+  return [`daily: at: ${value} is no time of day (hh:mm, 00:00 to 23:59); ${DAILY_AT} is used.`];
 }
 
 /** The seen file, with its defaults. */
@@ -11672,7 +12010,8 @@ plans cost [--since yyyy-mm-dd] [<folder>]  what this queue's sessions cost, by 
 plans chat [--dry] [args...]  open the maker (compact) or the assistant here, with the project's mcp and inherits
 plans gh <args...>    gh as the project's own GitHub App (WORKFLOW_APP_ID, WORKFLOW_APP_KEY)
 plans webhook [--stop]  listen for the app's webhook on this container, or stop listening
-plans github          read what GitHub has that the webhook missed, and act on it`;
+plans github          read what GitHub has that the webhook missed, and act on it
+plans daily           give the assistant chat the project file's daily prompt when it is due, and say when it was last given`;
 
 /** A word `main` does not take: named on stderr, the usage after it, exit 2, stdout empty. */
 function refuse(what) {
@@ -11688,7 +12027,35 @@ export function main(args = process.argv.slice(2)) {
     // unread, nothing is removed.
     const live = liveSessions();
     if (liveAll) sweepTemp({ live: liveIds(liveAll) });
+    // **`plans` arms the daily prompt's timer** (decisions.md#daily-prompt),
+    // before its line says when.
+    armDailySafely();
     process.stdout.write(`${list({ all: args.includes("--all"), live })}\n`);
+    return;
+  }
+  // **`plans daily`** (decisions.md#daily-prompt): with --timer, the timer's
+  // wait and then the give, printing nothing.
+  if (mode === "daily") {
+    const at = rest.indexOf("--timer");
+    const when = at >= 0 ? Number(rest[at + 1]) : 0;
+    const other = rest.find((one, i) => !(at >= 0 && (i === at || i === at + 1)));
+    if (other !== undefined) return refuse(`unknown option "${other}"`);
+    if (at >= 0) {
+      setTimeout(
+        () => {
+          try {
+            giveDaily();
+          } catch {
+            // A give that fails leaves it to the next chat's start, plans or start.
+          }
+        },
+        Math.max(0, (when || 0) - Date.now()),
+      );
+      return;
+    }
+    const said = giveDaily();
+    const line = dailyLine();
+    process.stdout.write(`${said}${line && said !== line ? `\n${line}` : ""}\n`);
     return;
   }
   if (mode === "init") {
@@ -11720,6 +12087,7 @@ export function main(args = process.argv.slice(2)) {
                   : `resources: ${name} is no name plans hold takes (a-z, 0-9 and -).`,
               )
           : [`resources: ${slotsWritten(slots)} is no map of names to whole numbers.`]),
+      ...dailyFaults(proj().written.daily),
     ];
     const { text, faults } = checkCatalogues(proj(), treeHere());
     process.stdout.write(`${[...denied, text].join("\n")}\n`);
@@ -11872,6 +12240,12 @@ export function main(args = process.argv.slice(2)) {
       }
       held.push(deferredWords(deferred));
     }
+    // **A pause holds the daily prompt** (decisions.md#daily-prompt).
+    try {
+      holdDaily();
+    } catch {
+      // A timer that fires while paused gives nothing.
+    }
     writeJson(files.pause(), {
       at: new Date().toString().slice(0, 21),
       by: process.env.CLAUDE_SESSION_ID || "",
@@ -11910,6 +12284,7 @@ export function main(args = process.argv.slice(2)) {
       );
       armed.push(deferredWords(readJson(files.deferred(kind)) || deferred));
     }
+    armDailySafely();
     process.stdout.write(
       `The queue is running again.${armed.length ? ` Re-armed: ${armed.join("; ")}.` : ""}\n`,
     );

@@ -913,6 +913,21 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/loop-guard-counts-failures.md, plans/parallel-executors.md.
   - ~~A tripwire at twenty-four starts of a kind a day.~~ (Javi, 27
     October)
+- `daily-prompt` **A prompt the project file names is given to the
+  assistant chat once a day by the queue, and a missed day is made up
+  once.** (Javi, 29 November) He wanted a project's problem reports
+  read every day, and a chat's own scheduled prompt ends with the chat:
+  Claude Code's are scoped to their session, expire thirty days after
+  they are made and are never caught up. The catch-up is systemd's
+  `Persistent=` timer and Claude Code Desktop's scheduled tasks: the
+  time last given is kept on disk, and one run makes up for every time
+  missed. The chat reads the prompt from the project file, so a message
+  says only that it is time. 07:00 is free: systemd's `daily` is
+  midnight, which would open a chat at night. Five failed sends to one
+  chat, or five failed launches of one, and none more before the next
+  day's time; a refused or deferred start makes no call and is not
+  counted (/code-review, checked with Workflow Planner 70, which
+  agreed). plans/daily-prompt-for-the-assistant.md.
 - `session-names` **Only the assistant's chat is a Remote Control
   chat, of one name, `<Project> Assistant`; a planner or an executor
   is a background chat named after the project and the machine, and

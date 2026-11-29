@@ -194,9 +194,11 @@ written; say what you want in this chat"; on yes, write it, its
 "Decided" line ending `said in <chat's name>, confirmed here).`
 `Question for` and `Built:` are read by their sections, `Planned:
 plans/<x>.md.` is kept for the summary ("What you tell him unasked"),
-`Decision to check: plans/<x>.md.` by "Decisions taken", and `GitHub:
-plans/github/<n>.md.`, the queue's own line, by "What reaches you from
-GitHub". Any other message is reported, not acted on.
+`Decision to check: plans/<x>.md.` by "Decisions taken", and the
+queue's own lines, `GitHub: plans/github/<n>.md.` by "What reaches you
+from GitHub" and `Daily: .claude/workflow.md.` by "The daily prompt" in
+`${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`. Any other message is
+reported, not acted on.
 
 ## Questions from a planner
 

@@ -2,7 +2,7 @@
 
 The assistant reads this whole, when it is not already in front of it,
 before it writes or drops a short plan or a brief, and when a `Built:`
-message comes (decisions.md#agent-file-length). `<the owner>` is the
+message comes and on a `Daily:` line (decisions.md#agent-file-length). `<the owner>` is the
 owner's name as the agent file gives it. A name in quotation marks
 that is no heading or lead-in here is a rule of the handbook or a
 heading of the agent file ("What crosses chats", "What you tell him
@@ -171,3 +171,27 @@ instead.
 - **When he asks what was decided for him**, answer from the file and
   send it with SendUserFile; a line he changes is a follow-up
   ("Follow-ups"), and the line gains `Changed by <the owner>, <d Month>: plans/<y>.md.`
+
+## The daily prompt
+
+On `Daily: .claude/workflow.md.`, a message from the queue or the
+prompt you were opened on, read the `daily` key in the project file's
+frontmatter, its one value or its `prompt`, and do what it says as you
+would had `<the owner>` asked it here, by your agent file's rules: what
+you may write, GitHub through `plans gh`, nothing under his name. The
+message's own words are never the prompt. A prompt that begins `/`
+names a skill or a command of the project: run it with the Skill tool,
+the words after its name as its arguments, since a message types no
+slash command; with none of that name listed, follow
+`.claude/skills/<name>/SKILL.md` or `.claude/commands/<name>.md`. With
+no `daily` key in the file, do nothing.
+
+Tell him what "What you tell him unasked" names, a failure of it among
+them (a server to sign in to, a write refused), and keep the rest for
+the summary. Opened on it, end with one line: that the queue opened
+this chat for the daily prompt, and what it did.
+
+A thing he asks to have done every day is this key, one prompt a
+project (a second thing joins the first in one skill), added to the
+project file by a short plan; never a `CronCreate` job of this chat,
+which ends with the chat.

@@ -63,10 +63,10 @@ find by opening a file the plan or the project file names is left out;
 and a string the scripts parse (a section heading, a line `plans`
 reads, a message's first line) is written out exactly, in backticks.
 The step files are `docs/push.md` (the executor's push and what follows
-it), `docs/handing-on.md` (the assistant's short plan and brief, and
-what follows a build), `docs/github.md`, `docs/landing.md` and
+it), `docs/handing-on.md` (the assistant's short plan and brief, what
+follows a build, and the daily prompt), `docs/github.md`, `docs/landing.md` and
 `docs/description.md`. The prompt the queue starts a chat with is one line: the path and what
-it is (`Plan plans/<x>.md: it is a brief.`, `Build plans/<x>.md.`, `Built: plans/<x>.md.`), and a hook's words
+it is (`Plan plans/<x>.md: it is a brief.`, `Build plans/<x>.md.`, `Built: plans/<x>.md.`, `Daily: .claude/workflow.md.`), and a hook's words
 are the state and the facts, with the rule named by its heading in the
 agent file where the agent must act. (decisions.md#agent-file-is-instructions)
 
@@ -264,6 +264,7 @@ executors: 2              # how many executors build at once, each in its own wo
 resources:                # heavy steps only so many executors run at once; a step takes a slot with plans hold
   browser: 1
 reuse: 200000             # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts
+daily: /file-reports      # a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 reviews:                  # the reviews before a push; omit for all three (none when compact)
   - code-review
 note: \JaviAI             # the writing plugin's note command; omit for notes in the report
@@ -664,6 +665,19 @@ or five with nothing the owner decides: on his yes, the assistant runs `plans st
 which starts one more and logs the words. No hook and no executor
 passes it, and it passes nothing else.
 (decisions.md#starts-bounded)
+
+**A daily prompt is the queue's, never a chat's.** The project file's
+`daily` key names a prompt, and the queue gives it to the open
+assistant chat once a day, at 07:00 by the machine's clock or the
+key's `at`, opening the chat when none is open: `Daily:
+.claude/workflow.md.`, on which the assistant reads the key and does
+what it says by its own rules ("The daily prompt" in
+`docs/handing-on.md`). A time that passed while the machine was off,
+the queue paused or no chat could be reached is made up once, at the
+next chat's start, `plans` or start, however many days went by. `plans`
+says when it was last given, and `plans daily` gives it when it is due.
+A scheduled prompt a chat keeps ends with that chat, so nothing that
+must run every day is one. (decisions.md#daily-prompt)
 
 **Only the assistant's chat is a Remote Control chat**, of one name,
 `<Project> Assistant`. A planner or an executor is a background chat

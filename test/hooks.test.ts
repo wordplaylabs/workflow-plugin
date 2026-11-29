@@ -18836,3 +18836,344 @@ describe("several executors build at once", () => {
     expect(said).toContain("resources: 2 is no map of names to whole numbers.");
   });
 });
+
+// plans/daily-prompt-for-the-assistant.md: the queue gives the assistant chat the prompt the
+// project file's daily key names, once a day, sent to the open chat or opening one.
+describe("the daily prompt", () => {
+  const stub = temp("daily-claude-");
+  const socks = join(stub, "socks");
+  const at = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m).getTime();
+  const clock = (t: number) => new Date(t).toTimeString().slice(0, 5);
+  beforeAll(() => {
+    mkdirSync(socks);
+    writeFileSync(join(socks, "111.sock"), "");
+    // agents lists the rows; -p records the send and answers sent or refused; --bg adds a row.
+    writeFileSync(
+      join(stub, "claude"),
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args[0] === "--version" || args[0] === "stop") process.exit(0);
+if (args[0] === "agents") process.stdout.write(fs.readFileSync(process.env.STUB_ROWS, "utf8"));
+else if (args[0] === "-p") {
+  fs.appendFileSync(process.env.STUB_SENT, JSON.stringify({ args }) + "\\n");
+  const content = process.env.STUB_FAIL
+    ? "No agent named 'Runs' is reachable"
+    : [{ type: "text", text: '{"success":true,"message":"Message sent"}' }];
+  console.log(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content }] } }));
+} else if (args.includes("--bg")) {
+  fs.appendFileSync(process.env.STUB_LAUNCHES, JSON.stringify(args) + "\\n");
+  if (process.env.STUB_BG_FAIL) {
+    console.error("Workspace not trusted.");
+    process.exit(1);
+  }
+  const name = args[args.indexOf("--name") + 1];
+  const all = JSON.parse(fs.readFileSync(process.env.STUB_ROWS, "utf8"));
+  all.push({ sessionId: "daily-opened-" + Date.now(), name, kind: "background", status: "idle", pid: 333, cwd: process.cwd() });
+  fs.writeFileSync(process.env.STUB_ROWS, JSON.stringify(all));
+  console.log("Started " + name);
+}
+`,
+    );
+    chmodSync(join(stub, "claude"), 0o755);
+  });
+  const chat = (dir: string) => ({
+    sessionId: `daily-${process.pid}-111`,
+    name: "Runs Assistant",
+    kind: "background",
+    status: "idle",
+    pid: 111,
+    startedAt: 111,
+    cwd: dir,
+  });
+  const project = (front = "daily: /file-reports\n", rows: object[] | null = null) => {
+    const dir = fixture("Runs", front);
+    withOrigin(dir);
+    writeFileSync(join(dir, "rows.json"), JSON.stringify(rows ?? [chat(dir)]));
+    return dir;
+  };
+  const queue = (dir: string, args: string[], now: number, extra: Record<string, string> = {}) => {
+    const { WORKFLOW_LIVE: _, ...rest } = process.env;
+    return spawnSync("node", [join(here, "plan-queue.mjs"), ...args], {
+      encoding: "utf8",
+      input: extra.INPUT ?? "",
+      env: {
+        ...rest,
+        WORKFLOW_ROOT: dir,
+        CLAUDE_PROJECT_DIR: dir,
+        CLAUDE_CODE_SESSION_ID: "",
+        WORKFLOW_GH: "/bin/false",
+        WORKFLOW_CLAUDE: join(stub, "claude"),
+        WORKFLOW_SOCKS: socks,
+        WORKFLOW_NOW: String(now),
+        WORKFLOW_STOP_LOG: join(dir, "stops.log"),
+        WORKFLOW_STARTS_LOG: join(dir, "starts.log"),
+        WORKFLOW_USAGE_FILE: join(dir, "usage.json"),
+        WORKFLOW_WEBHOOK_SECRET: "",
+        WORKFLOW_SECRETS_FILE: "",
+        WORKFLOW_APP_ID: "",
+        WORKFLOW_APP_KEY: "",
+        CLAUDE_PLUGIN_OPTION_OWNER: "Javi",
+        CLAUDE_PLUGIN_OPTION_MACHINE: "lab",
+        STUB_ROWS: join(dir, "rows.json"),
+        STUB_SENT: join(dir, "sent.log"),
+        STUB_LAUNCHES: join(dir, "launches.log"),
+        ...extra,
+      },
+    }).stdout;
+  };
+  const linesOf = (file: string) =>
+    existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean) : [];
+  const sent = (dir: string): string[] =>
+    linesOf(join(dir, "sent.log")).map((line) => JSON.parse(line).args.at(-1));
+  const record = (dir: string) => {
+    const file = join(dir, ".claude", "assistant.daily.json");
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+  };
+  const dailyTimers = (dir: string) =>
+    linesOf(join(dir, "stops.log")).filter((line) => line.startsWith("daily at "));
+  const session = (dir: string, now: number, id = "daily-s1") =>
+    queue(dir, ["session"], now, {
+      INPUT: JSON.stringify({ session_id: id, source: "startup", hook_event_name: "SessionStart" }),
+    });
+
+  it(
+    "an open assistant chat is sent it once a day, and plans says when",
+    { timeout: 60_000 },
+    () => {
+      const dir = project();
+      const id = chat(dir).sessionId;
+      const state = stateFile(id);
+      try {
+        const first = queue(dir, ["daily"], at(29, 9));
+        expect(first.split("\n")[0]).toBe(
+          `Daily: Runs Assistant [${id.slice(0, 8)}] was sent the daily prompt.`,
+        );
+        expect(sent(dir)).toHaveLength(1);
+        expect(sent(dir)[0].split("\n").slice(0, 3)).toEqual([
+          `Recipient: uds:${join(socks, "111.sock")}`,
+          "Text:",
+          "Daily: .claude/workflow.md.",
+        ]);
+        // A chat the queue has not seen run the assistant's agent: the line for it.
+        expect(sent(dir)[0]).toContain(
+          'If your instructions hold no heading "What crosses chats", this chat has the assistant\'s name and not its instructions',
+        );
+        expect(sent(dir)[0]).not.toContain("/file-reports");
+        // The same day: nothing sent.
+        expect(queue(dir, ["daily"], at(29, 15)).trim()).toBe(
+          "The daily prompt: /file-reports at 07:00, last given at 09:00 on 29 November to Runs Assistant, next at 07:00 on 30 November.",
+        );
+        expect(sent(dir)).toHaveLength(1);
+        expect(queue(dir, ["list"], at(29, 15))).toContain(
+          "\nThe daily prompt: /file-reports at 07:00, last given at 09:00 on 29 November to Runs Assistant, next at 07:00 on 30 November.\n",
+        );
+        // After the next day's time: sent again, with no third line to a chat that ran the agent.
+        writeFileSync(state, JSON.stringify({ agent: "assistant" }));
+        expect(queue(dir, ["daily"], at(30, 7, 1))).toContain("was sent the daily prompt.");
+        expect(sent(dir)).toHaveLength(2);
+        expect(sent(dir)[1]).not.toContain("What crosses chats");
+        expect(record(dir).given).toEqual({ at: at(30, 7, 1), to: "Runs Assistant", how: "sent" });
+        expect(record(dir).giving).toBeUndefined();
+      } finally {
+        rmSync(state, { force: true });
+      }
+    },
+  );
+
+  it("with no assistant chat open, one is opened on it", { timeout: 60_000 }, () => {
+    const dir = project("daily: /file-reports\n", []);
+    const said = queue(dir, ["daily"], at(29, 9));
+    expect(said).toContain("Runs Assistant was opened for the daily prompt.");
+    const launches = linesOf(join(dir, "launches.log")).map((line) => JSON.parse(line));
+    expect(launches).toHaveLength(1);
+    expect(launches[0].at(-1)).toBe("Daily: .claude/workflow.md.");
+    const starts = linesOf(join(dir, "starts.log")).map((line) => JSON.parse(line));
+    expect(starts).toHaveLength(1);
+    expect(starts[0]).toMatchObject({ name: "Runs Assistant", paths: [] });
+    expect(record(dir).given).toEqual({ at: at(29, 9), to: "Runs Assistant", how: "opened" });
+    expect(sent(dir)).toHaveLength(0);
+    // The next run opens none and sends nothing.
+    queue(dir, ["daily"], at(29, 9, 30));
+    expect(linesOf(join(dir, "launches.log"))).toHaveLength(1);
+    expect(sent(dir)).toHaveLength(0);
+    expect(queue(dir, ["list"], at(29, 9, 30))).toContain(
+      "The daily prompt: /file-reports at 07:00, last given at 09:00 on 29 November to Runs Assistant, opened for it, next at 07:00 on 30 November.",
+    );
+  });
+
+  it("a launch that fails is tried again, five times at most", { timeout: 120_000 }, () => {
+    const dir = project("daily: /file-reports\n", []);
+    for (let n = 1; n <= 5; n++) {
+      const said = queue(dir, ["daily"], at(29, 9, (n - 1) * 10), { STUB_BG_FAIL: "1" });
+      expect(said, `try ${n}`).toContain(
+        "Daily: no assistant chat was opened: Runs Assistant was not started: Workspace not trusted",
+      );
+      expect(said, `try ${n}`).toContain(
+        n < 5 ? "; tried again at " : "; not sent again before 07:00 on 30 November.",
+      );
+      expect(record(dir).tried.tries, `try ${n}`).toBe(n);
+    }
+    expect(linesOf(join(dir, "launches.log"))).toHaveLength(5);
+    // A sixth run before the next day's time launches nothing.
+    expect(queue(dir, ["daily"], at(29, 9, 50), { STUB_BG_FAIL: "1" })).toContain(
+      "not sent again before 07:00 on 30 November.",
+    );
+    expect(linesOf(join(dir, "launches.log"))).toHaveLength(5);
+    expect(record(dir).given).toBeUndefined();
+  });
+
+  it("five missed days are made up once", { timeout: 60_000 }, () => {
+    const dir = project();
+    writeFileSync(
+      join(dir, ".claude", "assistant.daily.json"),
+      JSON.stringify({ given: { at: at(24, 7), to: "Runs Assistant", how: "sent" } }),
+    );
+    expect(queue(dir, ["daily"], at(29, 6))).toContain("was sent the daily prompt.");
+    expect(sent(dir)).toHaveLength(1);
+    expect(queue(dir, ["daily"], at(29, 6, 30))).not.toContain("was sent");
+    expect(sent(dir)).toHaveLength(1);
+  });
+
+  it("a project file that names none changes nothing", { timeout: 60_000 }, () => {
+    const dir = project("");
+    expect(queue(dir, ["daily"], at(29, 9))).toBe(
+      "No daily prompt here: the daily key of .claude/workflow.md names one.\n",
+    );
+    expect(queue(dir, ["list"], at(29, 9))).not.toMatch(/^The daily prompt/m);
+    session(dir, at(29, 9));
+    expect(dailyTimers(dir)).toEqual([]);
+    expect(sent(dir)).toHaveLength(0);
+    expect(existsSync(join(dir, ".claude", "assistant.daily.json"))).toBe(false);
+  });
+
+  it("a send that fails is tried again, five times at most", { timeout: 120_000 }, () => {
+    const dir = project();
+    const id = chat(dir).sessionId.slice(0, 8);
+    const why = "No agent named 'Runs' is reachable";
+    for (let n = 1; n <= 5; n++) {
+      const now = at(29, 9, (n - 1) * 10);
+      const said = queue(dir, ["daily"], now, { STUB_FAIL: "1" }).split("\n")[0];
+      expect(said, `try ${n}`).toBe(
+        `Daily: Runs Assistant [${id}] could not be sent the daily prompt: ${why}; ${
+          n < 5
+            ? `tried again at ${clock(now + 10 * 60_000)}`
+            : "not sent again before 07:00 on 30 November"
+        }.`,
+      );
+      expect(record(dir).given, `try ${n}`).toBeUndefined();
+    }
+    expect(sent(dir)).toHaveLength(5);
+    expect(queue(dir, ["list"], at(29, 9, 45))).toContain(
+      `The daily prompt: /file-reports at 07:00, not given yet, not given since: ${why} (5 tries), not sent again before 07:00 on 30 November.`,
+    );
+    // A sixth run before the next day's time sends nothing.
+    expect(queue(dir, ["daily"], at(29, 9, 50), { STUB_FAIL: "1" })).toContain(
+      "not sent again before 07:00 on 30 November.",
+    );
+    expect(sent(dir)).toHaveLength(5);
+    expect(dailyTimers(dir).at(-1)).toBe(`daily at ${at(30, 7)}`);
+    // The next day's time: sent again.
+    expect(queue(dir, ["daily"], at(30, 7))).toContain("was sent the daily prompt.");
+    expect(sent(dir)).toHaveLength(6);
+  });
+
+  it("a pause holds the daily prompt", { timeout: 60_000 }, () => {
+    const dir = project();
+    session(dir, at(29, 9));
+    expect(dailyTimers(dir)).toHaveLength(1);
+    expect(record(dir).timer).toBeTruthy();
+    queue(dir, ["pause"], at(29, 9));
+    expect(record(dir).timer).toBeUndefined();
+    expect(queue(dir, ["daily"], at(29, 9, 5)).split("\n")[0]).toBe(
+      "The daily prompt is held while the queue is paused.",
+    );
+    expect(queue(dir, ["list"], at(29, 9, 5))).toContain(
+      "The daily prompt: /file-reports at 07:00, not given yet, held while the queue is paused.",
+    );
+    session(dir, at(29, 9, 6), "daily-s2");
+    expect(dailyTimers(dir)).toHaveLength(1);
+    expect(sent(dir)).toHaveLength(0);
+    queue(dir, ["resume"], at(29, 9, 7));
+    expect(dailyTimers(dir)).toEqual([`daily at ${at(29, 9)}`, `daily at ${at(29, 9, 7)}`]);
+  });
+
+  it(
+    "a pause leaves a timer that is giving it, and a give waits on another's guard",
+    {
+      timeout: 60_000,
+    },
+    () => {
+      const dir = project();
+      // Two sleeping processes with a timer's command line: one giving, one not.
+      const sleeper = () =>
+        spawn(
+          "node",
+          [
+            "-e",
+            "setTimeout(() => {}, 30000)",
+            join(here, "plan-queue.mjs"),
+            "daily",
+            "--timer",
+            "1",
+          ],
+          { stdio: "ignore" },
+        );
+      const giving = sleeper();
+      const idle = sleeper();
+      // A child killed stays a zombie until this process reaps it: not alive.
+      const alive = (pid: number) => {
+        try {
+          return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+        } catch {
+          return false;
+        }
+      };
+      try {
+        const file = join(dir, ".claude", "assistant.daily.json");
+        // Codex C1: a timer mid-give is left to record what it gave.
+        writeFileSync(
+          file,
+          JSON.stringify({ timer: { pid: giving.pid, at: 1 }, giving: giving.pid }),
+        );
+        queue(dir, ["pause"], at(29, 9));
+        expect(alive(giving.pid!)).toBe(true);
+        queue(dir, ["resume"], at(29, 9));
+        // One that is not giving is killed.
+        writeFileSync(file, JSON.stringify({ timer: { pid: idle.pid, at: 1 } }));
+        queue(dir, ["pause"], at(29, 9));
+        const until = Date.now() + 5000;
+        while (alive(idle.pid!) && Date.now() < until) execFileSync("sleep", ["0.1"]);
+        expect(alive(idle.pid!)).toBe(false);
+        queue(dir, ["resume"], at(29, 9));
+        // Codex C5: a guard another run holds gives nothing.
+        writeFileSync(`${file}.guard`, "1");
+        expect(queue(dir, ["daily"], at(29, 9)).split("\n")[0]).toBe(
+          "The daily prompt is being given by another run at this moment.",
+        );
+        expect(sent(dir)).toHaveLength(0);
+      } finally {
+        giving.kill();
+        idle.kill();
+      }
+    },
+  );
+
+  it("a chat's start arms the daily timer once", { timeout: 60_000 }, () => {
+    const dir = project();
+    writeFileSync(
+      join(dir, ".claude", "assistant.daily.json"),
+      JSON.stringify({ given: { at: at(29, 7), to: "Runs Assistant", how: "sent" } }),
+    );
+    session(dir, at(29, 9));
+    session(dir, at(29, 9, 1), "daily-s2");
+    expect(dailyTimers(dir)).toEqual([`daily at ${at(30, 7)}`]);
+    expect(record(dir).timer).toEqual({ pid: null, at: at(30, 7) });
+    // The timer, at a time past: gives it as plans daily does, printing nothing.
+    // Its wait is by the real clock, so its time is a moment ago.
+    expect(queue(dir, ["daily", "--timer", String(Date.now() - 1000)], at(30, 7, 2))).toBe("");
+    expect(sent(dir)).toHaveLength(1);
+    expect(record(dir).given.at).toBe(at(30, 7, 2));
+    expect(dailyTimers(dir).at(-1)).toBe(`daily at ${at(31, 7)}`);
+  });
+});

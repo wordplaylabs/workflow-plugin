@@ -19,6 +19,7 @@ import {
   appLine,
   canStart,
   checkDeny,
+  dailyDue,
   data,
   decideStop,
   isSession,
@@ -32,6 +33,7 @@ import {
 import { FILES, missing, steps } from "../plugins/workflow/scripts/install-check.mjs";
 import { install, onPath, source, WRAPPER } from "../plugins/workflow/scripts/plans-on-path.mjs";
 import {
+  dailyOf,
   defaultBranch,
   readFrontmatter,
   ignoreQueueFiles,
@@ -43,6 +45,7 @@ import {
   QUEUE_IGNORES,
   QUEUE_KINDS,
   sessionAgent,
+  starter,
 } from "../plugins/workflow/scripts/project.mjs";
 import {
   agentsChoice,
@@ -4096,6 +4099,8 @@ describe("an executor never waits on the owner", () => {
       ["From ${user_config.owner}: said in <", ["planner", "executor"], ["assistant"]],
       // The queue's own, sent by tellAssistant (plans/open-assistant-reads-github-notes.md).
       ["GitHub: plans/github/<n>.md.", [], ["assistant"]],
+      // The queue's own, sent or opened on by giveDaily (plans/daily-prompt-for-the-assistant.md).
+      ["Daily: .claude/workflow.md.", [], ["assistant"]],
     ];
     for (const [line, senders, readers] of lines)
       for (const agent of [...senders, ...readers]) expect(body(agent), agent).toContain(line);
@@ -4914,7 +4919,7 @@ describe("an agent file is fifteen thousand characters at most", () => {
       /^# The push and after The executor reads this whole once a plan's steps are built, and again before it writes "Built" when it is no longer in front of it \(decisions\.md#agent-file-length\)\. `<the owner>` is the owner's name and `<the plugin>` the plugin's folder, as the agent file gives them\. A name in quotation marks that is no heading here is a rule of the handbook or a heading of the agent file \("Before the first edit", "A question is decided, not asked"\)\. With `land: pull-request`, "push" is the landing the agent file names\. ## Before the push /,
     );
     expect(flat("docs/handing-on.md")).toMatch(
-      /^# Handing a topic on The assistant reads this whole, when it is not already in front of it, before it writes or drops a short plan or a brief, and when a `Built:` message comes \(decisions\.md#agent-file-length\)\. `<the owner>` is the owner's name as the agent file gives it\. A name in quotation marks that is no heading or lead-in here is a rule of the handbook or a heading of the agent file \("What crosses chats", "What you tell him unasked"\)\. ## A short plan /,
+      /^# Handing a topic on The assistant reads this whole, when it is not already in front of it, before it writes or drops a short plan or a brief, and when a `Built:` message comes and on a `Daily:` line \(decisions\.md#agent-file-length\)\. `<the owner>` is the owner's name as the agent file gives it\. A name in quotation marks that is no heading or lead-in here is a rule of the handbook or a heading of the agent file \("What crosses chats", "What you tell him unasked"\)\. ## A short plan /,
     );
     const moved: [string, string, string[]][] = [
       [
@@ -4952,7 +4957,7 @@ describe("an agent file is fifteen thousand characters at most", () => {
       "an agent file is fifteen thousand characters at most, which a test holds, and one over it gives a procedure to the step file read at that step or loses a repeat (decisions.md#agent-file-length);",
     );
     expect(handbook).toContain(
-      "The step files are `docs/push.md` (the executor's push and what follows it), `docs/handing-on.md` (the assistant's short plan and brief, and what follows a build), `docs/github.md`, `docs/landing.md` and `docs/description.md`.",
+      "The step files are `docs/push.md` (the executor's push and what follows it), `docs/handing-on.md` (the assistant's short plan and brief, what follows a build, and the daily prompt), `docs/github.md`, `docs/landing.md` and `docs/description.md`.",
     );
     expect(flat("docs/decisions.md")).toContain(
       "- `agent-file-length` **An agent file is fifteen thousand characters at most, held by a test; one over it gives a procedure to the step file read at that step, or loses a repeat, and a bigger cap is the owner's call.** (Javi, 28 November)",
@@ -5077,6 +5082,121 @@ describe("a review reads the plan's own commits, and a finding is followed up by
     );
     expect(catalogue).toContain(
       "- `findings-by-impact` **A review's finding left to decide carries its impact, and only one that loses work or breaks a main path becomes a plan; the rare ones of a pull request are one issue.** (Javi, 29 November)",
+    );
+  });
+});
+
+// plans/daily-prompt-for-the-assistant.md, steps 1 and 2.
+describe("the daily prompt's key and time", () => {
+  const withFront = (front: string) => {
+    const root = dir("daily-");
+    execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
+    mkdirSync(join(root, ".claude"));
+    writeFileSync(
+      join(root, ".claude", "workflow.md"),
+      `---\nname: Runs\nbranch: test\n${front}---\n`,
+    );
+    return root;
+  };
+  const check = (root: string) =>
+    spawnSync("node", [join(scripts, "plan-queue.mjs"), "check"], {
+      encoding: "utf8",
+      env: { ...process.env, CLAUDE_PROJECT_DIR: root, WORKFLOW_ROOT: root, WORKFLOW_LIVE: "[]" },
+    });
+
+  it("reads daily, a prompt or a map of prompt and at, 07:00 by default, and the starter names it", () => {
+    expect(project(withFront("")).daily).toBeNull();
+    expect(project(withFront("daily:\n")).daily).toBeNull();
+    expect(dailyOf(undefined)).toBeNull();
+    expect(dailyOf("")).toBeNull();
+    const plain = withFront("daily: /file-reports\n");
+    expect(project(plain).daily).toEqual({ prompt: "/file-reports", at: "07:00", minutes: 420 });
+    expect(check(plain).stdout).not.toContain("daily:");
+    expect(project(withFront('daily:\n  prompt: /file-reports\n  at: "06:30"\n')).daily).toEqual({
+      prompt: "/file-reports",
+      at: "06:30",
+      minutes: 390,
+    });
+    expect(project(withFront("daily:\n  prompt: /file-reports\n  at: 6:30\n")).daily?.at).toBe(
+      "06:30",
+    );
+    for (const at of ["7am", "24:00"]) {
+      const root = withFront(`daily:\n  prompt: /file-reports\n  at: ${at}\n`);
+      expect(project(root).daily, at).toEqual({
+        prompt: "/file-reports",
+        at: "07:00",
+        minutes: 420,
+      });
+      const said = check(root);
+      expect(said.stdout, at).toContain(
+        `daily: at: ${at} is no time of day (hh:mm, 00:00 to 23:59); 07:00 is used.`,
+      );
+      expect(said.status, at).toBe(1);
+    }
+    const none = withFront('daily:\n  at: "06:30"\n');
+    expect(project(none).daily).toBeNull();
+    const said = check(none);
+    expect(said.stdout).toContain("daily: names no prompt.");
+    expect(said.status).toBe(1);
+    expect(starter(dir("daily-starter-"))).toContain(
+      "# daily: /file-reports   a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)",
+    );
+  });
+
+  it("a daily prompt is due once its time has passed with nothing given since", () => {
+    const at = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m).getTime();
+    const due = (now: number, given = 0) => dailyDue({ now, given, minutes: 420 });
+    // Never given: due at once, before the day's time and after it.
+    expect(due(at(29, 6)).due).toBe(true);
+    expect(due(at(29, 9)).due).toBe(true);
+    expect(due(at(29, 9)).next).toBe(at(29, 9));
+    // Given yesterday at 07:00: not due at 06:59, next today 07:00; due at 07:00.
+    expect(due(at(29, 6, 59), at(28, 7))).toMatchObject({ due: false, next: at(29, 7) });
+    expect(due(at(29, 7), at(28, 7)).due).toBe(true);
+    // Given today at 07:02: not due at 23:00, next tomorrow 07:00.
+    expect(due(at(29, 23), at(29, 7, 2))).toMatchObject({ due: false, next: at(30, 7) });
+    // Given five days ago: due at 06:00; once given at 06:00, not due at 06:30, due at 07:00.
+    expect(due(at(29, 6), at(24, 7)).due).toBe(true);
+    expect(due(at(29, 6, 30), at(29, 6)).due).toBe(false);
+    expect(due(at(29, 7), at(29, 6)).due).toBe(true);
+  });
+});
+
+// plans/daily-prompt-for-the-assistant.md, step 5.
+describe("the daily prompt in the docs", () => {
+  const docs = (path: string) =>
+    readFileSync(new URL(`../plugins/workflow/${path}`, import.meta.url), "utf8")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  it("the handbook, the catalogue, the step file and the agent file hold it", () => {
+    const handbook = docs("docs/workflow.md");
+    expect(handbook).toContain(
+      "**A daily prompt is the queue's, never a chat's.** The project file's `daily` key names a prompt, and the queue gives it to the open assistant chat once a day, at 07:00 by the machine's clock or the key's `at`, opening the chat when none is open: `Daily: .claude/workflow.md.`,",
+    );
+    expect(handbook).toContain(
+      "A scheduled prompt a chat keeps ends with that chat, so nothing that must run every day is one. (decisions.md#daily-prompt)",
+    );
+    expect(handbook).toContain(
+      "daily: /file-reports # a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)",
+    );
+    expect(handbook).toContain("`Built: plans/<x>.md.`, `Daily: .claude/workflow.md.`)");
+    expect(docs("docs/decisions.md")).toContain(
+      "- `daily-prompt` **A prompt the project file names is given to the assistant chat once a day by the queue, and a missed day is made up once.** (Javi, 29 November)",
+    );
+    const handing = readFileSync(
+      new URL("../plugins/workflow/docs/handing-on.md", import.meta.url),
+      "utf8",
+    );
+    expect(handing.split("\n## The daily prompt\n")).toHaveLength(2);
+    expect(docs("docs/handing-on.md")).toContain(
+      "On `Daily: .claude/workflow.md.`, a message from the queue or the prompt you were opened on, read the `daily` key in the project file's frontmatter, its one value or its `prompt`, and do what it says",
+    );
+    expect(docs("docs/handing-on.md")).toContain(
+      "never a `CronCreate` job of this chat, which ends with the chat.",
+    );
+    expect(docs("agents/assistant.md")).toContain(
+      '`Daily: .claude/workflow.md.` by "The daily prompt" in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`. Any other message is reported, not acted on.',
     );
   });
 });

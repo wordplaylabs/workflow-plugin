@@ -6019,45 +6019,242 @@ function executorNumber(input) {
   return numberOf(input?.cwd) || Number(process.env.WORKFLOW_EXECUTOR) || 0;
 }
 
-const TRACKED_PLANS =
-  "plans/ holds files tracked by git, and an executor's worktree would carry its own copy of them: take the folder out of git (git rm -r --cached plans) and ignore it, then start again.";
 const TRACKED_SETTINGS =
   ".claude/settings.local.json is tracked by git, and an executor's worktree writes its number there: take it out of git (git rm --cached .claude/settings.local.json) and ignore it, then start again.";
+
+/** Whether git tracks `path`, in the checkout's index or at `origin/<branch>`, where a worktree starts. */
+function tracked(path) {
+  let listed = "";
+  for (const args of [
+    ["ls-files", "--", path],
+    ["ls-tree", "-r", "--name-only", `origin/${branch()}`, "--", path],
+  ])
+    try {
+      listed ||= git(args, { timeout: 4000 });
+    } catch {
+      // Unread: the worktree's own add says what is wrong.
+    }
+  return Boolean(listed);
+}
+
+/** Git's first line of a failure, its `error:` or `fatal:` taken off, with no closing stop. */
+function gitSaid(error) {
+  const said = String(error?.stderr || error?.message || "")
+    .split("\n")
+    .map((line) => line.replace(/^(?:error|fatal):\s*/, "").trim())
+    .find(Boolean);
+  return (said || "git refused").replace(/[.\s]+$/, "");
+}
+
+/** The two letters of an unmerged entry in `git status --porcelain`. */
+const UNMERGED = /^(?:DD|AU|UD|UA|DU|AA|UU)$/;
+
+/**
+ * `git status --porcelain -z` in `cwd`, as `{ xy, paths }`: paths as written,
+ * unquoted, a rename's or a copy's new path first and its old one after.
+ */
+function statusEntries(cwd, args = []) {
+  const fields = execFileSync("git", ["status", "--porcelain", "-z", ...args], {
+    cwd,
+    encoding: "utf8",
+    timeout: 20_000,
+    stdio: ["ignore", "pipe", "pipe"],
+  }).split("\0");
+  const entries = [];
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i];
+    if (!field) continue;
+    const xy = field.slice(0, 2);
+    const paths = [field.slice(3)];
+    if (/[RC]/.test(xy)) paths.push(fields[++i]);
+    entries.push({ xy, paths });
+  }
+  return entries;
+}
+
+/**
+ * **A `plans/` kept in git is left out of the worktree**
+ * (decisions.md#executors-in-worktrees): git's sparse checkout, patterns `/*`
+ * and `!/plans/`, marks every `plans/` entry skipped, and
+ * `sparse.expectFilesOutsideOfPatterns` keeps git from clearing the mark when
+ * it finds the checkout's files through the link, so the link stands where the
+ * folder would be and a plan is one file, the checkout's. Run at every start
+ * for every such worktree, new or made before the folder was kept, and by
+ * `plans add`; a worktree whose index was never written (a `--no-checkout`
+ * add) is checked out here, once the patterns are set. An unmerged entry, a
+ * rebase stopped on a plan, is left for `plans add` to settle. "" or the
+ * refusal's line.
+ */
+function leavePlansOut(tree) {
+  const run = (args) => git(["-C", tree, ...args], { timeout: 20_000 });
+  const refusal = (why) => {
+    let version = "git";
+    try {
+      version = git(["--version"], { timeout: 4000 });
+    } catch {
+      // The version only names the git that failed.
+    }
+    return `The worktree .claude/worktrees/${basename(tree)} could not leave plans/ out, which a project that keeps plans/ in git needs (${version}): ${why}.`;
+  };
+  try {
+    const unwritten = !existsSync(resolve(tree, run(["rev-parse", "--git-path", "index"])));
+    let patterns = "";
+    try {
+      patterns = run(["sparse-checkout", "list"]);
+    } catch {
+      // Not sparse yet.
+    }
+    if (patterns !== "/*\n!/plans/") run(["sparse-checkout", "set", "--no-cone", "/*", "!/plans/"]);
+    // After the `set`, which turns on the per-worktree config.
+    run(["config", "--worktree", "sparse.expectFilesOutsideOfPatterns", "true"]);
+    if (unwritten) run(["checkout", "-q", "--detach", `origin/${branch()}`]);
+    const linked = linkPlans(tree);
+    if (linked) return linked;
+    excludePlans(tree, true);
+    // `S` skipped, `M` unmerged; any other tag is an entry to mark.
+    const unmarked = [
+      ...new Set(
+        run(["ls-files", "-t", "-z", "--", "plans"])
+          .split("\0")
+          .filter((line) => line && !/^[SM] /.test(line))
+          .map((line) => line.slice(2)),
+      ),
+    ];
+    if (unmarked.length) run(["update-index", "--skip-worktree", "--", ...unmarked]);
+    // The worktree's side: a staged plan is the executor's, an unmerged one `plans add`'s.
+    const left = statusEntries(tree, ["--", "plans"]).filter(
+      ({ xy }) => xy[1] !== " " && !UNMERGED.test(xy),
+    );
+    if (left.length) return refusal(left[0].paths[0]);
+    return "";
+  } catch (error) {
+    return refusal(gitSaid(error));
+  }
+}
+
+/**
+ * The worktree's `plans`, a link to the checkout's: made when absent, kept
+ * when it is that link. A real folder there whose every file is git's own,
+ * unmerged in the worktree's index or equal to its entry there (a rebase
+ * stopped on a plan writes one), is removed and the link made; any other file
+ * there, or another link, refuses. "" or the refusal's line.
+ */
+function linkPlans(tree) {
+  const target = join(root, "plans");
+  mkdirSync(target, { recursive: true });
+  const link = join(tree, "plans");
+  let found = null;
+  try {
+    found = lstatSync(link);
+  } catch {
+    // Absent: made below.
+  }
+  if (found?.isSymbolicLink() && realPath(link) === realPath(target)) return "";
+  if (found && !(found.isDirectory() && gitsOwn(tree))) {
+    return `.claude/worktrees/${basename(tree)}/plans is a folder of its own, not the link to the checkout's plans/: move what is in it to plans/ and remove it, then start again.`;
+  }
+  if (found) rmSync(link, { recursive: true, force: true });
+  symlinkSync(target, link);
+  return "";
+}
+
+/** Whether every file under the worktree's real `plans/` folder is one git wrote there. */
+function gitsOwn(tree) {
+  const files = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(join(tree, dir), { withFileTypes: true })) {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) walk(path);
+      else files.push({ path, regular: entry.isFile() });
+    }
+  };
+  try {
+    walk("plans");
+    if (!files.length) return true;
+    if (files.some((file) => !file.regular || file.path.includes("\n"))) return false;
+    const entries = (args) =>
+      git(["-C", tree, "ls-files", "-z", ...args, "--", "plans"])
+        .split("\0")
+        .filter(Boolean)
+        .map((line) => {
+          const [info, path] = line.split("\t");
+          return { blob: info.split(" ")[1], stage: info.split(" ")[2], path };
+        });
+    const unmerged = new Set(entries(["-u"]).map((entry) => entry.path));
+    const index = new Map(
+      entries(["-s"])
+        .filter((entry) => entry.stage === "0")
+        .map((entry) => [entry.path, entry.blob]),
+    );
+    const hashed = git(["-C", tree, "hash-object", "--stdin-paths"], {
+      input: files.map((file) => file.path).join("\n"),
+      stdio: ["pipe", "pipe", "pipe"],
+    }).split("\n");
+    return files.every((file, i) => unmerged.has(file.path) || index.get(file.path) === hashed[i]);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The link kept out of the worktree's `git status`: `/plans` in the shared
+ * `info/exclude` when git does not ignore the path yet, asked with
+ * `--no-index`, since git calls a path under tracked entries not ignored; and
+ * for a `plans/` kept in git `!/plans/` after it, which takes back the
+ * checkout's folder and leaves the link, no folder to git, ignored.
+ */
+function excludePlans(tree, kept) {
+  const ignored =
+    spawnSync("git", ["check-ignore", "-q", "--no-index", "plans"], { cwd: tree }).status === 0;
+  const lines = [];
+  const file = excludeFile(tree);
+  if (!file) return;
+  const text = existsSync(file) ? readFileSync(file, "utf8") : "";
+  if (!ignored) lines.push("/plans");
+  // After the `/plans` it takes back, wherever an older one is.
+  if (kept && (!ignored || !text.split("\n").includes("!/plans/"))) lines.push("!/plans/");
+  if (lines.length) appendLines(file, text, lines);
+}
+
+/** The repository's `info/exclude`, shared by every worktree, read from `tree`; "" when git cannot say. */
+function excludeFile(tree) {
+  const where = spawnSync("git", ["rev-parse", "--git-path", "info/exclude"], {
+    cwd: tree,
+    encoding: "utf8",
+  });
+  return where.status === 0 ? resolve(tree, where.stdout.trim()) : "";
+}
+
+function appendLines(file, text, lines) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(
+    file,
+    `${text}${text && !text.endsWith("\n") ? "\n" : ""}${lines.map((line) => `${line}\n`).join("")}`,
+  );
+}
 
 /**
  * **An executor builds in its own worktree**
  * (decisions.md#executors-in-worktrees): `.claude/worktrees/executor-<n>`,
  * made from `origin/<branch>` with plain git when `git worktree list` lacks
  * it, and left as it is when there, since the executor's "Start clean" deals
- * with what is in it. Its `plans` is a link to the checkout's; the
- * git-ignored files it lacks come by `.worktreeinclude`, the `.env` files
- * with none, and an untracked project file always, so the executor and its
- * hooks read one file at one path; and its number reaches the chat by the
- * tree's `.claude/settings.local.json` `env`, since `claude --bg` hands the
- * chat to a process started before the launch, with the daemon's
- * environment, which is why a tracked one refuses the start: the worktree
- * would start dirty. The path, or the refusal's line.
+ * with what is in it. Its `plans` is a link to the checkout's; where `plans/`
+ * is kept in git the worktree leaves the folder out with git's sparse
+ * checkout (`leavePlansOut`), so the link stands there too and a plan stays
+ * one file. The git-ignored files it lacks come by `.worktreeinclude`, the
+ * `.env` files with none, and an untracked project file always, so the
+ * executor and its hooks read one file at one path; and its number reaches
+ * the chat by the tree's `.claude/settings.local.json` `env`, since `claude
+ * --bg` hands the chat to a process started before the launch, with the
+ * daemon's environment, which is why a tracked one refuses the start: the
+ * worktree would start dirty. The path, or the refusal's line.
  */
 function ensureTree(n) {
-  // Tracked in the checkout's index or at the branch the worktree is made from.
-  const tracked = (path) => {
-    let listed = "";
-    for (const args of [
-      ["ls-files", "--", path],
-      ["ls-tree", "-r", "--name-only", `origin/${branch()}`, "--", path],
-    ])
-      try {
-        listed ||= git(args, { timeout: 4000 });
-      } catch {
-        // Unread: the worktree's own add says what is wrong.
-      }
-    return Boolean(listed);
-  };
-  if (tracked("plans")) return TRACKED_PLANS;
   // Git's paths, with `/` on every system.
   const settingsFile = ".claude/settings.local.json";
   const projectPath = ".claude/workflow.md";
   if (tracked(settingsFile)) return TRACKED_SETTINGS;
+  const kept = tracked("plans");
   const path = executorTree(n);
   // By real paths, as git may list a linked checkout's; a listed folder gone
   // from the disk is pruned and made again.
@@ -6065,43 +6262,39 @@ function ensureTree(n) {
   if (!listed || !existsSync(path)) {
     try {
       git(["worktree", "prune"]);
-      git(["worktree", "add", "--detach", path, `origin/${branch()}`]);
+      // Kept, it is checked out once the sparse patterns are set.
+      git([
+        "worktree",
+        "add",
+        "--detach",
+        ...(kept ? ["--no-checkout"] : []),
+        path,
+        `origin/${branch()}`,
+      ]);
     } catch (error) {
-      const said = String(error?.stderr || error?.message || "")
-        .split("\n")
-        .map((line) => line.replace(/^fatal:\s*/, "").trim())
-        .find(Boolean);
-      return `The worktree .claude/worktrees/executor-${n} could not be made from origin/${branch()}: ${(said || "git refused").replace(/[.\s]+$/, "")}.`;
+      return `The worktree .claude/worktrees/executor-${n} could not be made from origin/${branch()}: ${gitSaid(error)}.`;
     }
     treesRead = undefined;
   }
-  mkdirSync(join(root, "plans"), { recursive: true });
-  const link = join(path, "plans");
-  let there = true;
-  try {
-    lstatSync(link);
-  } catch {
-    there = false;
+  if (kept) {
+    const left = leavePlansOut(path);
+    if (left) return left;
+  } else {
+    const linked = linkPlans(path);
+    if (linked) return linked;
+    excludePlans(path, false);
   }
-  if (!there) symlinkSync(join(root, "plans"), link);
-  else if (realPath(link) !== realPath(join(root, "plans")))
-    return `.claude/worktrees/executor-${n}/plans is a folder of its own, not the link to the checkout's plans/: move what is in it to plans/ and remove it, then start again.`;
   // An untracked project file is carried, and ignored like the link, so the
   // worktree starts clean.
   const projectFile = existsSync(join(root, projectPath)) && !tracked(projectPath);
-  for (const entry of projectFile ? ["plans", projectPath] : ["plans"])
-    if (spawnSync("git", ["check-ignore", "-q", entry], { cwd: path }).status !== 0) {
-      const where = spawnSync("git", ["rev-parse", "--git-path", "info/exclude"], {
-        cwd: path,
-        encoding: "utf8",
-      });
-      if (where.status === 0) {
-        const file = resolve(path, where.stdout.trim());
-        mkdirSync(dirname(file), { recursive: true });
-        const text = existsSync(file) ? readFileSync(file, "utf8") : "";
-        writeFileSync(file, `${text}${text && !text.endsWith("\n") ? "\n" : ""}/${entry}\n`);
-      }
-    }
+  if (
+    projectFile &&
+    spawnSync("git", ["check-ignore", "-q", projectPath], { cwd: path }).status !== 0
+  ) {
+    const file = excludeFile(path);
+    if (file)
+      appendLines(file, existsSync(file) ? readFileSync(file, "utf8") : "", [`/${projectPath}`]);
+  }
   for (const file of new Set(projectFile ? [...carried(), projectPath] : carried())) {
     const from = join(root, file);
     const to = join(path, file);
@@ -6137,6 +6330,106 @@ function ensureTree(n) {
     renameSync(temp, settings);
   }
   return path;
+}
+
+/**
+ * **`plans add <path...>`** (decisions.md#executors-in-worktrees): in an
+ * executor's worktree of a project that keeps `plans/` in git, stages a
+ * plan's files from the checkout, since git adds nothing through the link:
+ * each file's blob written by `hash-object`, its entry set by `update-index
+ * --cacheinfo` and marked skipped, which also settles a rebase stopped on that
+ * path for the checkout's copy. A folder gives its files git does not ignore
+ * in the checkout; a file named outright that git ignores, or that is missing,
+ * stages nothing. `{ said, status }`.
+ */
+function addCommand(args = [], { cwd = process.cwd() } = {}) {
+  if (!proj().found) return { said: NO_PROJECT, status: 1 };
+  const usage = { said: "plans add takes paths under plans/: plans add plans/<x>.md.", status: 1 };
+  // A folder in the added plans/ resolves into the checkout: the executor is its number's.
+  const here = treeHere(cwd);
+  const numbered = Number(process.env.WORKFLOW_EXECUTOR) || 0;
+  const tree =
+    here === root && numbered && existsSync(executorTree(numbered)) ? executorTree(numbered) : here;
+  // A path as git writes it under plans/, read from the worktree or the checkout.
+  const underPlans = (arg) => {
+    const full = resolve(cwd, arg);
+    for (const base of [tree, root]) {
+      const inside = relative(base, full).split(sep).join("/");
+      if (inside === "plans" || inside.startsWith("plans/")) return inside.replace(/\/+$/, "");
+    }
+    return "";
+  };
+  const paths = args.map(underPlans);
+  if (!args.length || args.some((arg) => arg.startsWith("--")) || paths.some((path) => !path))
+    return usage;
+  if (tree === root || !numberOf(tree))
+    return {
+      said: "plans add is run in an executor's worktree, and this is the checkout: nothing staged.",
+      status: 1,
+    };
+  if (!tracked("plans"))
+    return { said: "plans/ is not kept in git here: nothing to stage.", status: 0 };
+  const left = leavePlansOut(tree);
+  if (left) return { said: left, status: 1 };
+  const plansDir = realPath(join(root, "plans"));
+  const notStaged = (path, why) => ({ said: `Not staged: ${path} is ${why}.`, status: 1 });
+  const list = (more, path) =>
+    git(["ls-files", "-z", ...more, "--", path])
+      .split("\0")
+      .filter(Boolean);
+  const files = [];
+  for (const path of paths) {
+    const full = join(root, path);
+    // A link under plans/ that leads out of it; a missing path is no file, below.
+    const real = existsSync(full) ? realPath(full) : plansDir;
+    if (real !== plansDir && !real.startsWith(`${plansDir}${sep}`))
+      return notStaged(path, "not in the checkout's plans/");
+    let found = null;
+    try {
+      found = statSync(full);
+    } catch {
+      // Missing: no file.
+    }
+    if (found?.isDirectory()) {
+      files.push(
+        ...[...list([], path), ...list(["--others", "--exclude-standard"], path)].filter((file) => {
+          try {
+            return statSync(join(root, file)).isFile();
+          } catch {
+            return false;
+          }
+        }),
+      );
+      continue;
+    }
+    if (spawnSync("git", ["check-ignore", "-q", "--", path], { cwd: root }).status === 0)
+      return notStaged(path, "ignored by git");
+    if (!found?.isFile()) return notStaged(path, "no file");
+    files.push(path);
+  }
+  const staged = [...new Set(files)];
+  if (!staged.length) return notStaged(paths[0], "no file");
+  try {
+    const entries = staged.map((path) => {
+      const full = join(root, path);
+      const blob = git(["-C", tree, "hash-object", "-w", `--path=${path}`, "--", full]);
+      const mode = statSync(full).mode & 0o100 ? "100755" : "100644";
+      return ["--cacheinfo", `${mode},${blob},${path}`];
+    });
+    git(["-C", tree, "update-index", "--add", ...entries.flat()]);
+    git(["-C", tree, "update-index", "--skip-worktree", "--", ...staged]);
+  } catch (error) {
+    return { said: `Not staged: git refused the stage: ${gitSaid(error)}.`, status: 1 };
+  }
+  const same =
+    spawnSync("git", ["-C", tree, "diff", "--cached", "--quiet", "--", ...staged], { cwd: root })
+      .status === 0;
+  return {
+    said: same
+      ? `Nothing to commit: ${staged.join(", ")} read in the checkout as on this branch.`
+      : `Staged from the checkout: ${staged.join(", ")}; commit them.`,
+    status: 0,
+  };
 }
 
 /**
@@ -6189,11 +6482,13 @@ function primaryCheckout() {
 }
 
 /**
- * **`plans sync`**: moves the checkout, detached or on a branch, whose tracked
- * files are unchanged and which holds no commit the project's branch lacks, to
- * `origin/<branch>`, detached, or says why not. One line either way. Nobody
- * builds in the checkout (decisions.md#executors-in-worktrees), so a branch
- * left checked out there is moved too.
+ * **`plans sync`**: moves the checkout, detached or on a branch, which holds
+ * no commit the project's branch lacks, to `origin/<branch>`, detached,
+ * carrying its edits as `git switch` does, or says why not: an edited file the
+ * branch changed, or an untracked file the move would overwrite. A file under
+ * `plans/` never holds it and is left as it reads. One line either way.
+ * Nobody builds in the checkout (decisions.md#executors-in-worktrees), so a
+ * branch left checked out there is moved too.
  *
  * Always the primary checkout, the one the hooks run from, even when run
  * from inside a worktree. `fetch: false` inside a hook, which the plugin's
@@ -6230,13 +6525,9 @@ export function sync({ fetch = true } = {}) {
     }
     // **An untracked file never holds the checkout**: git carries an untracked file across a
     // detach unchanged, the queue's working files under `plans/` and the
-    // owner's `.env` alike. A tracked file changed (` M README`) still holds
-    // it, a commit perhaps not made.
-    const changes = run(["status", "--porcelain"])
-      .split("\n")
-      .filter((line) => line && !line.startsWith("?? "));
-    if (changes.length)
-      return `${note}Not moved: the checkout has changes; commit, stash or discard them first.`;
+    // owner's `.env` alike; and an edited tracked file is carried as `git
+    // switch` carries it, holding the move only where the branch changed it.
+    const entries = statusEntries(cwd);
     const head = run(["rev-parse", "HEAD"]);
     const target = `origin/${branch()}`;
     const tip = run(["rev-parse", target]);
@@ -6246,6 +6537,24 @@ export function sync({ fetch = true } = {}) {
     } catch {
       return `${note}Not moved: the checkout is ahead of ${branch()}; push or drop its commits first.`;
     }
+    // **A file under plans/ never holds the move**: its index entry is set to
+    // the branch's first, so git neither refuses nor writes it, and it reads
+    // after as before: each tracked one in the status, and each the branch has
+    // that is on disk and untracked here.
+    const list = (args) => run(args).split("\0").filter(Boolean);
+    const indexed = new Set(list(["ls-files", "-z", "--", "plans"]));
+    const kept = [
+      ...new Set([
+        ...entries
+          .filter(({ xy }) => xy !== "??" && xy !== "!!")
+          .flatMap(({ paths }) => paths)
+          .filter((path) => path.startsWith("plans/")),
+        ...list(["ls-tree", "-r", "-z", "--name-only", target, "--", "plans"]).filter(
+          (path) => !indexed.has(path) && existsSync(join(cwd, path)),
+        ),
+      ]),
+    ];
+    if (kept.length) run(["--literal-pathspecs", "reset", "-q", target, "--", ...kept]);
     try {
       // An ignored file where the branch now tracks one (a `.env`) is named, never overwritten.
       run(
@@ -6263,18 +6572,32 @@ export function sync({ fetch = true } = {}) {
         },
       );
     } catch (error) {
-      // An untracked file where the target tracks one, or an untracked
-      // directory's files where it tracks a file: git refuses and names each
-      // path on a line of its own, indented by a tab, as written on disk.
-      const stderr = String(error.stderr || "");
-      const refusal =
-        /untracked working tree files would be overwritten|would lose untracked files in them/;
-      if (!refusal.test(stderr)) throw error;
-      const paths = stderr
-        .split("\n")
-        .filter((line) => line.startsWith("\t"))
-        .map((line) => line.trim());
-      return `${note}Not moved: untracked files would be overwritten: ${paths.join(", ")}; move them first.`;
+      // The index is HEAD's again, the move not made.
+      if (kept.length)
+        try {
+          run(["--literal-pathspecs", "reset", "-q", "--", ...kept]);
+        } catch {
+          // Said below all the same: the move was not made.
+        }
+      // Git names each path on a line of its own, indented by a tab, as
+      // written on disk, under the first refusal it prints: an edited file the
+      // branch changed, or an untracked file (or an untracked directory's
+      // files) where the branch tracks one.
+      const lines = String(error.stderr || "").split("\n");
+      const first = lines.findIndex((line) =>
+        /Your local changes to the following files would be overwritten|untracked working tree files would be overwritten|would lose untracked files in them/.test(
+          line,
+        ),
+      );
+      if (first < 0) return `${note}Not moved: git refused the move: ${gitSaid(error)}.`;
+      const paths = [];
+      for (const line of lines.slice(first + 1)) {
+        if (!line.startsWith("\t")) break;
+        paths.push(line.trim());
+      }
+      return /Your local changes/.test(lines[first])
+        ? `${note}Not moved: ${branch()} changed files that are edited here: ${paths.join(", ")}; commit or discard those edits first.`
+        : `${note}Not moved: untracked files would be overwritten: ${paths.join(", ")}; move them first.`;
     }
     return `${note}The checkout is at ${branch()}, ${tip.slice(0, 8)}.`;
   } catch (error) {
@@ -11340,7 +11663,8 @@ plans topic <path>    say whether a plan's build opens its topic's pull request,
 plans full <n> [<path>]   say how many plans a pull request holds, and the Lands line of a plan that lands in it
 plans pause | resume  stop and restart starting sessions
 plans end [id...] [--now]  end this queue's finished chats, or these; --now ends a named one, or an assistant chat, whatever it is doing
-plans sync            move a clean checkout with no commit of its own to the branch, detached
+plans sync            move the checkout with no commit of its own to the branch, detached
+plans add <path...>   stage a plan's files from the checkout, in an executor's worktree of a project that keeps plans/ in git
 plans init            write .claude/workflow.md for this project
 plans check           lint the catalogues and the deny key the project file names
 plans hold <name> [--wait <minutes>] -- <command>   run a heavy step when a slot of <name> is free
@@ -11493,6 +11817,13 @@ export function main(args = process.argv.slice(2)) {
   // **`plans topic`** (decisions.md#topic-landing).
   if (mode === "topic") {
     const { said, status } = topicCommand(rest);
+    process.stdout.write(`${said}\n`);
+    if (status) process.exitCode = status;
+    return;
+  }
+  // **`plans add`** (decisions.md#executors-in-worktrees).
+  if (mode === "add") {
+    const { said, status } = addCommand(rest);
     process.stdout.write(`${said}\n`);
     if (status) process.exitCode = status;
     return;

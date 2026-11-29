@@ -105,6 +105,15 @@ the landing the agent file names.
   C4`, or `not run (<the script's reason>)`; then, when a review reported
   any, `Not this plan's: <n> findings in code it did not change, left.`; then `Usage: <n> percent of the five-hour window`, from `usage.json` in the plugin's data directory, read at the plan's start and here. Take the
   Building line out.
+- **The plan is committed where `plans/` is kept in git**: once
+  "Built" is written, `plans add plans/<topic>.md`, with the files of
+  `plans/<topic>/` the record needs, and do what its line says.
+  Staged, they are a commit of their own, `<topic>: Built`, with the
+  session's attribution, pushed as in step 4; `not kept in git` ends
+  it. Git adds nothing through the link, so never `git add` a path
+  under `plans/`. A rebase that stops on a file under `plans/` is
+  settled for the checkout's copy: `plans add` that file again, then
+  `git rebase --continue`.
 - **A `For` section** (`## For <Project>: plans/<topic>.md`) is a brief
   for another queue ("A change the plugin leaves for the project it came
   from goes back as a brief"). After the push, with the checkout its

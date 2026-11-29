@@ -708,14 +708,18 @@ start past the owner's word this way. (decisions.md#hiccups-fixed)
 **An executor builds in its own worktree**,
 `.claude/worktrees/executor-<n>`, which the queue makes with git,
 starts the executor's chat in and keeps between plans; `plans/` in it
-is a link to the checkout's, a project that tracks `plans/` or
+is a link to the checkout's, a project that tracks
 `.claude/settings.local.json` in git is refused, and the git-ignored
 files it needs come by `.worktreeinclude`, the `.env` files with none,
-and an untracked project file always. The queue's files stay
-in the checkout, which nobody builds in: `plans start` moves it to
-`origin/<branch>` when its tracked files are unchanged and it holds
-no commit of its own, and names any untracked file the move would
-overwrite. The executor's number is `WORKFLOW_EXECUTOR` in its chat,
+and an untracked project file always. Where `plans/` is kept in git
+the worktree leaves it out, the link in its place, and `plans add
+<path>` stages a plan's files from the checkout for the executor's
+commit. The queue's files stay in the checkout, which nobody builds
+in: `plans start` moves it to `origin/<branch>` when it holds no
+commit of its own, carrying its edits as git does, and stays, naming
+them, for an edited file the branch changed or an untracked file the
+move would overwrite; a file under `plans/` never holds it and is left
+as it reads. The executor's number is `WORKFLOW_EXECUTOR` in its chat,
 set in the worktree's `.claude/settings.local.json`, for the project's
 ports and databases; it edits only its worktree and `plans/`, a brief
 for another project's `plans/` and its memory notes aside.

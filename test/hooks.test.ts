@@ -6,6 +6,7 @@ import { createHmac, createVerify, generateKeyPairSync } from "node:crypto";
 import {
   appendFileSync,
   chmodSync,
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -2426,11 +2427,20 @@ describe("plan-queue", () => {
       writeFileSync(join(clone, ".gitignore"), `${QUEUE_IGNORES.join("\n")}\n`);
       mkdirSync(join(clone, ".claude"), { recursive: true });
       writeFileSync(join(clone, ".claude", "workflow.md"), "---\nname: Clone\nbranch: test\n---\n");
+      // A file the branch changes, and plans/ kept in git (plans/tracked-plans-worktrees.md).
+      writeFileSync(join(clone, "CHANGES"), "one\n");
+      mkdirSync(join(clone, "plans"));
+      for (const name of ["b", "c", "d"])
+        writeFileSync(join(clone, "plans", `${name}.md`), `# ${name.toUpperCase()}\n`);
       g(clone, "add", ".");
       g(clone, "commit", "-q", "-m", "one");
       first = g(clone, "rev-parse", "HEAD");
       mkdirSync(join(clone, "scripts", "hooks"), { recursive: true });
       writeFileSync(join(clone, "scripts", "hooks", "x.mjs"), "// two\n");
+      writeFileSync(join(clone, "CHANGES"), "two\n");
+      writeFileSync(join(clone, "plans", "a.md"), "# A, the branch's\n");
+      writeFileSync(join(clone, "plans", "b.md"), "# B, the branch's\n");
+      writeFileSync(join(clone, "plans", "d.md"), "# D, the branch's\n");
       g(clone, "add", ".");
       g(clone, "commit", "-q", "-m", "two");
       g(clone, "push", "-q", "origin", "HEAD:refs/heads/test");
@@ -2465,7 +2475,7 @@ describe("plan-queue", () => {
         rmSync(bare, { recursive: true, force: true });
       }
     });
-    it("refuses with a change, and when ahead", () => {
+    it("refuses when ahead", () => {
       g(clone, "fetch", "-q", "origin");
       g(clone, "checkout", "-q", "--detach", "origin/test");
       writeFileSync(join(clone, "README"), "other\n");
@@ -2474,11 +2484,66 @@ describe("plan-queue", () => {
         "Not moved: the checkout is ahead of test; push or drop its commits first.",
       );
       g(clone, "checkout", "-q", "--detach", first);
-      writeFileSync(join(clone, "README"), "changed\n");
-      expect(syncIn(clone)).toBe(
-        "Not moved: the checkout has changes; commit, stash or discard them first.",
+    });
+    // plans/tracked-plans-worktrees.md, part 3: the checkout moves past its edits as git switch does.
+    /** `git status --porcelain`, its first line's leading space kept. */
+    const porcelain = () =>
+      execFileSync("git", ["status", "--porcelain"], { cwd: clone, encoding: "utf8" }).replace(
+        /\n$/,
+        "",
       );
-      g(clone, "checkout", "-q", "--", "README");
+    it("when a tracked file is edited and the branch did not change it, then sync moves and the edit is still there", () => {
+      const test = g(clone, "rev-parse", "origin/test");
+      g(clone, "checkout", "-q", "--detach", first);
+      writeFileSync(join(clone, "README"), "edited\n");
+      try {
+        expect(syncIn(clone)).toBe(`The checkout is at test, ${test.slice(0, 8)}.`);
+        expect(g(clone, "rev-parse", "HEAD")).toBe(test);
+        expect(readFileSync(join(clone, "README"), "utf8")).toBe("edited\n");
+        expect(porcelain()).toBe(" M README");
+      } finally {
+        g(clone, "checkout", "-q", "--", "README");
+        g(clone, "checkout", "-q", "--detach", first);
+      }
+    });
+    it("when the branch changed a file edited here, then sync does not move and names it", () => {
+      g(clone, "checkout", "-q", "--detach", first);
+      writeFileSync(join(clone, "CHANGES"), "edited\n");
+      // A plan the branch gained, here untracked: its entry is set and set back.
+      writeFileSync(join(clone, "plans", "a.md"), "# A, the branch's\n");
+      try {
+        expect(syncIn(clone)).toBe(
+          "Not moved: test changed files that are edited here: CHANGES; commit or discard those edits first.",
+        );
+        expect(g(clone, "rev-parse", "HEAD")).toBe(first);
+        expect(g(clone, "diff", "--cached", "--name-only")).toBe("");
+        expect(readFileSync(join(clone, "CHANGES"), "utf8")).toBe("edited\n");
+        expect(porcelain()).toBe(" M CHANGES\n?? plans/a.md");
+      } finally {
+        g(clone, "checkout", "-q", "--", "CHANGES");
+        rmSync(join(clone, "plans", "a.md"), { force: true });
+      }
+    });
+    it("when the checkout's plans differ from the branch's, then sync moves and leaves each as it reads", () => {
+      const test = g(clone, "rev-parse", "origin/test");
+      g(clone, "checkout", "-q", "--detach", first);
+      const plan = (name: string) => join(clone, "plans", `${name}.md`);
+      writeFileSync(plan("a"), "# A, the branch's\n");
+      writeFileSync(plan("b"), "# B, mine\n");
+      rmSync(plan("c"));
+      try {
+        expect(syncIn(clone)).toBe(`The checkout is at test, ${test.slice(0, 8)}.`);
+        expect(g(clone, "rev-parse", "HEAD")).toBe(test);
+        expect(readFileSync(plan("a"), "utf8")).toBe("# A, the branch's\n");
+        expect(readFileSync(plan("b"), "utf8")).toBe("# B, mine\n");
+        expect(existsSync(plan("c"))).toBe(false);
+        expect(readFileSync(plan("d"), "utf8")).toBe("# D, the branch's\n");
+        expect(porcelain()).toBe(" M plans/b.md\n D plans/c.md");
+        expect(syncIn(clone)).toBe(`Already at test, ${test.slice(0, 8)}.`);
+      } finally {
+        g(clone, "checkout", "-q", "--", "plans");
+        g(clone, "checkout", "-q", "--detach", first);
+      }
     });
     it("moves a clean detached checkout behind test, then says it is there", () => {
       const test = g(clone, "rev-parse", "origin/test");
@@ -2500,7 +2565,8 @@ describe("plan-queue", () => {
         g(clone, "checkout", "-q", "--detach", first);
         expect(syncIn(clone)).toBe(`The checkout is at test, ${test.slice(0, 8)}.`);
       } finally {
-        rmSync(join(clone, "plans"), { recursive: true, force: true });
+        for (const mine of ["x.md", "x", "my plan.md"])
+          rmSync(join(clone, "plans", mine), { recursive: true, force: true });
       }
     });
     // plans/owners-untracked-files-left-alone.md: git carries an untracked
@@ -16101,17 +16167,196 @@ describe("an executor builds in its own worktree", () => {
     expect(existsSync(join(one.tree, ".env"))).toBe(false);
   });
 
-  it("refuses a start while plans/ holds a tracked file, and makes nothing", () => {
-    const one = checkout("Tracked");
-    g(one.dir, "add", "-f", "plans/x.md");
-    g(one.dir, "commit", "-q", "-m", "plans");
-    // The start's sync says its failed fetch first: the fixture has no remote.
-    expect(one.queue(["start"])).toContain(
-      "plans/ holds files tracked by git, and an executor's worktree would carry its own copy of them: take the folder out of git (git rm -r --cached plans) and ignore it, then start again.",
+  // plans/tracked-plans-worktrees.md: a project that keeps plans/ in git.
+  /** The fixture with plans/ kept: plans/README.md and plans/x.md committed, origin/test moved there. */
+  const keep = (one: ReturnType<typeof checkout>) => {
+    writeFileSync(
+      join(one.dir, ".gitignore"),
+      "node_modules/\n.env\n.env.*\n.claude/worktrees/\nplans/*/before/\n",
     );
-    expect(existsSync(one.tree)).toBe(false);
-    expect(readFileSync(one.rows, "utf8")).toBe("[]");
+    writeFileSync(join(one.dir, "plans", "README.md"), "# Plans\n");
+    g(one.dir, "add", ".gitignore");
+    g(one.dir, "add", "-f", "plans/README.md", "plans/x.md");
+    g(one.dir, "commit", "-q", "-m", "plans kept");
+    g(one.dir, "update-ref", "refs/remotes/origin/test", "HEAD");
+    return one;
+  };
+  /** A second start on the same number, its first session gone and its claim lapsed. */
+  const again = (one: ReturnType<typeof checkout>) => {
+    writeFileSync(one.rows, "[]");
+    const claimsFile = join(one.dir, ".claude", "executor.claims.json");
+    if (existsSync(claimsFile)) {
+      const table = JSON.parse(readFileSync(claimsFile, "utf8"));
+      for (const claim of Object.values(table) as { started?: number }[])
+        if (claim.started) claim.started = Date.now() - 3 * 60_000;
+      writeFileSync(claimsFile, JSON.stringify(table));
+    }
+    return one.queue(["start", "--owner-said", "start it again"]);
+  };
+  /** `git status --porcelain`, its first line's leading space kept. */
+  const porcelain = (cwd: string, ...paths: string[]) =>
+    execFileSync("git", ["status", "--porcelain", ...(paths.length ? ["--", ...paths] : [])], {
+      cwd,
+      encoding: "utf8",
+    }).replace(/\n$/, "");
+  const excludeLines = (one: ReturnType<typeof checkout>) =>
+    readFileSync(join(one.dir, ".git", "info", "exclude"), "utf8")
+      .split("\n")
+      .filter((line) => line === "/plans" || line === "!/plans/");
+
+  it(
+    "when plans/ is kept in git, then a start makes the worktree without it and links the checkout's",
+    { timeout: 30_000 },
+    () => {
+      const one = keep(checkout("Kept"));
+      expect(one.queue(["start"])).toContain("Kept Executor 1 (lab) was started on: plans/x.md");
+      expect(lstatSync(join(one.tree, "plans")).isSymbolicLink()).toBe(true);
+      expect(realpathSync(join(one.tree, "plans"))).toBe(realpathSync(join(one.dir, "plans")));
+      expect(porcelain(one.tree)).toBe("");
+      const marks = g(one.tree, "ls-files", "-t", "--", "plans").split("\n");
+      expect(marks).toEqual(["S plans/README.md", "S plans/x.md"]);
+      expect(excludeLines(one)).toEqual(["/plans", "!/plans/"]);
+      again(one);
+      expect(excludeLines(one)).toEqual(["/plans", "!/plans/"]);
+      expect(porcelain(one.tree)).toBe("");
+      writeFileSync(join(one.dir, "plans", "new.md"), "# New\n");
+      expect(porcelain(one.dir, "plans")).toBe("?? plans/new.md");
+    },
+  );
+
+  it("a worktree made before plans/ was kept in git is brought over", { timeout: 30_000 }, () => {
+    const one = checkout("Over");
+    one.queue(["start"]);
+    keep(one);
+    expect(again(one)).toContain("was started on: plans/x.md, in executor-1.");
+    expect(realpathSync(join(one.tree, "plans"))).toBe(realpathSync(join(one.dir, "plans")));
+    expect(porcelain(one.tree)).toBe("");
+    g(one.tree, "switch", "-q", "--detach", "origin/test");
+    expect(lstatSync(join(one.tree, "plans")).isSymbolicLink()).toBe(true);
+    expect(realpathSync(join(one.tree, "plans"))).toBe(realpathSync(join(one.dir, "plans")));
+    expect(porcelain(one.tree)).toBe("");
+    expect(readFileSync(join(one.dir, "plans", "x.md"), "utf8")).toContain("# X");
   });
+
+  /** `plans add` run in `cwd`: what it said and its exit status. */
+  const add = (one: ReturnType<typeof checkout>, cwd: string, ...paths: string[]) => {
+    const { WORKFLOW_EXECUTOR: _, ...rest } = process.env;
+    const number = cwd === join(one.dir, "plans") ? { WORKFLOW_EXECUTOR: "1" } : {};
+    const done = spawnSync("node", [join(here, "plan-queue.mjs"), "add", ...paths], {
+      cwd,
+      encoding: "utf8",
+      env: { ...rest, ...number, CLAUDE_PROJECT_DIR: one.dir, WORKFLOW_ROOT: one.dir },
+    });
+    return { said: done.stdout.trim(), status: done.status };
+  };
+
+  it(
+    "plans add stages a plan from the checkout and the commit holds it",
+    { timeout: 30_000 },
+    () => {
+      const one = keep(checkout("Add"));
+      one.queue(["start"]);
+      const plan = join(one.dir, "plans", "x.md");
+      writeFileSync(plan, `${readFileSync(plan, "utf8")}\n## Built\n\nDone.\n`);
+      expect(add(one, one.tree, "plans/x.md")).toEqual({
+        said: "Staged from the checkout: plans/x.md; commit them.",
+        status: 0,
+      });
+      g(one.tree, "commit", "-q", "-m", "x: Built");
+      expect(g(one.tree, "show", "HEAD:plans/x.md")).toBe(readFileSync(plan, "utf8").trim());
+      expect(porcelain(one.tree)).toBe("");
+      // From inside the added plans/, which resolves into the checkout: the executor's number.
+      expect(add(one, join(one.dir, "plans"), "x.md")).toEqual({
+        said: "Nothing to commit: plans/x.md read in the checkout as on this branch.",
+        status: 0,
+      });
+      mkdirSync(join(one.dir, "plans", "x", "before"), { recursive: true });
+      writeFileSync(join(one.dir, "plans", "x", "sketch.md"), "# Sketch\n");
+      writeFileSync(join(one.dir, "plans", "x", "before", "s.yml"), "a: 1\n");
+      expect(add(one, one.tree, "plans/x")).toEqual({
+        said: "Staged from the checkout: plans/x/sketch.md; commit them.",
+        status: 0,
+      });
+      expect(g(one.tree, "ls-files", "--", "plans/x").split("\n")).toEqual(["plans/x/sketch.md"]);
+      expect(add(one, one.tree, "plans/x/before/s.yml")).toEqual({
+        said: "Not staged: plans/x/before/s.yml is ignored by git.",
+        status: 1,
+      });
+      expect(g(one.tree, "ls-files", "--", "plans/x").split("\n")).toEqual(["plans/x/sketch.md"]);
+    },
+  );
+
+  it("plans add says where it does nothing", { timeout: 30_000 }, () => {
+    const one = keep(checkout("Nothing"));
+    one.queue(["start"]);
+    expect(add(one, one.dir, "plans/x.md")).toEqual({
+      said: "plans add is run in an executor's worktree, and this is the checkout: nothing staged.",
+      status: 1,
+    });
+    const usage = {
+      said: "plans add takes paths under plans/: plans add plans/<x>.md.",
+      status: 1,
+    };
+    expect(add(one, one.tree)).toEqual(usage);
+    expect(add(one, one.tree, "README.md")).toEqual(usage);
+    const plain = checkout("Plain");
+    plain.queue(["start"]);
+    expect(add(plain, plain.tree, "plans/x.md")).toEqual({
+      said: "plans/ is not kept in git here: nothing to stage.",
+      status: 0,
+    });
+    expect(g(plain.tree, "ls-files", "--", "plans")).toBe("");
+  });
+
+  it(
+    "after a rebase stops on a plans file, plans add puts the link back and stages the checkout's copy",
+    { timeout: 30_000 },
+    () => {
+      const one = keep(checkout("Rebase"));
+      one.queue(["start"]);
+      const plan = join(one.dir, "plans", "x.md");
+      g(one.tree, "switch", "-q", "-c", "work");
+      writeFileSync(plan, "# X\n\nMine.\n");
+      add(one, one.tree, "plans/x.md");
+      g(one.tree, "commit", "-q", "-m", "x: mine");
+      // The branch changes the same plan elsewhere.
+      const other = join(temp("tree-other-"), "other");
+      g(one.dir, "worktree", "add", "-q", "--detach", other, "origin/test");
+      writeFileSync(join(other, "plans", "x.md"), "# X\n\nTheirs.\n");
+      g(other, "commit", "-q", "-am", "x: theirs");
+      g(one.dir, "update-ref", "refs/remotes/origin/test", g(other, "rev-parse", "HEAD"));
+      g(one.dir, "worktree", "remove", "--force", other);
+      expect(() => g(one.tree, "rebase", "origin/test")).toThrow();
+      expect(lstatSync(join(one.tree, "plans")).isSymbolicLink()).toBe(false);
+      expect(readFileSync(plan, "utf8")).toBe("# X\n\nMine.\n");
+      expect(add(one, one.tree, "plans/x.md")).toEqual({
+        said: "Staged from the checkout: plans/x.md; commit them.",
+        status: 0,
+      });
+      expect(realpathSync(join(one.tree, "plans"))).toBe(realpathSync(join(one.dir, "plans")));
+      g(one.tree, "-c", "core.editor=true", "rebase", "--continue");
+      expect(g(one.tree, "show", "HEAD:plans/x.md")).toBe("# X\n\nMine.");
+      expect(g(one.tree, "show", "HEAD~1:plans/x.md")).toBe("# X\n\nTheirs.");
+      expect(porcelain(one.tree)).toBe("");
+    },
+  );
+
+  it(
+    "a folder at the worktree's plans holding a file git did not write is refused",
+    { timeout: 30_000 },
+    () => {
+      const one = keep(checkout("Own"));
+      one.queue(["start"]);
+      rmSync(join(one.tree, "plans"));
+      mkdirSync(join(one.tree, "plans"));
+      copyFileSync(join(one.dir, "plans", "x.md"), join(one.tree, "plans", "x.md"));
+      writeFileSync(join(one.tree, "plans", "mine.md"), "# Mine\n");
+      expect(again(one)).toContain(
+        ".claude/worktrees/executor-1/plans is a folder of its own, not the link to the checkout's plans/: move what is in it to plans/ and remove it, then start again.",
+      );
+      expect(readFileSync(join(one.tree, "plans", "mine.md"), "utf8")).toBe("# Mine\n");
+    },
+  );
 
   it(
     "a start in a repository with a separate git folder moves the checkout, not the git folder",

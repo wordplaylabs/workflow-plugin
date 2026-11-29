@@ -3985,6 +3985,42 @@ describe("a plan's commit holds the plan's files only", () => {
     expect(step3).toContain("not fixed");
     expect(step3).toContain("One your change causes is yours to fix.");
   });
+
+  // plans/tracked-plans-worktrees.md: a project that keeps plans/ in git.
+  it("commits a built plan by plans add where plans/ is kept in git, and the handbook and the entry say why", () => {
+    const after = /## After(.*)$/.exec(
+      flat(readFileSync(join(plugin, "docs/push.md"), "utf8")),
+    )![1];
+    const bullet = /- \*\*The plan is committed where `plans\/` is kept in git\*\*.*? - \*\*/.exec(
+      after,
+    )![0];
+    expect(after.indexOf('**"Built"**')).toBeLessThan(after.indexOf(bullet));
+    expect(bullet).toContain("`plans add plans/<topic>.md`");
+    expect(bullet).toContain("a commit of their own, `<topic>: Built`");
+    expect(bullet).toContain("never `git add` a path under `plans/`");
+    expect(bullet).toContain("`plans add` that file again, then `git rebase --continue`");
+    const handbook = flat(readFileSync(join(plugin, "docs/workflow.md"), "utf8"));
+    expect(handbook).toContain(
+      "a project that tracks `.claude/settings.local.json` in git is refused,",
+    );
+    expect(handbook).not.toContain("a project that tracks `plans/` or");
+    expect(handbook).toContain(
+      "Where `plans/` is kept in git the worktree leaves it out, the link in its place, and `plans add <path>` stages a plan's files from the checkout for the executor's commit.",
+    );
+    expect(handbook).toContain(
+      "`plans start` moves it to `origin/<branch>` when it holds no commit of its own, carrying its edits as git does, and stays, naming them, for an edited file the branch changed or an untracked file the move would overwrite; a file under `plans/` never holds it and is left as it reads.",
+    );
+    const entry = flat(readFileSync(join(plugin, "docs/decisions.md"), "utf8"));
+    expect(entry).toContain(
+      "a tracked local settings file refuses the start: the worktree would start dirty. A `plans/` kept in git is left out of the worktree by git's sparse checkout, so the link stands where the folder would be and a plan stays one file, the checkout's; `plans add` stages it from there, since git adds nothing through a link, and the checkout's copy wins a conflict. The checkout moves past its own edits as `git switch` does and is never held by a file under `plans/`, which the move leaves as it reads (Javi, 29 November: a project keeps `plans/` in git as the record of what was built).",
+    );
+    expect(entry).toContain(
+      "- ~~A project that tracks `plans/` in git is refused.~~ (Javi, 24 November; a project keeps its built plans in git as its record)",
+    );
+    expect(readFileSync(join(plugin, "scripts/plan-queue.mjs"), "utf8")).toContain(
+      "\nplans add <path...>   stage a plan's files from the checkout, in an executor's worktree of a project that keeps plans/ in git\n",
+    );
+  });
 });
 
 describe("an executor never waits on the owner", () => {

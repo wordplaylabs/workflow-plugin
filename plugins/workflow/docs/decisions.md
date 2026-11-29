@@ -995,17 +995,27 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   goes in the worktree's settings `env`, since `claude --bg` hands the
   chat to a process started before the launch, with the daemon's
   environment (the plan's trial, 24 November), and a tracked local
-  settings file refuses the start, as a tracked `plans/` does: the
-  worktree would start dirty. An untracked project file is copied in
+  settings file refuses the start: the worktree would start dirty. A
+  `plans/` kept in git is left out of the worktree by git's sparse
+  checkout, so the link stands where the folder would be and a plan
+  stays one file, the checkout's; `plans add` stages it from there,
+  since git adds nothing through a link, and the checkout's copy wins a
+  conflict. The checkout moves past its own edits as `git switch` does
+  and is never held by a file under `plans/`, which the move leaves as
+  it reads (Javi, 29 November: a project keeps `plans/` in git as the
+  record of what was built). An untracked project file is copied in
   and kept out of git status like the `plans/` link, so the executor
   and its hooks read one file at one path; and a repository with a
   separate git folder, which records nowhere where its checkout is, is
   read by where the queue puts a worktree.
   plans/executors-build-in-worktrees.md,
-  plans/executors-build-in-worktrees-follow-up.md.
+  plans/executors-build-in-worktrees-follow-up.md,
+  plans/tracked-plans-worktrees.md.
   - ~~A background session works in the checkout, one executor
     holding the lock.~~ (Javi, 27 October; a worktree per session
     made the queue lose track of what was built where)
+  - ~~A project that tracks `plans/` in git is refused.~~ (Javi, 24
+    November; a project keeps its built plans in git as its record)
 - `resource-slots` **A heavy step takes a slot of a named resource,
   and the executor that built a change still runs its checks and
   reviews.** (Javi, 24 November) With each executor running its own

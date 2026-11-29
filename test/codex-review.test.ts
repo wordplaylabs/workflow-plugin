@@ -188,6 +188,47 @@ describe("codex-review.sh", () => {
     expect(existsSync(out)).toBe(false);
   });
 
+  it("given the plan's start, tells Codex to read only the commits after it", () => {
+    // A topic's branch: five plans built before, then this plan's one commit.
+    const topic = mkdtempSync(join(tmpdir(), "codex-review-topic-"));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+          cwd: topic,
+          encoding: "utf8",
+        });
+      git("init", "-q", "-b", "topic");
+      for (let n = 1; n <= 5; n++) {
+        writeFileSync(join(topic, `plan-${n}.txt`), `${n}\n`);
+        git("add", `plan-${n}.txt`);
+        git("commit", "-q", "-m", `plan ${n}`);
+      }
+      const start = git("rev-parse", "HEAD").trim();
+      writeFileSync(join(topic, "plan-6.txt"), "6\n");
+      git("add", "plan-6.txt");
+      git("commit", "-q", "-m", "plan 6");
+      const out = join(topic, "plans", "six", "codex-review.md");
+      execFileSync("bash", [script, start, out, "Plan six"], {
+        cwd: topic,
+        env: {
+          ...(process.env as Record<string, string>),
+          HOME: home,
+          WORKFLOW_DATA: join(home, "data"),
+          CODEX_STUB_ARGS: join(home, "args"),
+          CODEX_STUB_SEEN: join(home, "seen"),
+          PATH: `${bin}:${process.env.PATH}`,
+          CODEX_STUB_MODE: "ok",
+        },
+        encoding: "utf8",
+      });
+      const args = readFileSync(join(home, "args"), "utf8");
+      expect(args).toContain(`\`git diff ${start}...HEAD\` in this checkout`);
+      expect(git("diff", "--name-only", `${start}...HEAD`).trim()).toBe("plan-6.txt");
+    } finally {
+      rmSync(topic, { recursive: true, force: true });
+    }
+  });
+
   it("says how codex exited otherwise", () => {
     expect(review("broken").said).toBe("codex review: not run: codex exited 3");
   });

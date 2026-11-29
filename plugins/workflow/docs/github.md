@@ -60,6 +60,29 @@ say what it says.
 - **In part**: a brief or plan that does only part of an issue names it
   `Related: #<n>.`; the one that finishes it carries `Issue: #<n>.`, since
   the pull request closes what its plans' `Issue` lines name.
+- **Review findings left for later**: the **rare** items of a built
+  plan's "Needs a decision" (handing-on.md, "After a build"), one issue
+  for each pull request. Look first, by listing and not by search, which
+  GitHub indexes late: `plans gh issue list --state open --limit 500
+  --json number,title`, for the one titled exactly `Review findings left
+  for later, #<m>`, `<m>` the pull request of the plan's "Built". With
+  none, write
+  `plans/<topic>/review-findings.md`, run the `Check` on it, and `plans
+  gh issue create --title "Review findings left for later, #<m>"
+  --body-file plans/<topic>/review-findings.md`, an issue alone, with no
+  label:
+
+  ```
+  The reviews of #<m> found these and they were left for later: each is a rare case, and none loses anyone's work or breaks what people ordinarily do. They are the reviewers' claims, not checked.
+
+  - `<file>:<line>`: <what goes wrong and when, in a sentence>. (<Codex | /code-review | the plan review>, <the plan's title>)
+  ```
+
+  With one open, the file holds the list alone, the `Check` run on it,
+  and goes up as a comment,
+  `plans gh issue comment <n> --body-file
+  plans/<topic>/review-findings.md`. Paths are named here, since the
+  finding is the place; names and backstory still are not.
 - **The labels**, created when missing, one at a time: `status: planning` with the brief, added (`plans gh issue edit
   <n> --add-label "status: planning"`) when a brief takes the number of
   an issue that has no label; `status: planned` the planner's, on a held plan; `status: ready` the planner's on the owner's standing word, a writer's, or yours on his word; `status: building` the executor's.

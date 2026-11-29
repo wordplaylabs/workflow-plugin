@@ -16,27 +16,42 @@ the landing the agent file names.
    attached to the pull request by the landing, and the `Built:` message
    names each by path with what it shows.
 2. The reviews `reviews` names ("A second model reviews every plan's
-   diff"; all three when the key is absent, none when it is empty):
+   diff"; all three when the key is absent, none when it is empty), each
+   of the plan's own commits, `<start>...HEAD`, and nothing built before
+   it (decisions.md#review-reads-the-plan): `<start>` is the commit `git
+   rev-parse HEAD` gave when the plan's branch was taken (landing.md's
+   "The tip it starts from"; on a resumed plan, the parent of the plan's
+   first commit, a merge not counted, from the branch's log, or `HEAD`
+   when it has none), never `origin/<branch>` or the
+   branch's upstream, which on a topic's branch reach every plan before
+   this one. Each reads commits only, so commit the plan's work first,
+   its files by path, the commit squashed at step 4:
    1. `codex`: in the background, a Bash command, never during a suite:
-      `<the plugin>/scripts/codex-review.sh origin/<branch>
-      <file> "<plan title>"`, `<file>` the absolute path of
+      `<the plugin>/scripts/codex-review.sh <start> <file> "<plan
+      title>"`, `<file>` the absolute path of
       `plans/<topic>/codex-review.md`.
-   2. `plan`: `workflow:reviewer` with the plan's path, the branch, the
+   2. `plan`: `workflow:reviewer` with the plan's path, `<start>`, the
       choices you made on purpose, each screenshot by path with what it
       shows and its When … then … line, and the catalogue files the Words
       table's Kind column names.
-   3. `code-review`: `/code-review medium`, which reviews
-      `@{upstream}...HEAD` (`git branch -u origin/<branch>` when the
-      branch tracks nothing).
-   4. A plugin skill named (`writing:review`), invoked on the diff's
-      files after the plan review.
-   Then read them all. Fix what is real in the reviewer's, the verified
-   `/code-review` findings and a skill's; a string a fix needs comes by
-   "Before the first edit" step 3. Settle each Codex finding at its file
-   and line: **fixed**, with a test where the plan's tests allow; **not
-   a bug**, with the reason in a clause; or **out of scope**, a "Needs a
-   decision" item. A Critical or High finding you cannot refute is fixed
-   or becomes an item.
+   3. `code-review`: `/code-review medium <start>...HEAD`, the range its
+      target, since with none the skill may read the whole branch.
+   4. A plugin skill named (`writing:review`), invoked on the files of
+      `git diff --name-only <start>...HEAD` after the plan review.
+   Then read them all. A finding in code the plan's commits did not
+   change (its lines in no hunk of `git diff <start>...HEAD`, its
+   scenario running through none of their changed lines, and no step of
+   the plan asking for it) is neither fixed nor a "Needs a decision"
+   item, but for Codex's Critical or High one you cannot refute (below):
+   "Built" counts it. Of the rest,
+   fix what is real in the reviewer's, the verified `/code-review`
+   findings and a skill's; a string a fix needs comes by "Before the
+   first edit" step 3. Settle each Codex finding at its file and line:
+   **fixed**, with a test where the plan's tests allow; **not a bug**,
+   with the reason in a clause; **not this plan's**, in code it did not
+   change; or **out of scope**, a "Needs a decision" item. A Critical or
+   High finding you cannot refute is fixed or becomes an item, in code
+   the plan did not change too.
 3. The checks and suites **Before the push** names, in its order, once a
    plan. Report counts as they
    came, failures with their output. A failure in a file you did not
@@ -48,9 +63,8 @@ the landing the agent file names.
    as a suite is; while it waits or runs, edit no source ("A heavy step
    takes a slot").
 4. Commit and push: one commit a plan, with the session's attribution
-   (`git reset --soft <start>`, `<start>` the commit `git rev-parse HEAD`
-   gave when the plan's branch was taken: another executor may have
-   pushed since, and a squash onto its push would undo it). Stage the plan's files by path, the
+   (`git reset --soft <start>`, step 2's `<start>`: another executor may
+   have pushed since, and a squash onto its push would undo it). Stage the plan's files by path, the
    ones its diff touched, never `git add -A` or `git add .`; before
    committing, read `git status --porcelain`: an untracked file you did
    not write stays untracked. `git push origin HEAD:<branch>` as a
@@ -86,9 +100,10 @@ the landing the agent file names.
   then "Needs a decision": each item in a few lines, what you found,
   where, why it is not yours, the options, and its size, **assistant** (a
   change said in a few sentences, no named rule reversed, no schema,
-  privacy or new word) or **planner** (anything else; when unsure, the larger), else `Needs a decision: nothing.`; then `Codex review: <n> findings; fixed C1; not a
-  bug C2 (<why>); out of scope C3 (Needs a decision)`, or `not run
-  (<the script's reason>)`; then `Usage: <n> percent of the five-hour window`, from `usage.json` in the plugin's data directory, read at the plan's start and here. Take the
+  privacy or new word) or **planner** (anything else; when unsure, the larger); an item from a review ends `Impact: <loses work | main path | rare>, <the scenario>.`, the scenario the input or state and what the person loses or cannot do: **loses work** (a person's data or work is lost, corrupted or exposed, however seldom), **main path** (something a person does in the ordinary way breaks), **rare** (anything else: odd timing, a failure elsewhere, an uncommon machine or input, wording, a nit), and a finding whose scenario you cannot state is **rare** (decisions.md#findings-by-impact), else `Needs a decision: nothing.`; then `Codex review: <n> findings; fixed C1; not a
+  bug C2 (<why>); out of scope C3 (Needs a decision); not this plan's
+  C4`, or `not run (<the script's reason>)`; then, when a review reported
+  any, `Not this plan's: <n> findings in code it did not change, left.`; then `Usage: <n> percent of the five-hour window`, from `usage.json` in the plugin's data directory, read at the plan's start and here. Take the
   Building line out.
 - **A `For` section** (`## For <Project>: plans/<topic>.md`) is a brief
   for another queue ("A change the plugin leaves for the project it came

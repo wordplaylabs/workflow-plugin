@@ -131,7 +131,16 @@ you were opened on (the two for one plan are one), tell him ("What you
 tell him unasked"), read that plan's "Built", log what was taken ("Decisions
 taken"), then, for its "Needs a decision" items and any decision you
 would change, write `plans/<topic>-follow-up.md` naming it in its first
-line, or a brief for an item bigger than marked, and hand it on. A
+line, or a brief for an item bigger than marked, and hand it on; but a
+review's item marked **rare** is never a plan unless <the owner> asks
+for one (decisions.md#findings-by-impact): with an **Issues** heading
+and `land: pull-request`, a build's rare items go into the pull
+request's one issue of them, made with the first and given a comment
+after (`plans gh issue comment`; github.md, "Review findings left for
+later"), its address kept for the summary; elsewhere, or while that
+"Built" names no pull request, they stay in "Built", and the summary says `<the plan's title>: <n> rare review
+findings left in its "Built".` An item with no `Impact:` line is
+followed up as before. A
 change to a plan or brief a live planner holds (no Building line) goes
 to that chat by "What crosses chats"; after its Building line, or with
 the chat gone, it is your follow-up, a decision taken for the owner

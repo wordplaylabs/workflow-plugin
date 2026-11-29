@@ -1356,6 +1356,27 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   did not make it; the plan review is already a fresh context per plan,
   so it gains the screenshots rather than a fourth review.
   plans/catch-inconsistent-ui-at-build.md.
+- `review-reads-the-plan` **Each review reads the plan's own commits,
+  and a finding in code they did not change is left.** (Javi, 29
+  November) On a topic's branch `origin/<branch>...HEAD` is every plan
+  built before, and Claude Code's `/code-review` (2.1.332) with no
+  target may read the whole branch against the default branch; in one
+  project about twenty-five of some ninety plans in each of two pull
+  requests were follow-ups, many to findings on earlier plans' code read
+  again at every build. Each plan had its own reviews when it was
+  built. Codex's unrefuted Critical or High stays an item (`second-model`).
+  plans/review-findings-by-impact.md.
+- `findings-by-impact` **A review's finding left to decide carries its
+  impact, and only one that loses work or breaks a main path becomes a
+  plan; the rare ones of a pull request are one issue.** (Javi, 29
+  November) Each follow-up costs a build, the suites and the reviews,
+  and a week of rare corners kept two pull requests from merging.
+  Mozilla's severity scale draws the same line, data loss and broken
+  main function above what has a workaround or is cosmetic; GitLab moves
+  a merge request's open threads into one new issue so it can merge. An
+  impact rests on a scenario, as Codex's `How it fails` and
+  `/code-review`'s `failure_scenario` give one, so an unsure finding is
+  not marked up. plans/review-findings-by-impact.md.
 - `turn-audit` **The turn audit asks once per turn why each file was
   needed and where the decision went.** (Javi, 27 October) A turn that
   changed what a person sees and recorded nothing is how a catalogue

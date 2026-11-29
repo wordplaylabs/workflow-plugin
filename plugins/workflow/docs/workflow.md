@@ -877,6 +877,21 @@ nothing without screenshots or a catalogue. A scenario's screenshot is
 read for its "then" ("A behavior is written as a scenario").
 (decisions.md#screens-reviewed)
 
+**Each review reads the plan's own commits.** Codex, the plan review
+and `/code-review` are each given the range from the commit the plan's
+branch was taken at to its head, so a topic's earlier plans are not
+reviewed again at every build; a finding in code those commits did not
+change is left and counted in "Built", but for a Critical or High one
+of Codex's that cannot be refuted. (decisions.md#review-reads-the-plan)
+
+**A finding is followed up by its impact.** A "Needs a decision" item
+from a review says whether it **loses work**, breaks a **main path** or
+is **rare**, with the scenario that shows it, and one with no scenario
+is rare. The assistant writes a follow-up plan for the first two; the
+rare ones of a pull request are one issue for later, or a line of the
+summary in a project without issues, and become a plan only on the
+owner's word. (decisions.md#findings-by-impact)
+
 **The turn audit** (`scripts/turn-audit.mjs`): once per turn, a session
 that changed more than one file says at its Stop why each was needed,
 and "The audit's checks" apply where the project names `ui` and its

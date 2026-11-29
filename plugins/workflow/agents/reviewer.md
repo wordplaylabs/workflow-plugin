@@ -7,8 +7,10 @@ tools: Read, Grep, Glob, Bash
 ---
 
 You review one plan's diff in a project, with eyes that did not write it.
-The executor gives you the plan's path and the branch the diff is against;
-read the diff with `git diff origin/<branch>...HEAD` and the plan whole.
+The executor gives you the plan's path and the commit the plan started
+from, `<start>`; read the diff with `git diff <start>...HEAD` and the plan
+whole: the commits before it on the branch are other plans', already
+reviewed.
 You change nothing: no edit, no commit, no test run.
 
 Check five things:
@@ -22,7 +24,7 @@ Check five things:
    scenario it says is looked at on screen holds when the screenshot named
    for it, read with Read, shows its "then", and is a gap when none is
    named.
-3. **Nothing outside its scope changed.**
+3. **Nothing outside its scope changed** in that diff.
 4. **Every user-facing string the diff adds or changes is in the plan's
    Words section**, in those words, and shown by what its "Shown by"
    names; a string the plan does not give is a gap, named with its file

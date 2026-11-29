@@ -4923,3 +4923,124 @@ describe("an agent file is fifteen thousand characters at most", () => {
     );
   });
 });
+
+describe("a review reads the plan's own commits, and a finding is followed up by its impact", () => {
+  const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
+  const flat = (path: string) => readFileSync(join(plugin, path), "utf8").replace(/\s+/g, " ");
+  const part = (path: string, from: string, to: string) => {
+    const text = flat(path);
+    const start = text.indexOf(from);
+    expect(start, `${path}: ${from}`).toBeGreaterThanOrEqual(0);
+    const end = text.indexOf(to, start + from.length);
+    expect(end, `${path}: ${to}`).toBeGreaterThan(start);
+    return text.slice(start, end);
+  };
+  const reviews = () => part("docs/push.md", "2. The reviews", "3. The checks");
+  const built = () => part("docs/push.md", '**"Built"**', "**A `For` section**");
+
+  it("push.md's reviews read the range from the plan's start", () => {
+    const step = reviews();
+    for (const said of [
+      "`<start>...HEAD`",
+      "codex-review.sh <start>",
+      "`/code-review medium <start>...HEAD`",
+      "(decisions.md#review-reads-the-plan)",
+    ])
+      expect(step, said).toContain(said);
+    expect(step).not.toContain("@{upstream}");
+    expect(step).not.toContain("codex-review.sh origin/<branch>");
+    expect(flat("docs/push.md")).toContain("(`git reset --soft <start>`, step 2's `<start>`:");
+  });
+
+  it("push.md leaves a finding in code the plan did not change", () => {
+    const step = reviews();
+    expect(step).toContain('is neither fixed nor a "Needs a decision" item');
+    // Codex C3: a regression the plan causes at an unchanged line is still the plan's.
+    expect(step).toContain(
+      'its scenario running through none of their changed lines, and no step of the plan asking for it) is neither fixed nor a "Needs a decision" item, but for Codex\'s Critical or High one you cannot refute (below):',
+    );
+    // /code-review: a resumed plan's start skips a merge, and the skill reads the plan's files.
+    expect(step).toContain("the parent of the plan's first commit, a merge not counted,");
+    expect(step).toContain("invoked on the files of `git diff --name-only <start>...HEAD`");
+    // Codex C1: each review reads commits only, so the work is committed before them.
+    expect(step).toContain(
+      "Each reads commits only, so commit the plan's work first, its files by path, the commit squashed at step 4:",
+    );
+    expect(step).toContain("**not this plan's**");
+    expect(step).toContain(
+      "A Critical or High finding you cannot refute is fixed or becomes an item, in code the plan did not change too.",
+    );
+  });
+
+  it("the plan review reads the diff from the plan's start", () => {
+    const reviewer = flat("agents/reviewer.md");
+    expect(reviewer).toContain("`git diff <start>...HEAD`");
+    expect(reviewer).not.toContain("git diff origin/<branch>...HEAD");
+    expect(reviewer).toContain("3. **Nothing outside its scope changed** in that diff.");
+  });
+
+  it("push.md's \"Built\" gives a review's item its impact", () => {
+    const bullet = built();
+    for (const impact of ["**loses work**", "**main path**", "**rare**"])
+      expect(bullet, impact).toContain(impact);
+    expect(bullet).toContain("whose scenario you cannot state is **rare**");
+    // /code-review: a leak of a secret or private data is not rare.
+    expect(bullet).toContain(
+      "**loses work** (a person's data or work is lost, corrupted or exposed,",
+    );
+    expect(bullet).toContain("`Impact: <loses work | main path | rare>, <the scenario>.`");
+    expect(bullet).toContain("not this plan's C4`");
+    expect(bullet).toContain("`Not this plan's: <n> findings in code it did not change, left.`");
+  });
+
+  it("the assistant files a rare item in the pull request's one issue, never a plan", () => {
+    const after = part("docs/handing-on.md", "## After a build", "## Decisions taken");
+    expect(after).toContain("a review's item marked **rare** is never a plan");
+    expect(after).toContain("`plans gh issue comment`");
+    // Codex C4: a plan built before its pull request opens has no issue to file in.
+    expect(after).toContain(
+      'elsewhere, or while that "Built" names no pull request, they stay in "Built"',
+    );
+    expect(after).toContain('`<the plan\'s title>: <n> rare review findings left in its "Built".`');
+    const issues = part("docs/github.md", "## GitHub issues", "## What reaches you from GitHub");
+    expect(issues).toContain("- **Review findings left for later**:");
+    expect(issues).toContain('--title "Review findings left for later, #<m>"');
+    // /code-review: an issue made minutes before is not in the search index yet.
+    expect(issues).toContain(
+      "Look first, by listing and not by search, which GitHub indexes late:",
+    );
+    expect(issues).not.toContain('in:title"');
+    // Codex C2: the comment is checked as the body is.
+    expect(issues).toContain(
+      "With one open, the file holds the list alone, the `Check` run on it, and goes up as a comment,",
+    );
+    expect(issues).toContain(
+      "The reviews of #<m> found these and they were left for later: each is a rare case, and none loses anyone's work or breaks what people ordinarily do. They are the reviewers' claims, not checked.",
+    );
+  });
+
+  it("the maker names its range", () => {
+    expect(flat("agents/maker.md")).toContain("/code-review medium origin/<branch>...HEAD");
+  });
+
+  it("the handbook and the catalogue hold the two rules", () => {
+    const paragraphs = readFileSync(join(plugin, "docs/workflow.md"), "utf8")
+      .split("\n\n")
+      .map((text) => text.replace(/\s+/g, " ").trim());
+    for (const [lead, id] of [
+      ["**Each review reads the plan's own commits.**", "review-reads-the-plan"],
+      ["**A finding is followed up by its impact.**", "findings-by-impact"],
+    ]) {
+      const rule = paragraphs.filter((text) => text.startsWith(lead));
+      expect(rule, lead).toHaveLength(1);
+      expect(rule[0].endsWith(`(decisions.md#${id})`), lead).toBe(true);
+    }
+    const catalogue = flat("docs/decisions.md");
+    expect(catalogue).toContain(
+      "- `review-reads-the-plan` **Each review reads the plan's own commits, and a finding in code they did not change is left.** (Javi, 29 November)",
+    );
+    expect(catalogue).toContain(
+      "- `findings-by-impact` **A review's finding left to decide carries its impact, and only one that loses work or breaks a main path becomes a plan; the rare ones of a pull request are one issue.** (Javi, 29 November)",
+    );
+  });
+});

@@ -54,6 +54,7 @@ what the line says and nothing else here.
 - Before a push, run each review the project file names (`reviews`) on
   what changed since the last push (a plugin skill such as
   `writing:review` invoked on the changed files; `code-review` as
+  `/code-review medium origin/<branch>...HEAD`, with no `branch` as
   `/code-review medium`), and fix what is real.
 - Change the project file and its plugins only through `/workflow:setup`,
   when asked.

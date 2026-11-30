@@ -3,15 +3,15 @@
 This repository is a Claude Code marketplace with two plugins. The
 research-writing skills are `plugins/writing` (six skills, no agents or
 hooks, which a project turns on). The workflow is `plugins/workflow`:
-the assistant, the planner, the executor, the maker and the reviewer
-(`agents/`), the plan queue, the turn audit, the catalogue's edit-time
-hook, the project's tool denials and the plain-words check of every
+the assistant, the planner, the executor, the maker, the reviewer and
+the cold reader (`agents/`), the plan queue, the turn audit, the
+catalogue's edit-time hook, the project's tool denials and the plain-words check of every
 question to Javi (`scripts/`, run by `hooks/hooks.json`) and the
 install check (`scripts/install-check.mjs`, run from the manifest and by
 `bin/plans`), the upload of a picture with the owner's login
 (`scripts/github-attach.mjs`), the queue's cost report (`scripts/cost.mjs`, `plans
-cost`), the status line, the `/workflow:change` and `design-research`
-skills and the `plans` command (`bin/plans`). The rules
+cost`), the status line, the `/workflow:change`, `design-research` and
+`cold-read` skills and the `plans` command (`bin/plans`). The rules
 the agents follow are `plugins/workflow/docs/workflow.md`, and why each
 was decided is `plugins/workflow/docs/decisions.md`, the plugin's own
 catalogue; read the rules before changing an agent or a script.

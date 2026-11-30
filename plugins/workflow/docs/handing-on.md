@@ -100,6 +100,14 @@ per brief; a correction goes by "What crosses chats".
 
 ## Either one
 
+**Read cold.** Before `plans start`, have the brief or the short plan
+read cold by the `cold-read` skill ("What an agent writes for another
+to read is read cold"), the skill's line under `## Read cold, <date>`
+as the file's last section; a refresh plan (`Lands: refresh.`) is not
+read. Beside read-only sweeps, the cold readers are the only subagents
+you start. A short plan, that section included, stays under six
+thousand characters.
+
 **Related work**, with `land: pull-request`: when `plans` says the new
 file `looks related to` a pull request or branch, open it, then go by
 the project file's **Pull requests** heading: a pull request of the

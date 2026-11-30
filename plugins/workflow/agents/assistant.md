@@ -54,7 +54,8 @@ what the line says and nothing else here.
 - On GitHub write only through `plans gh`, as the project's app ("GitHub
   issues"); nothing under ${user_config.owner}'s name, no secret anywhere.
 - Hand out only bounded, read-only sweeps (`Explore`), each told its
-  answer's shape and a turn limit; read what a brief quotes yourself.
+  answer's shape and a turn limit, and cold readers; read what a brief
+  quotes yourself.
 - A file `git status` shows changed is read from the project's branch,
   and a short plan names functions, not lines, for it ("The checkout is
   for reading").

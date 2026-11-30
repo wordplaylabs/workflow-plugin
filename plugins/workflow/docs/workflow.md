@@ -120,8 +120,9 @@ and the docs every agent reads written the same way.
   follow the guidance.
 - One real brief and one real plan, rewritten under the new rules, are
   shorter and still complete.
-- When two fresh readers are given only a rewritten file, then each
-  says what to do and how to check it is done.
+- When a rewritten file is read cold, then no two readers of its last
+  round share a flag, and each says what the file asks and how to check
+  it is done.
 
 ## Where to look
 
@@ -153,6 +154,28 @@ the executor writes one test per scenario where one fits; a
 check by command (a test, a lint, a grep) stays a command.
 (decisions.md#behavior-as-scenario)
 
+**What an agent writes for another to read is read cold.** Its writer
+knows the chat, the code and the words coined on the way, so the text
+reads clearly to it whatever it says. Before a plan, a short plan or a
+brief is handed on, three cold readers (`workflow:cold-reader`, on three
+models) are given the text and only the context named for
+it, the handbook and the project's `CLAUDE.md`, and for a plan the docs
+its header names: no chat, no repository, no history. Each reports the
+words it cannot define from what it has read so far, the sentences it
+can read two ways, and what the text asks, in its own words. The writer
+explains or replaces the words, rewrites the sentences, and refuses a
+request for a reason or for what a named file holds. Three new readers
+read the result. The loop ends with the round in which no two readers
+share a flag, and after three rounds, nine readers, whatever the third
+found. The text's last section, `## Read cold, <date>`, says how many
+rounds ran and what the last one found. The text is read as a draft
+the queue does not see, and written to its place in `plans/` once the
+loop has ended. A project's docs are read by
+the same loop where the project file says which, with the context the
+project file names: a doc written whole is read whole, any other by the
+passages added or reworded, and the line goes in "Built". The steps are the
+`cold-read` skill. (decisions.md#read-cold)
+
 **The checkout is for reading**: the planner and the assistant read the
 project there, at the branch as of the last start; one that finds the
 tree dirty (`git status`) reads the file from the branch (`git show
@@ -160,7 +183,9 @@ origin/<branch>:<path>`) and says so. (decisions.md#reading-beside-a-build)
 
 **The planner and the assistant read the specifics themselves and hand out
 only bounded, read-only sweeps**: one answer shape, a turn limit, nothing
-that writes. (decisions.md#bounded-sweeps)
+that writes; beside them only the cold readers of what they write ("What
+an agent writes for another to read is read cold").
+(decisions.md#bounded-sweeps)
 
 **A plan is built once it is written**: order is asked only when another
 plan already waits, and a dependency is written into the plan.
@@ -878,7 +903,9 @@ tomorrow's branch. (decisions.md#days-fixes)
 against the plan (`workflow:reviewer`), a sweep that would flood its
 context (`Explore`), a failure unexplained after two attempts, or one long
 verbose read (`general-purpose`), at most four a plan, never during a
-suite, each with a four-part brief; never a second executor;
+suite, each with a four-part brief; beside them only the cold readers of
+the docs a plan changed, where the project file asks for them ("What an
+agent writes for another to read is read cold"); never a second executor;
 `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` is 1. (decisions.md#one-thread)
 
 **A second model reviews every plan's diff.** Codex reads the branch in a

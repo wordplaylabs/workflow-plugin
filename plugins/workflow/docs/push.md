@@ -96,6 +96,7 @@ the landing the agent file names.
   line), one line for the "Done when" lines that hold with the commands
   and counts, a line per one that does not hold or was checked another
   way, a short table of suite counts with a `Codex` row, the
+  `Read cold:` line when the plan's docs were read cold, the
   deviations, a line per decision taken, `Taken on <the owner>'s standing word: <the question, in a clause>. <The option>, checked with <<chat's name>, which <agreed | named it over <yours> | did not answer before the commit> | nobody, no chat being open>. <Cheap to undo by a follow-up | Undoing it costs <what>>.`,
   then "Needs a decision": each item in a few lines, what you found,
   where, why it is not yours, the options, and its size, **assistant** (a

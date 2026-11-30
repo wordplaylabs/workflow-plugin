@@ -1298,6 +1298,7 @@ describe("the handbook holds every rule the plugin cites", () => {
     "Which session a topic goes to",
     "While working",
     "`land: pull-request` lands by pull request",
+    "What an agent writes for another to read is read cold",
   ];
   const SECTIONS = [
     "The agents",
@@ -1841,7 +1842,7 @@ describe("the catalogue follow-up", () => {
     const bad = plansIn(root, ["check"]);
     expect(bad.code).toBe(1);
     expect(bad.out.split("\n").slice(0, 3)).toEqual([
-      "deny: gardener is no agent of the plugin (assistant, executor, maker, planner, reviewer)",
+      "deny: gardener is no agent of the plugin (assistant, cold-reader, executor, maker, planner, reviewer)",
       "deny: assistant: mcp__[ is not a regular expression",
       "deny: assistant: Bash names no MCP tool (mcp__<server>__<tool>); deny watches MCP calls only",
     ]);
@@ -1853,7 +1854,7 @@ describe("the catalogue follow-up", () => {
     );
     file('deny:\n  workflow:assistant:\n    - "mcp__lab__.*"\n');
     expect(plansIn(root, ["check"]).out).toContain(
-      "deny: workflow:assistant is no agent of the plugin (assistant, executor, maker, planner, reviewer)",
+      "deny: workflow:assistant is no agent of the plugin (assistant, cold-reader, executor, maker, planner, reviewer)",
     );
     file('deny:\n  assistant:\n    - "mcp__server__write_.*"\n');
     const good = plansIn(root, ["check"]);
@@ -3689,7 +3690,7 @@ describe("the install check", () => {
     "then start a new chat.";
   const broken = ["hooks/hooks.json", "scripts/project.mjs", "skills"];
   const brokenList =
-    "hooks/hooks.json, scripts/project.mjs, skills/change/SKILL.md, " +
+    "hooks/hooks.json, scripts/project.mjs, skills/change/SKILL.md, skills/cold-read/SKILL.md, " +
     "skills/design-research/SKILL.md, skills/setup/SKILL.md, skills/setup/kinds.md";
   /** The manifest's SessionStart command, the one declared inline. */
   const manifestCommand = () => {
@@ -3725,7 +3726,7 @@ describe("the install check", () => {
   /** The command after `The fix: `, up to `, then start a new chat.` */
   const fixIn = (text: string) => /The fix: (.*), then start a new chat\./.exec(text)?.[1];
   const head = (root: string, gone: string) =>
-    `The workflow plugin's installed copy is incomplete: 6 of its ${FILES.length} files are missing ` +
+    `The workflow plugin's installed copy is incomplete: 7 of its ${FILES.length} files are missing ` +
     `from ${root}, and what is missing does not run in this chat. Missing: ${gone}. `;
 
   it("lists every tracked file of the plugin, so a new file without a line fails here", () => {
@@ -5197,6 +5198,147 @@ describe("the daily prompt in the docs", () => {
     );
     expect(docs("agents/assistant.md")).toContain(
       '`Daily: .claude/workflow.md.` by "The daily prompt" in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`. Any other message is reported, not acted on.',
+    );
+  });
+});
+
+// plans/cold-reader-loop.md: plans, briefs and the plugin's docs are read by cold readers in rounds.
+describe("what an agent writes for another to read is read cold", () => {
+  const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
+  const read = (path: string) => readFileSync(join(plugin, path), "utf8");
+  const flat = (text: string) => text.replace(/\s+/g, " ");
+  const LEAD = "What an agent writes for another to read is read cold";
+
+  it("the reader has one tool, no CLAUDE.md, a turn limit, opens no other file and answers in five lines", () => {
+    const reader = read("agents/cold-reader.md");
+    const front = /^---\n([\s\S]*?)\n---\n/.exec(reader)![1];
+    expect(front).toContain("name: cold-reader");
+    expect(front).toMatch(/^tools: Read$/m);
+    expect(front).toMatch(/^omitClaudeMd: true$/m);
+    expect(front).toMatch(/^maxTurns: 8$/m);
+    expect(flat(reader)).toContain("Open no other file");
+    for (const line of [
+      "Words:",
+      '- "<the word as written>", <the heading it is under>: <your best guess, or "no guess">',
+      "Sentences:",
+      '- "<its first eight words>", <the heading>: <one reading> | <the other>',
+      "In my words: <the sentences>",
+    ])
+      expect(reader.split("\n"), line).toContain(line);
+    expect(reader).toContain("`Words: none.` or `Sentences: none.`");
+  });
+
+  it("the skill holds the limits, the stopping rule, the three models and the line it writes down", () => {
+    const skill = read("skills/cold-read/SKILL.md");
+    const text = flat(skill);
+    expect(skill).toMatch(/^name: cold-read$/m);
+    expect(text).toContain("Three rounds at most, nine readers for a text.");
+    expect(text).toContain("A round in which no two readers share a flag is the last");
+    expect(text).toContain("three new readers");
+    expect(text).toContain(
+      "`workflow:cold-reader`, one each on the models `fable`, `opus` and `sonnet`",
+    );
+    expect(text).toContain(`"${LEAD}"`);
+    expect(skill).toContain(
+      '`<n> rounds, <m> readers. The last round: <nothing two readers shared | two readers shared "<word>", …, fixed after it and not read again>. Left as written: <"<word>" (<why>), … | nothing>.`',
+    );
+    expect(text).toContain("`## Read cold, <date>`");
+    // Codex C1, C4, C5, C6: a draft the queue does not see, one context, a refused model, a failed reader.
+    expect(text).toContain(
+      "is read as a draft, `plans/<topic>/draft.md`, which the queue does not see, and written to its place in `plans/` only once the loop has ended",
+    );
+    expect(text).toContain(
+      "when one of them is a context file of another, the `Context` line is none and that file's `Text` line comes first.",
+    );
+    expect(text).toContain("a flag only the two `opus` readers share counts as one reader's.");
+    expect(text).toContain(
+      "A reader that gives no answer in its form is started once more, new, on its model.",
+    );
+    expect(text).toContain('names after the words "Read with"');
+    expect(text).toContain(
+      "In a plan, a short plan or a brief it goes under a last section headed `## Read cold, <date>`",
+    );
+  });
+
+  it("the handbook holds the rule, its limits and its entry, and the example brief no longer asks for fresh readers", () => {
+    const docs = read("docs/workflow.md");
+    const rule = new RegExp(`\\*\\*${LEAD}\\.\\*\\*.*?\\(decisions\\.md#read-cold\\)`).exec(
+      flat(docs),
+    )![0];
+    expect(rule).toContain("three rounds, nine readers");
+    expect(rule).toContain("`## Read cold, <date>`");
+    expect(rule).toContain("`cold-read` skill");
+    expect(rule).toContain("The text is read as a draft the queue does not see");
+    const example = /For example, the brief that asked for this rule:\n\n```\n([\s\S]*?)\n```/.exec(
+      docs,
+    )![1];
+    expect(example).not.toContain("fresh readers");
+    expect(flat(example)).toContain(
+      "- When a rewritten file is read cold, then no two readers of its last round share a flag, and each says what the file asks and how to check it is done.",
+    );
+    expect(example.length).toBeLessThanOrEqual(1917);
+    const thread = /\*\*The executor works in one thread\*\*.*?\(decisions\.md#one-thread\)/.exec(
+      flat(docs),
+    )![0];
+    expect(thread).toContain(`beside them only the cold readers of the docs a plan changed`);
+    expect(thread).toContain(`("${LEAD}")`);
+  });
+
+  it("the planner, the assistant's step file and the executor each run it at one named place", () => {
+    const planner = read("agents/planner.md");
+    expect(/^skills:\n((?: {2}- .+\n)+)/m.exec(planner)![1]).toContain("  - cold-read\n");
+    expect(flat(planner)).toContain(
+      `6. **Have the plan read cold** by the \`cold-read\` skill, one run of up to three rounds, once the file is written: before step 5's question is sent when there is one, else before the hand-off ("${LEAD}"); the plan is not read again when \${user_config.owner}'s answers are written into it.`,
+    );
+    const shape = /^## The plan's shape\n[\s\S]*?(?=^## )/m.exec(planner)![0];
+    expect(flat(shape)).toContain(
+      "13. **Read cold, <date>**: the skill's line, the last section, after any `## For <Project>` section.",
+    );
+    expect(flat(planner)).toContain(
+      "(decisions.md#bounded-sweeps); beside them, only a plan's cold readers.",
+    );
+    const handing = flat(read("docs/handing-on.md"));
+    const either = handing.slice(handing.indexOf("## Either one"));
+    expect(either).toMatch(/^## Either one \*\*Read cold\.\*\* Before `plans start`/);
+    expect(either).toContain("a refresh plan (`Lands: refresh.`) is not read.");
+    expect(either).toContain("`## Read cold, <date>`");
+    // /code-review: the assistant's sweeps line and the handbook's rule let it start cold readers.
+    expect(flat(read("agents/assistant.md"))).toContain(
+      "each told its answer's shape and a turn limit, and cold readers;",
+    );
+    expect(flat(read("docs/workflow.md"))).toContain(
+      'that writes; beside them only the cold readers of what they write ("What an agent writes for another to read is read cold"). (decisions.md#bounded-sweeps)',
+    );
+    expect(flat(read("docs/push.md"))).toContain(
+      "the `Read cold:` line when the plan's docs were read cold,",
+    );
+    const executor = flat(read("agents/executor.md"));
+    expect(executor).toContain(
+      "these five cases, never while a suite or a build command runs; the first four together start at most four a plan, the review included:",
+    );
+    expect(executor).toContain(
+      "5. The cold readers of the docs the plan changed, where the project file (`.claude/workflow.md`) asks for them, at the point it names: `workflow:cold-reader`, by the `cold-read` skill, nine at most a plan (decisions.md#read-cold).",
+    );
+  });
+
+  it("the catalogue has the read-cold entry, and one-thread names it", () => {
+    const decisions = flat(read("docs/decisions.md"));
+    expect(decisions).toContain(
+      "- `read-cold` **What an agent writes for another to read is read cold by three readers, in rounds, until no two share a flag, three rounds at most.** (Javi, 30 November)",
+    );
+    const thread = /- `one-thread` .*?(?= - `)/.exec(decisions)![0];
+    expect(thread).toContain(
+      "The cold readers of a changed doc stand beside the four (`read-cold`)",
+    );
+  });
+
+  it("this repository's project file has its docs read cold while working", () => {
+    const project = readFileSync(new URL("../.claude/workflow.md", import.meta.url), "utf8");
+    const working = /^## While working\n([\s\S]*?)(?=^## )/m.exec(project)![1];
+    expect(flat(working)).toContain("is read cold by the `cold-read` skill:");
+    expect(flat(working)).toContain('Its line goes in "Built".');
+    expect(flat(working)).toContain(
+      "when the handbook is among the files read, they are one text with no context, the handbook's `Text` line first.",
     );
   });
 });

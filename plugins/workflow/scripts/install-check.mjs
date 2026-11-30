@@ -16,6 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const FILES = [
   ".claude-plugin/plugin.json",
   "agents/assistant.md",
+  "agents/cold-reader.md",
   "agents/executor.md",
   "agents/maker.md",
   "agents/planner.md",
@@ -49,6 +50,7 @@ export const FILES = [
   "scripts/turn-audit.d.mts",
   "scripts/turn-audit.mjs",
   "skills/change/SKILL.md",
+  "skills/cold-read/SKILL.md",
   "skills/design-research/SKILL.md",
   "skills/setup/SKILL.md",
   "skills/setup/kinds.md",

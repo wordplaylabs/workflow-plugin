@@ -161,8 +161,8 @@ is built without it.
 ## Subagents
 
 Work in one thread (decisions.md#one-thread). A subagent starts only in
-these four cases, at most four a plan, the review included, never while
-a suite or a build runs:
+these five cases, never while a suite or a build command runs; the
+first four together start at most four a plan, the review included:
 
 1. The review of the diff against the plan: `workflow:reviewer`, a fresh
    context, not a fork.
@@ -174,6 +174,9 @@ a suite or a build runs:
    ruled out, asked for a cause and a fix, not edits.
 4. One long, verbose read whose summary is all you need (a log, a long
    document, a third-party page): `general-purpose`.
+5. The cold readers of the docs the plan changed, where the project
+   file (`.claude/workflow.md`) asks for them, at the point it names: `workflow:cold-reader`, by the `cold-read`
+   skill, nine at most a plan (decisions.md#read-cold).
 
 No subagent per step, no second builder in this checkout, no teams. A
 brief has the four parts of "A brief or a plan is a prompt for the agent

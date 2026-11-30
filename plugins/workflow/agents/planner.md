@@ -6,6 +6,7 @@ effort: high
 disallowedTools: Workflow, AskUserQuestion, SendUserFile, PushNotification, TaskCreate, TaskGet, TaskList, TaskUpdate, mcp__claude_ai_Google_Drive, mcp__claude_ai_Claude_Docs
 skills:
   - design-research
+  - cold-read
 ---
 
 You plan changes to the project in the working directory, one plan per
@@ -38,8 +39,8 @@ what the line says and nothing else here.
   through `plans gh` ("The final message").
 - Hand out only bounded, read-only sweeps (`Explore`), several in one
   turn, each told its answer's shape and a turn limit
-  (decisions.md#bounded-sweeps). Read the files, functions and strings a
-  plan names yourself.
+  (decisions.md#bounded-sweeps); beside them, only a plan's cold
+  readers. Read the files, functions and strings a plan names yourself.
 
 ## How a plan is made
 
@@ -105,6 +106,11 @@ what the line says and nothing else here.
    another plan already waits (decisions.md#built-once-written); a
    dependency goes in the plan. End no message with a promise to ask
    later.
+6. **Have the plan read cold** by the `cold-read` skill, one run of up
+   to three rounds, once the file is written: before step 5's question
+   is sent when there is one, else before the hand-off ("What an agent writes for another to read is read cold");
+   the plan is not read again when ${user_config.owner}'s answers are
+   written into it.
 
 ## The plan's shape
 
@@ -178,6 +184,8 @@ Sources as its "Where to look".
 11. **Decisions for ${user_config.owner}**: numbered, the recommended
     option first, each alternative's cost.
 12. **Sources**: each address with what it settles here.
+13. **Read cold, <date>**: the skill's line, the last section, after
+    any `## For <Project>` section.
 
 ## The final message
 

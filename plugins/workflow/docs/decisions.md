@@ -26,6 +26,25 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   six patterns (outcome, check, reference, target, artifact, answer's
   form); Anthropic's prompting best practices give the why and number
   steps only when order matters. plans/briefs-and-plans-as-prompts.md.
+- `read-cold` **What an agent writes for another to read is read cold
+  by three readers, in rounds, until no two share a flag, three rounds
+  at most.** (Javi, 30 November) A writer cannot unknow what it knows,
+  so its own reading finds nothing: the curse of knowledge (Camerer,
+  Loewenstein and Weber, 1989; Pinker's The Sense of Style). The loop
+  is Anthropic's evaluator-optimizer workflow, which fits where the
+  criteria are clear and a reader's feedback improves the text, with
+  the stop its post gives agents, a maximum number of iterations. Three
+  readers, a fix, then three new ones until a round finds nothing is
+  usability testing's RITE method as GitLab runs it. A reader's own
+  words set against the writer's intent is the federal plain-language
+  guidelines' paraphrase testing, and a term explained where it is
+  first used is theirs too. The readers run on three models, since two
+  copies of one trip on the same things; a flag two share is the
+  signal, and one alone the writer judges. It replaces the two fresh
+  readers of the example under `brief-is-a-prompt`. A plan, a short
+  plan or a brief is read as a draft the queue does not see, since a
+  file in `plans/` can be taken the moment it is written (Codex's review
+  of the first build). plans/cold-reader-loop.md.
 - `agent-file-is-instructions` **An agent file is the agent's
   instructions, each rule once, short, with the why in this catalogue;
   a start prompt names the work.** (Javi, 6 November) Anthropic's Claude
@@ -1369,7 +1388,10 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   October) A plan's steps share one context, coding has few parallel
   strands, and a multi-agent run costs about fifteen times a chat; the
   owner's own trial cost more than it saved. Instructions are advisory, a
-  setting is not, hence the spawn depth of 1.
+  setting is not, hence the spawn depth of 1. The cold readers of a
+  changed doc stand beside the four (`read-cold`): each reads a few
+  files with one tool and returns a list, so it shares none of the
+  plan's context and costs a fraction of a chat.
 - `second-model` **A second model reviews every plan's diff, and never
   gates.** (Javi, 27 October) A model that did not write the code finds
   what the writer's reviews share a blind spot for; a review that cannot

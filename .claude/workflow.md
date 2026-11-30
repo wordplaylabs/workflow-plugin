@@ -25,6 +25,19 @@ change to an agent file, the manifest or the hooks;
 `node plugins/workflow/bin/plans check` after a change to
 `docs/decisions.md`.
 
+A doc an agent or a newcomer reads, once the plan's changes to it are
+written and before a test pins its sentences, is read cold by the
+`cold-read` skill: `plugins/workflow/agents/*.md`,
+`plugins/workflow/skills/**/*.md`, `plugins/workflow/docs/*.md` but
+`decisions.md`, `README.md` and `INSTALL.md`. A file written or
+rewritten whole is read whole, any other by the passages added or
+reworded; text moved word for word is not read. The context is the
+handbook, this checkout's `plugins/workflow/docs/workflow.md`, for a
+file under `plugins/workflow/` other than the handbook, and none
+otherwise; when the handbook is among the files read, they are one text
+with no context, the handbook's `Text` line first. Its line goes in
+"Built".
+
 ## Before the push
 
 `npm run format`, `npm test`, `npm run validate`. No screenshots: nothing

@@ -805,11 +805,20 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   (`push-not-waited-on`); with more than one executor, only on the pull
   requests of the plans its session took. A usage reset starts as many
   as are free, each on the next free plan, since one start a reset left
-  the rest of its plans to the next stop. plans/parallel-executors.md,
+  the rest of its plans to the next stop. No executor starts on a list
+  of the sessions that cannot be read, since an unread list is not
+  knowing who runs: on 1 December, at a load of 60 to 130 on four CPUs,
+  `claude agents` took longer than its 8 seconds, `plans` listed none
+  at work while three built, and two executors were started on a plan
+  and a worktree still in use (Javi asked that everything keep
+  running). So the read has 30 seconds and a second try, a hook's
+  within its own deadline, and a start nobody watches, a timer's or a
+  hook's, is deferred ten minutes rather than dropped.
+  plans/parallel-executors.md,
   plans/cache-aware-queue.md, plans/base-at-building-line.md,
   plans/executor-over-ceiling-hands-on.md, plans/simpler-agents.md,
   plans/executor-never-watches-ci.md,
-  plans/usage-reset-starts-every-free.md.
+  plans/usage-reset-starts-every-free.md, plans/agents-read-under-load.md.
   - ~~One checkout has one executor, and its Stop hook holds the stop
     on a red run or pull request, then reuses or retires the
     session.~~ (Javi, 27 October; one checkout held one build)

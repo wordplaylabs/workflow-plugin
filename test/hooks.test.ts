@@ -1410,7 +1410,8 @@ describe("plan-queue", () => {
             env: {
               ...rest,
               CLAUDE_PROJECT_DIR: dir,
-              WORKFLOW_CLAUDE: "/bin/true",
+              // A list that reads: an unread one starts no executor.
+              WORKFLOW_CLAUDE: fakeClaude(temp("words-claude-")),
               WORKFLOW_STARTS_LOG: starts,
               WORKFLOW_USAGE_FILE: join(dir, ".claude", "usage.json"),
             },
@@ -1794,7 +1795,7 @@ describe("plan-queue", () => {
           }),
         ).toMatchObject({
           refuse: true,
-          why: "An executor is alive: Executor 5 [abc], and the chats could not be read: start again once plans lists them.",
+          why: "claude agents could not be read, so no executor is started: start again once plans lists the sessions.",
         });
       });
 
@@ -2072,7 +2073,8 @@ describe("plan-queue", () => {
     );
     const out = execFileSync("node", [join(here, "plan-queue.mjs"), "list"], {
       encoding: "utf8",
-      env: { ...process.env, CLAUDE_PROJECT_DIR: repo },
+      // No sessions, not the machine's: its claude agents may take a minute under load.
+      env: { ...process.env, CLAUDE_PROJECT_DIR: repo, WORKFLOW_LIVE: "[]" },
     });
     // plans/executor-takes-next-ready-plan.md, part 3: a plan ready, none alive.
     expect(out).toMatch(
@@ -2400,10 +2402,17 @@ describe("plan-queue", () => {
       expect("why" in decision && decision.why).toBe(
         "An executor is alive: Executor 2 [aacbea39]. Have the assistant message it, or end it with plans end aacbea39 --now if it is stuck, then start again.",
       );
-      expect(canStart({ sessions: [], lock, alive: () => true, unread: true })).toMatchObject({
+    });
+    // plans/agents-read-under-load.md
+    it("starts no executor while the chats cannot be read, lock or none", () => {
+      const why =
+        "claude agents could not be read, so no executor is started: start again once plans lists the sessions.";
+      const lock = { sessionId: one.sessionId, pid: 1, name: "Executor 2" };
+      expect(canStart({ sessions: [], lock, alive: () => true, unread: true })).toEqual({
         refuse: true,
-        why: "An executor is alive: Executor 2 [aacbea39], and the chats could not be read: start again once plans lists them.",
+        why,
       });
+      expect(canStart({ sessions: [], lock: null, unread: true })).toEqual({ refuse: true, why });
     });
   });
 
@@ -6793,10 +6802,13 @@ describe("the queue's faults, closed", () => {
       { timeout: 60_000 },
       () => {
         const dir = fixture("Unread");
-        const script = join(temp("unread-claude-"), "claude");
+        // The list is read before the start, and unread once it has launched.
+        const stubDir = temp("unread-claude-");
+        const script = join(stubDir, "claude");
+        const launched = join(stubDir, "launched");
         writeFileSync(
           script,
-          `#!/usr/bin/env node\nif (process.argv[2] === "agents") process.exit(1);\nconsole.log("Starting.");\n`,
+          `#!/usr/bin/env node\nconst fs = require("node:fs");\nif (process.argv[2] === "agents") {\n  if (fs.existsSync(${JSON.stringify(launched)})) process.exit(1);\n  process.stdout.write("[]");\n  process.exit(0);\n}\nfs.writeFileSync(${JSON.stringify(launched)}, "");\nconsole.log("Starting.");\n`,
         );
         chmodSync(script, 0o755);
         const said = startIn(dir, { WORKFLOW_CLAUDE: script });
@@ -6806,6 +6818,111 @@ describe("the queue's faults, closed", () => {
           );
         expect(kept).not.toBeNull();
         expect(readFileSync(join(dir, ".claude", kept![1]), "utf8")).toContain("Starting.");
+      },
+    );
+    // plans/agents-read-under-load.md
+    it(
+      "plans start starts no executor while claude agents cannot be read, and says so in one line",
+      { timeout: 60_000 },
+      () => {
+        const dir = fixture("Blind");
+        const calls = join(temp("blind-claude-"), "calls");
+        const script = join(dirname(calls), "claude");
+        writeFileSync(
+          script,
+          `#!/usr/bin/env node\nrequire("node:fs").appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");\nif (process.argv[2] === "agents") process.exit(1);\nconsole.log("Started");\n`,
+        );
+        chmodSync(script, 0o755);
+        const said = startIn(dir, { WORKFLOW_CLAUDE: script });
+        // The checkout's own lines first, then the start's one.
+        expect(said.trim().split("\n").at(-1)).toBe(
+          "claude agents could not be read, so no executor is started: start again once plans lists the sessions.",
+        );
+        // Read twice, and nothing launched.
+        const ran = readFileSync(calls, "utf8").trim().split("\n");
+        expect(ran).toEqual(["agents --json", "agents --json"]);
+        expect(existsSync(join(dir, ".claude", "starts.log"))).toBe(false);
+      },
+    );
+    it(
+      "a timer's executor start on an unread list is deferred to be tried again, not lost",
+      { timeout: 60_000 },
+      () => {
+        const dir = fixture("Retry");
+        const script = join(temp("retry-claude-"), "claude");
+        writeFileSync(
+          script,
+          `#!/usr/bin/env node\nif (process.argv[2] === "agents") process.exit(1);\nconsole.log("Started");\n`,
+        );
+        chmodSync(script, 0o755);
+        const said = startIn(dir, { WORKFLOW_CLAUDE: script }, [
+          "--timer",
+          String(Date.now()),
+          "plans/x.md",
+        ]);
+        const deferred = JSON.parse(
+          readFileSync(join(dir, ".claude", "executor.deferred"), "utf8"),
+        );
+        try {
+          // A timer prints nothing; its deferral is the record.
+          expect(said).toBe("");
+          expect(deferred).toMatchObject({
+            why: "claude agents could not be read",
+            paths: ["plans/x.md"],
+          });
+          expect(deferred.until).toBeGreaterThan(Date.now() + 9 * 60_000);
+          expect(existsSync(join(dir, ".claude", "starts.log"))).toBe(false);
+        } finally {
+          if (deferred.pid) process.kill(deferred.pid);
+        }
+      },
+    );
+    it(
+      "claude agents answering in 12 seconds is read, by the start's reader and the listener's",
+      { timeout: 120_000 },
+      async () => {
+        const dir = fixture("Slow");
+        const stubDir = temp("slow-claude-");
+        const script = join(stubDir, "claude");
+        const row = {
+          sessionId: "slow-1",
+          name: "Slow Executor 1 (lab)",
+          kind: "background",
+          status: "busy",
+          cwd: dir,
+        };
+        writeFileSync(
+          script,
+          `#!/usr/bin/env node\nif (process.argv[2] !== "agents") process.exit(0);\nsetTimeout(() => process.stdout.write(${JSON.stringify(JSON.stringify([row]))}), 12000);\n`,
+        );
+        chmodSync(script, 0o755);
+        const reader = join(stubDir, "read.mjs");
+        writeFileSync(
+          reader,
+          `import { liveSessions, liveSessionsLater } from ${JSON.stringify(join(here, queue))};
+const now = liveSessions({ fresh: true });
+// The listener's reader at the old 8 seconds, beside it at the new default.
+const [later, old] = await Promise.all([liveSessionsLater(), liveSessionsLater(8000)]);
+console.log(JSON.stringify({ now, later, old }));
+`,
+        );
+        const { WORKFLOW_LIVE: _, WORKFLOW_ROOT: __, ...rest } = process.env;
+        const out = await new Promise<string>((done, fail) =>
+          execFile(
+            "node",
+            [reader],
+            {
+              encoding: "utf8",
+              cwd: dir,
+              env: { ...rest, CLAUDE_PROJECT_DIR: dir, WORKFLOW_CLAUDE: script },
+            },
+            (error, stdout) => (error ? fail(error) : done(stdout)),
+          ),
+        );
+        const read = JSON.parse(out);
+        expect(read.now.map((one: { sessionId: string }) => one.sessionId)).toEqual(["slow-1"]);
+        expect(read.later.map((one: { sessionId: string }) => one.sessionId)).toEqual(["slow-1"]);
+        expect(read.old).toBeNull();
       },
     );
     // plans/loop-guard-counts-failures.md, parts 2 to 4.
@@ -17113,9 +17230,12 @@ describe("several executors build at once", () => {
   );
 
   // plans/lapsed-claims-and-handover-text.md
-  /** `claude agents` unread: its rows are no JSON, and a `--bg` start prints claude --bg's line. */
-  const unreadAgents = (one: ReturnType<typeof pool>) => {
-    writeFileSync(join(one.dir, ".claude", "rows.json"), "unread");
+  /**
+   * `claude agents` read with no rows, and a `--bg` start prints claude --bg's
+   * line. An unread list now starts no executor (plans/agents-read-under-load.md).
+   */
+  const noRows = (one: ReturnType<typeof pool>) => {
+    writeFileSync(join(one.dir, ".claude", "rows.json"), "[]");
     return { STUB: "backgrounded" };
   };
   /** A claim by a session no row lists, its start's span past, naming `number`. */
@@ -17142,7 +17262,7 @@ describe("several executors build at once", () => {
   };
 
   it(
-    "a start takes the number a claim past its span names, with claude agents unread, and launches",
+    "a start takes the number a claim past its span names, its session listed nowhere, and launches",
     { timeout: 60_000 },
     () => {
       const one = pool("Lapse", { "a.md": plan("A", "Change src/a.js.") }, "executors: 2\n");
@@ -17150,7 +17270,7 @@ describe("several executors build at once", () => {
         join(one.dir, ".claude", "executor.claims.json"),
         JSON.stringify(lapsedClaim(1, "Lapse Executor 7 (lab)")),
       );
-      expect(one.queue(["start"], {}, unreadAgents(one))).toContain(
+      expect(one.queue(["start"], {}, noRows(one))).toContain(
         "Lapse Executor 1 (lab) was started on: plans/a.md, in executor-1.",
       );
       expect(claimsIn(one)["plans/a.md"]).toMatchObject({ holder: "1234abcd", number: 1 });
@@ -17193,7 +17313,7 @@ describe("several executors build at once", () => {
         join(one.dir, ".claude", "starts.log"),
         `${JSON.stringify({ at: Date.now() - 2 * 60_000, name: "Count Executor 7 (lab)", paths: ["plans/gone.md"] })}\n`,
       );
-      expect(one.queue(["start"], {}, unreadAgents(one))).toContain(
+      expect(one.queue(["start"], {}, noRows(one))).toContain(
         "The last executor (Count Executor 7 (lab)) ended within ten minutes with nothing built",
       );
       // One executor, its slot held by a live start: the line names nobody read.
@@ -17211,7 +17331,7 @@ describe("several executors build at once", () => {
           }),
         ),
       );
-      const full = two.queue(["start"], {}, unreadAgents(two));
+      const full = two.queue(["start"], {}, noRows(two));
       expect(full).toContain("All 1 executors are at work (none read)");
       expect(full).not.toContain("Full Executor 7");
     },

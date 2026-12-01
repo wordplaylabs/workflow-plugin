@@ -1010,46 +1010,90 @@ function keepRows(rows) {
   return liveRead;
 }
 
-/** `liveSessions`, read fresh without blocking: the listener's minute reads it while its server answers. */
-function liveSessionsLater(timeout = 8000) {
-  if (process.env.WORKFLOW_LIVE) return Promise.resolve(liveSessions({ fresh: true }));
+/**
+ * How long `claude agents --json` has to answer, at each of its two tries:
+ * on a loaded machine it takes seconds, and a list read as unreadable then
+ * hides every running session (plans/agents-read-under-load.md).
+ */
+const AGENTS_TIMEOUT = 30_000;
+
+/**
+ * A hook's read of `claude agents`, `[timeout, tries]`, within the deadline
+ * `hooks.json` gives its mode, room left for the hook's own work: a
+ * hook killed at its deadline does none of it.
+ */
+const HOOK_READ = {
+  prompt: [8000, 1],
+  wrote: [4000, 1],
+  tool: [3000, 1],
+  session: [3000, 1],
+  compact: [3000, 1],
+  compacted: [3000, 1],
+  stop: [25_000, 2],
+  cutoff: [25_000, 2],
+};
+
+/** Why no executor starts while `claude agents` cannot be read. */
+const UNREAD_EXECUTOR =
+  "claude agents could not be read, so no executor is started: start again once plans lists the sessions.";
+
+/** `claude agents --json` once, without blocking: its rows, or null when it fails, times out or prints no JSON. */
+function readAgentsLater(timeout) {
   return new Promise((done) =>
     execFile(
       claudeBin(),
       ["agents", "--json"],
       { cwd: root, encoding: "utf8", timeout },
       (error, out) => {
-        let rows = null;
         try {
-          rows = error ? null : JSON.parse(out);
+          done(error ? null : JSON.parse(out));
         } catch {
-          // Unread, as a failed call.
+          done(null);
         }
-        done(keepRows(rows));
       },
     ),
   );
 }
 
-function liveSessions({ fresh = false, timeout = 8000 } = {}) {
+/** `liveSessions`, read fresh without blocking: the listener's minute reads it while its server answers. */
+export async function liveSessionsLater(timeout = AGENTS_TIMEOUT) {
+  if (process.env.WORKFLOW_LIVE) return liveSessions({ fresh: true });
+  // Tried once more before it counts as unread.
+  return keepRows((await readAgentsLater(timeout)) ?? (await readAgentsLater(timeout)));
+}
+
+/**
+ * This project's live sessions, from `claude agents --json`, read once per
+ * process unless `fresh`; null when it cannot be read in `tries` tries of
+ * `timeout` each, by default a hook's `HOOK_READ` or two of 30 seconds. A
+ * caller with a deadline of its own asks once; with `keep`, a failed read
+ * leaves the rows read before as they were, for the next caller.
+ */
+export function liveSessions({ fresh = false, timeout, tries, keep = false } = {}) {
   if (!fresh && liveRead !== undefined) return liveRead;
+  const [hookTimeout, hookTries] = (hookRun() && HOOK_READ[process.argv[2]]) || [AGENTS_TIMEOUT, 2];
+  timeout ??= hookTimeout;
+  tries ??= hookTries;
   let rows = null;
   // The tests' sessions, so a hook run in a child process sees rows of their own.
   if (process.env.WORKFLOW_LIVE) rows = JSON.parse(process.env.WORKFLOW_LIVE);
   else {
-    try {
-      rows = JSON.parse(
-        execFileSync(claudeBin(), ["agents", "--json"], {
-          cwd: root,
-          encoding: "utf8",
-          timeout,
-          stdio: ["ignore", "pipe", "ignore"],
-        }),
-      );
-    } catch {
-      rows = null;
+    for (let tried = 0; tried < tries && rows === null; tried++) {
+      try {
+        rows = JSON.parse(
+          execFileSync(claudeBin(), ["agents", "--json"], {
+            cwd: root,
+            encoding: "utf8",
+            timeout,
+            stdio: ["ignore", "pipe", "ignore"],
+          }),
+        );
+      } catch {
+        rows = null;
+      }
     }
   }
+  if (rows === null && keep) return null;
   return keepRows(rows);
 }
 
@@ -2599,7 +2643,15 @@ export function canStart({
   // **An assistant chat is opened only when none is open**
   // (decisions.md#one-chat): the one open, idle or busy, is sent the message
   // instead, and it is never replaced; with the chats unread, none is known
-  // not to be open, so none is opened.
+  // not to be open, so none is opened. **Nor an executor**
+  // (plans/agents-read-under-load.md): an unread list is not knowing who
+  // runs, never nobody running, and one started then took a plan or a
+  // worktree an executor it could not see was still using.
+  if (unread && kind === "executor")
+    return {
+      refuse: true,
+      why: UNREAD_EXECUTOR,
+    };
   if (kind === "assistant") {
     if (unread)
       return {
@@ -2614,8 +2666,8 @@ export function canStart({
     sessions = [];
   }
   // **Any live, unretired session of the kind refuses a start, lock or not**.
-  // The lock below is an executor's only evidence when the sessions cannot be
-  // read. **A stale session does not block its successor** (cache-aware queue):
+  // The lock below is an executor's evidence when its session is read but not
+  // listed among them. **A stale session does not block its successor** (cache-aware queue):
   // one whose context is over its reuse ceiling, or cold, is replaced when
   // idle; a busy planner so is left to finish, and a fresh one starts beside
   // it. A busy executor, or any session still worth reusing, refuses.
@@ -2731,15 +2783,13 @@ export function canStart({
     !replacing.has(lock.sessionId) &&
     alive(lock.pid)
   ) {
-    // The chats could not be read only when `claude agents` did not answer;
-    // a holder read but filtered out (retired, another number's worktree)
-    // is ended as the refusal above says.
+    // With the chats read (an unread list refused above), a holder read but
+    // filtered out (retired, another number's worktree) is ended as the
+    // refusal above says.
     const who = `${lock.name || "an executor"} [${String(lock.sessionId).slice(0, 8)}]`;
     return {
       refuse: true,
-      why: unread
-        ? `An executor is alive: ${who}, and the chats could not be read: start again once plans lists them.`
-        : `An executor is alive: ${who}. Have the assistant message it, or end it with plans end ${String(lock.sessionId).slice(0, 8)} --now if it is stuck, then start again.`,
+      why: `An executor is alive: ${who}. Have the assistant message it, or end it with plans end ${String(lock.sessionId).slice(0, 8)} --now if it is stuck, then start again.`,
     };
   }
   let note = "";
@@ -3384,9 +3434,9 @@ function launch(args, name, kind, cwd = root, known = []) {
     sleep(Math.max(0, Math.min(1000, deadline - Date.now())));
     const left = deadline - Date.now();
     if (left <= 0) break;
-    const rows = liveSessions({ fresh: true, timeout: left });
+    const rows = liveSessions({ fresh: true, timeout: left, tries: 1, keep: true });
     if (rows) read = true;
-    if (liveAll) all = ofName(liveAll);
+    if (rows && liveAll) all = ofName(liveAll);
     const named = ofName(rows);
     if (kind === "assistant") {
       if (named.length) return seen({ id: named[0].sessionId });
@@ -5214,11 +5264,10 @@ function startHere(
   // passes the two refusals he decides, and the log keeps it.
   said = said.replace(/\s+/g, " ").trim();
   // **No assistant chat is opened on a list that cannot be read**
-  // (decisions.md#one-chat): read once more, with longer to answer, before
-  // `canStart` refuses it (plans/one-assistant-after-handover.md).
-  const live =
-    liveSessions() ??
-    (agent === "assistant" ? liveSessions({ fresh: true, timeout: 20_000 }) : null);
+  // (decisions.md#one-chat): a list read unread earlier in this process is
+  // read fresh once more before `canStart` refuses it
+  // (plans/one-assistant-after-handover.md).
+  const live = liveSessions() ?? (agent === "assistant" ? liveSessions({ fresh: true }) : null);
   // **A start takes over from an executor with no process**
   // (decisions.md#plan-put-first): each plan its Building line holds is read
   // as handed over, so it is picked first and resumed. The hand-over is
@@ -5267,6 +5316,25 @@ function startHere(
             .map((p) => p.path)
         : readyForExecutor(plans).map((p) => p.path);
   if (!paths.length && kind !== "assistant") return "Nothing is waiting in the queue.";
+  // **Nor an executor on a list that cannot be read**
+  // (plans/agents-read-under-load.md): refused before a plan is picked or
+  // claimed, as `canStart` refuses it, so no plan or worktree is taken from
+  // an executor the list did not show. A start for later is deferred below
+  // as ever, its timer reading the list when it fires; a timer's or a
+  // hook's start, which nobody watches, is deferred to be tried again.
+  if (kind === "executor" && !live && !(at > Date.now())) {
+    if (dry || !(timer || hookRun())) return UNREAD_EXECUTOR;
+    return defer(
+      Date.now() + AGAIN_LATER,
+      "claude agents could not be read",
+      paths,
+      replace,
+      kind,
+      deferral === "asking" ? deferral : kind,
+      why,
+      said,
+    );
+  }
   if (kind === "executor") {
     // **A dropped plan is nobody's to build**
     // (decisions.md#plan-state-in-file): named by path it is refused whole,
@@ -8488,7 +8556,7 @@ function buildingRefusal(input, statePath) {
   // read.
   const planned = heldFromBuilding(path, after, null, { mtime: mtimeOf(path) });
   if (planned?.planned) return holdWords(path, planned);
-  const live = liveSessions({ timeout: 4000 });
+  const live = liveSessions({ timeout: 4000, tries: 1 });
   const asking = heldFromBuilding(path, after, live, { mtime: mtimeOf(path) });
   if (asking) return holdWords(path, asking);
   // **Not out of turn** (decisions.md#plan-put-first): while a free ready
@@ -9059,7 +9127,7 @@ function hook(mode, input) {
       const said = [];
       const newly = [];
       if (unjudged.length) {
-        const live = liveSessions({ timeout: 4000 });
+        const live = liveSessions({ timeout: 4000, tries: 1 });
         const own = new RegExp(`${building.source}[^\\n]*\\n?`, "gm");
         // The queue as it stood before the command, with the sessions read or
         // not, so the line is judged as an edit's (decisions.md#plan-waits-on):

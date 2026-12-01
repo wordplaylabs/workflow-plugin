@@ -176,7 +176,12 @@ first four together start at most four a plan, the review included:
    document, a third-party page): `general-purpose`.
 5. The cold readers of the docs the plan changed, where the project
    file (`.claude/workflow.md`) asks for them, at the point it names: `workflow:cold-reader`, by the `cold-read`
-   skill, nine at most a plan (decisions.md#read-cold).
+   skill, as many as the skill's table gives each text. A text is the
+   changed docs one row of that table covers, read together; the row
+   gives the readers of each round (the readers started together, and
+   a new one for a reader that gives no answer in its form) and the
+   most rounds. They count toward neither the four above nor any
+   total for the plan (decisions.md#read-cold).
 
 No subagent per step, no second builder in this checkout, no teams. A
 brief has the four parts of "A brief or a plan is a prompt for the agent

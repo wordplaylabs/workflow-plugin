@@ -56,6 +56,10 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   read many times: larger models critique better (arXiv 2402.13764 and
   2402.14809), and the US plain language guide says to test at least
   twice (digital.gov), with later rounds of model review adding little.
+  A plan is read once by an agent who must follow it, and whether it
+  can be followed is what `sonnet`, the smaller model, tests best; a
+  project's own doc lasts and is read for what to improve, which larger
+  models do better, so its two readers are not on `sonnet`.
   Three readers on three models for what a user reads: a panel of
   different models agrees with people better than one large judge
   (arXiv 2404.18796), and three rounds of test and redesign is
@@ -66,9 +70,13 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   replaces the two fresh readers of the example under
   `brief-is-a-prompt`. A plan, a short plan or a brief is read as a
   draft the queue does not see, since a file in `plans/` can be taken
-  the moment it is written (Codex's review of the first build).
-  plans/cold-reader-loop.md, plans/short-plan-one-read.md,
-  plans/cold-reader-context.md.
+  the moment it is written (Codex's review of the first build). The
+  executor counts its readers per text by the skill's table, with no
+  count for a plan: the nine it once allowed a plan was the single
+  loop's most, before readers went by who reads, and a plan changing
+  two kinds of doc is rare. plans/cold-reader-loop.md,
+  plans/short-plan-one-read.md, plans/cold-reader-context.md,
+  plans/cold-reader-context-follow-up.md.
   - ~~What an agent writes for another to read is read cold by three
     readers, in rounds, until no two share a flag, three rounds at
     most.~~ (Javi, 30 November)

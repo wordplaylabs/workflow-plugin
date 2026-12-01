@@ -5365,7 +5365,7 @@ describe("what an agent writes for another to read is read cold", () => {
       "these five cases, never while a suite or a build command runs; the first four together start at most four a plan, the review included:",
     );
     expect(executor).toContain(
-      "5. The cold readers of the docs the plan changed, where the project file (`.claude/workflow.md`) asks for them, at the point it names: `workflow:cold-reader`, by the `cold-read` skill, nine at most a plan (decisions.md#read-cold).",
+      "5. The cold readers of the docs the plan changed, where the project file (`.claude/workflow.md`) asks for them, at the point it names: `workflow:cold-reader`, by the `cold-read` skill, as many as the skill's table gives each text. A text is the changed docs one row of that table covers, read together; the row gives the readers of each round (the readers started together, and a new one for a reader that gives no answer in its form) and the most rounds. They count toward neither the four above nor any total for the plan (decisions.md#read-cold).",
     );
   });
 
@@ -5571,6 +5571,20 @@ describe("what an agent writes for another to read is read cold", () => {
     const project = readFileSync(new URL("../.claude/workflow.md", import.meta.url), "utf8");
     expect(flat(project)).toContain(
       "`README.md` and `INSTALL.md` are docs a user of the plugin reads; the rest are the plugin's own. The context is none, for every file: in the plugin's own docs a flag on a word the handbook explains is refused, as the skill says of the workflow's own words.",
+    );
+  });
+
+  it("the executor's cold readers are counted per text by the skill's table, and the catalogue says why a doc's are not on sonnet", () => {
+    const executor = flat(read("agents/executor.md"));
+    expect(executor).not.toContain("nine at most a plan");
+    expect(executor).toContain(
+      "by the `cold-read` skill, as many as the skill's table gives each text.",
+    );
+    expect(flat(read("docs/decisions.md"))).toContain(
+      "with later rounds of model review adding little. A plan is read once by an agent who must follow it, and whether it can be followed is what `sonnet`, the smaller model, tests best; a project's own doc lasts and is read for what to improve, which larger models do better, so its two readers are not on `sonnet`. Three readers on three models",
+    );
+    expect(flat(read("docs/decisions.md"))).toContain(
+      "The executor counts its readers per text by the skill's table, with no count for a plan:",
     );
   });
 });

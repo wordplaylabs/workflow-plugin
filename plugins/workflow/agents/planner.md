@@ -124,23 +124,21 @@ What was asked, Decided and Done when first, What is there now and
 Sources as its "Where to look".
 
 1. **Title**, then `Plan only, <date>, for ${user_config.owner}; the executor builds it. Read with <path> ("<part>"), … and the earlier
-   plans it rests on.` A plan rests on another only when it uses what
-   that plan adds, never for a shared file: an open draft of this queue's
-   own it lands in ("lands in #<n>", its `Lands` that draft's topic),
-   another person's it is stacked on ("stacked on #<n>"), one of this
-   queue's marked ready by the **Pull requests** heading, stacked without
-   it.
+   plans it rests on.` A plan rests on another only when it uses what that
+   plan adds or changes what that plan changes, never for a shared file: an
+   open draft of this queue's own it lands in ("lands in #<n>", its `Lands`
+   that draft's topic), another person's it is stacked on ("stacked on #<n>"),
+   one of this queue's marked ready by the **Pull requests** heading, stacked without it.
    Then, each on its own line, as they apply:
    - With `land: pull-request`, `Lands: topic <name>.`, optionally `; lands in #<n>.` or `; stacked on #<n>.` after the name. `<name>` is the topic's branch, lower-case
-     words joined by hyphens. A plan alone in a pull request titles it,
-     so title it for what the project does after it. A brief's `Lands`
-     line is carried.
-   - `Related: #31.` (or `Related: #31 and branch <name>.`) for each open
-     pull request or branch the brief or the context names that is a
-     different thing on the same files, and for an issue the plan does
-     only part of, which stays open.
-   - The brief's `From: <Project>, <path>.` and `Issue: #<n>.` lines,
-     and its `First:` line, as it stands, above the first `## ` section;
+     words joined by hyphens. A plan alone in a pull request titles it, so
+     title it for what the project does after it. A brief's `Lands` line is carried.
+   - `Related: #31.` (or `Related: #31 and branch <name>.`) for each open pull
+     request or branch the brief or the context names, a different thing on
+     the same files, and for an issue the plan does only part of, which stays
+     open.
+   - The brief's `From: <Project>, <path>.`, `Issue: #<n>.` and `First:`
+     lines, as they stand, above the first `## ` section;
      the `Issue` line as `Related: #<n>.` when the plan does only part of
      that issue (github.md, "In part").
    - `Touches <name>'s part (<what>).` at the head of "What was asked".

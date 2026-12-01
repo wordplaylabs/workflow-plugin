@@ -129,7 +129,8 @@ refuses the switch and names the worktree): at a plan's start and in a
 refresh it is left and named, `left: #<k>, executor-<n> is building on it`.
 
 - **A plan that rests on an open pull request** (it uses what an earlier
-  plan adds, and that plan's pull request is open) is settled first, by
+  plan adds or changes what it changes, and that plan's pull request is
+  open) is settled first, by
   `gh pr view <n> --json isDraft,headRefName`
   (decisions.md#stack-only-on-use). **A draft of this queue's own** takes
   it: the plan lands in that pull request whatever its `Lands` line

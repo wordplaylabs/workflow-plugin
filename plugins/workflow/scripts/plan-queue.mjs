@@ -4244,15 +4244,42 @@ function topicOf(plan) {
   return lands?.name || basename(plan.path, ".md");
 }
 
-/** The files a plan changes: those named under "The change, part by part" and "Building it", else in its text but a `## For ` section. */
+/** The files a plan changes: those named under "The change, part by part" (a short plan's "The change") and "Building it", else in its text but a `## For ` section. */
 function changedFiles(text = "") {
-  const parts = [/^## The change, part by part/m, /^## Building it/m]
+  const parts = [/^## The change(?:, part by part)?$/m, /^## Building it/m]
     .map((heading) => sectionAfter(text, heading))
     .join("\n");
   const text2 = parts.trim() ? parts : text.replace(/^## For [\s\S]*?(?=^## |(?![\s\S]))/gm, "");
   // A file at the repository's root, named in backticks (`package.json`).
   const root = [...text2.matchAll(/`([\w-][\w.-]*\.\w+)`/g)].map((m) => m[1]);
   return [...new Set([...pathsIn(text2), ...root])];
+}
+
+/** A prose file, by its name's ending whatever its case: a doc, never code (plans/shared-docs-dont-block.md). */
+const PROSE = /\.(md|mdx|markdown|txt|rst|adoc)$/i;
+
+/**
+ * **The author is told about shared code** (decisions.md#plan-waits-on): one
+ * `{ path, files }` for each other plan of `plans`, in their order, that is
+ * not built (ready, planned, handed or building), that neither rests on the
+ * other, that lands on another topic (the day's fixes are one), and that
+ * changes a file `plan` changes that is not prose; `files` the shared files
+ * that are not prose. The queue holds neither for it: the author reads the
+ * other and names it as a plan rested on when the two conflict.
+ */
+export function sharedCode(plan, plans) {
+  const mine = changedFiles(plan.text).filter((file) => !PROSE.test(file));
+  if (!mine.length) return [];
+  const topic = topicOf(plan);
+  const rests = restsOn(plan);
+  return plans.flatMap((other) => {
+    if (other.path === plan.path) return [];
+    if (!["ready", "planned", "handed", "building"].includes(other.state)) return [];
+    if (rests.includes(other.path) || restsOn(other).includes(plan.path)) return [];
+    if (topicOf(other) === topic) return [];
+    const files = changedFiles(other.text).filter((file) => mine.includes(file));
+    return files.length ? [{ path: other.path, files }] : [];
+  });
 }
 
 /**
@@ -4262,7 +4289,8 @@ function changedFiles(text = "") {
  * (ready, asking, planned, handed or building), two that name each other
  * holding neither; and on a plan in progress (building by a live session,
  * handed over, or claimed) that lands on its topic, or is one of the day's
- * fixes as it is, or changes a file it changes. Between two plans in hand,
+ * fixes as it is. A file two plans both change holds neither
+ * (plans/shared-docs-dont-block.md). Between two plans in hand,
  * each handed or claimed and neither building by a live session, one goes
  * first and only the other waits (plans/handed-plans-no-mutual-wait.md,
  * plans/handed-plans-order-holds-everywhere.md,
@@ -4317,7 +4345,6 @@ export function freePlans(plans, { claims = {}, own = {} } = {}) {
     const rested = restedOn(plan);
     if (rested) return { ...plan, waitsOn: { path: rested, why: "it rests on it" } };
     const topic = topicOf(plan);
-    const files = changedFiles(plan.text);
     for (const other of inProgress) {
       if (other.path === plan.path) continue;
       if (inHand(plan) && inHand(other) && inHandBefore(plan, other)) continue;
@@ -4327,15 +4354,6 @@ export function freePlans(plans, { claims = {}, own = {} } = {}) {
           waitsOn: {
             path: other.path,
             why: topic === "fix" ? "the day's fixes" : `the same topic, ${topic}`,
-          },
-        };
-      const common = changedFiles(other.text).filter((path) => files.includes(path));
-      if (common.length)
-        return {
-          ...plan,
-          waitsOn: {
-            path: other.path,
-            why: `both change ${common[0]}${common.length > 1 ? ` and ${common.length - 1} more` : ""}`,
           },
         };
     }
@@ -8048,6 +8066,44 @@ function leaveHanded(input) {
   if (taken.length) releaseLease(taken);
 }
 
+/**
+ * **The queue says which plans not yet built change a code file a plan
+ * changes** (decisions.md#plan-waits-on): after a planner's or the
+ * assistant's write of a ready or planned plan's file, the note for each
+ * plan `sharedCode` gives that this chat was not told of, kept in its state's
+ * `beside` as `<plan> <other>` and never said again there. A shell command
+ * names no file, and a draft under `plans/<topic>/` is no plan's file.
+ */
+function noteShared(input, sessionId) {
+  const path = planPath(input.tool_input?.file_path);
+  if (!path) return;
+  const plans = readPlans();
+  const plan = plans.find((one) => one.path === path);
+  if (!plan || !["ready", "planned"].includes(plan.state)) return;
+  const state = readState(sessionId);
+  const beside = state.beside || [];
+  // A name in backticks with no folder is a file only when the root holds it
+  // (`package.json`), never a property such as `input.tool_input`.
+  const fresh = sharedCode(plan, plans)
+    .map((one) => ({
+      ...one,
+      files: one.files.filter((file) => file.includes("/") || existsSync(join(root, file))),
+    }))
+    .filter((one) => one.files.length && !beside.includes(`${path} ${one.path}`));
+  if (!fresh.length) return;
+  writeJson(files.state(sessionId), {
+    ...state,
+    beside: [...beside, ...fresh.map((one) => `${path} ${one.path}`)],
+  });
+  hookOutput("PostToolUse", fresh.map((one) => besideWords(path, one)).join("\n\n"));
+}
+
+/** The note on a plan `other` that changes code `plan` changes. */
+function besideWords(plan, { path: other, files }) {
+  const more = files.length > 1 ? ` and ${files.length - 1} more` : "";
+  return `${plan} and ${other} both change ${files[0]}${more}, and neither waits for the other: they are built at the same time and the second to land merges the file. Read what ${other} does there. If ${plan} changes what ${other} changes (the same function, rule or string, or something ${other} moves, renames or deletes), name ${other} in ${plan}'s header paragraph as a plan it rests on, so it waits and is built on top of it; if not, change nothing.`;
+}
+
 function plannerHook(mode, input, sessionId, statePath) {
   // **A decided plan stops asking**: the write that gives it a "Decided"
   // covering every decision takes it out of the asking deferral, so `plans`
@@ -8056,6 +8112,7 @@ function plannerHook(mode, input, sessionId, statePath) {
   if (mode === "wrote") {
     leaveAsking(input);
     leaveHanded(input);
+    noteShared(input, sessionId);
     return;
   }
   let state = readState(sessionId);
@@ -8904,6 +8961,7 @@ function hook(mode, input) {
   }
   if (mode === "wrote" && kindOf(input) === "assistant") {
     leaveAsking(input);
+    noteShared(input, sessionId);
     return;
   }
   // **The assistant chat's prompt**: the heartbeat's line in place of

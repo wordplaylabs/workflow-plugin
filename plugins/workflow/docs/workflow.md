@@ -621,12 +621,20 @@ is resumed in the worktree it was built in; twice at the same step, or six times
 is written "Built" with the item and handed to the assistant.
 (decisions.md#executor-pool)
 
-**A plan waits on another** when it rests on it (its header
-paragraph names it and it is not built), lands on its topic,
-or changes a file it changes while that one is being built; `plans`
-says which and why, a Building line on it is refused, and the next
-free plan is taken meanwhile. A plan is claimed for the executor it
-is named to, so two never take one. (decisions.md#plan-waits-on)
+**A plan waits on another** when it rests on a plan not yet built, which
+its header paragraph names, or lands on the topic of a plan being built;
+`plans` says which and why, a Building line on the waiting plan is
+refused, and the next free plan is taken meanwhile. A file two plans
+both change holds neither back: they are built at the same time, and the
+second to land merges the first one's change into its own, a conflict
+settled from the two plans and the checks run again. A plan's author
+names another as one it rests on when it uses what that plan adds or
+changes what that plan changes: the same function, rule or string, or
+something that plan moves, renames or deletes. The author judges that;
+when the plan's own file in `plans/` is written, the queue tells its
+author which plans not yet built change a code file it changes. A plan
+is claimed for the executor it is named to, so two never take one.
+(decisions.md#plan-waits-on)
 
 **A heavy step takes a slot.** The project file's `resources` names
 what only so many executors may run at once (`browser: 1`), and a

@@ -806,15 +806,30 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
     on a red run or pull request, then reuses or retires the
     session.~~ (Javi, 27 October; one checkout held one build)
 - `plan-waits-on` **A plan waits on the plan it rests on, and on one
-  being built that lands where it lands or changes a file it
-  changes; a plan is claimed before it is taken.** (as Trunk's merge
-  queue does, 24 November) Its parallel mode runs pull requests with
-  no impacted target in common side by side and queues the rest
-  behind one another; Claude Code's agent teams give each teammate
-  its own files, hand out no blocked task and claim under a file
-  lock; git refuses one branch in two worktrees. Where a plan lands is
-  its `Lands` topic. Waiting too often
-  costs time, never a conflict. Between two plans in hand, each handed
+  being built that lands where it lands; a file two plans both change
+  holds neither, and a plan is claimed before it is taken.** (Javi, 1
+  December) In a project's queue on 1 December four executors were
+  allowed and fourteen plans were ready, yet one executor stayed free:
+  each ready plan shared a file with one being built, and in fourteen of
+  the fifteen pairs the shared files were prose alone. Where a project
+  lands by pull request the wait bought nothing, since a plan that waited
+  was still built from the project's branch without the first plan's
+  unmerged work, and the two met at the refresh after a merge either
+  way. Git merges by lines, so two changes to one file merge unless they
+  touch the same or neighbouring lines, and two changes to one method
+  predicted a conflict with 58 percent precision in Java projects
+  (Accioly and others, 2018). GitHub's merge queue and bors test the
+  merged result, never each side alone, so the second plan to land
+  settles a conflict from the two plans and runs the checks again. A
+  conflict in what two changes do, which merges cleanly and breaks
+  (Fowler's semantic conflict), is the author's to judge, written as the
+  plan the new one rests on; the queue tells the author, at the write of
+  the plan's file, which plans not yet built change a code file it
+  changes, as Trunk's merge queue orders pull requests by the targets
+  each declares it changes. Claude Code's agent teams give each teammate
+  its own files because teammates share one folder; executors each have
+  a worktree, and git merges their work. git refuses one branch in two
+  worktrees. Where a plan lands is its `Lands` topic. Between two plans in hand, each handed
   over or claimed and neither building by a live session, one goes first
   and only the other waits on it: never one that itself waits on a plan it
   rests on, then the one claimed, by whichever session, of two both
@@ -845,7 +860,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plan, so the plan that goes first may wait for its own worktree's
   executor while a free one could take the other, until that executor
   is free or the owner puts the other first; and a handed plan that
-  rests on a ready plan of its own topic or files, or three or more
+  rests on a ready plan of its own topic, or three or more
   plans that rest on each other in a ring, hold each other, which takes
   a header changed after its Building line, since the line is refused
   on a plan that rests on one not built. A start's claim is its
@@ -891,7 +906,12 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/claimed-plans-no-mutual-wait.md,
   plans/claims-held-across-starts.md, plans/claims-held-follow-up.md,
   plans/lapsed-claims-and-handover-text.md,
-  plans/topic-first-pull-request-five.md.
+  plans/topic-first-pull-request-five.md,
+  plans/shared-docs-dont-block.md.
+  - ~~A plan waits on the plan it rests on, and on one being built that
+    lands where it lands or changes a file it changes.~~ (as Trunk's
+    merge queue does, 24 November; a shared doc held plans that are
+    merged after)
 - `push-not-waited-on` **The executor runs the checks once, before the
   push, and waits on no pull request's run of them; a failed run
   reaches the assistant by the webhook.** (Javi, 14 November) The pull

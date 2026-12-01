@@ -68,8 +68,25 @@ the landing the agent file names.
    ones its diff touched, never `git add -A` or `git add .`; before
    committing, read `git status --porcelain`: an untracked file you did
    not write stays untracked. `git push origin HEAD:<branch>` as a
-   fast-forward; refused, `git fetch origin && git rebase
-   origin/<branch>` and push again. Refused for credentials ("could not
+   fast-forward. Refused because `origin/<branch>` moved (git says `fetch
+   first` or `non-fast-forward`), list the plan's own files, `git diff
+   --name-only --no-renames <start> HEAD`; then `git fetch origin`, list
+   what other plans changed, `git diff --name-only --no-renames <start>
+   origin/<branch>`, `git rebase origin/<branch>` and push again. A
+   conflict the rebase stops on is settled from the two plans: this one,
+   and the plan of the commit on `origin/<branch>` that changed the same
+   lines, which that commit's message names at its end, as every commit
+   of the queue does; a commit that names no plan is settled from its
+   diff. Then `git rebase --continue`. One you cannot settle is left:
+   `git rebase --abort`, `Not pushed: <file> conflicts with <sha> (<its
+   plan>)` in "Built" and the final message, and the commit stays,
+   unpushed, on the local branch the plan was built on. After a rebase
+   that brought in another plan's commits, a path in both lists or not,
+   run the project's checks again after the rebase, not the suites, and
+   fix what fails before the push: two changes to different files can
+   still break each other. "Built" then says `Rebased on <branch> <date>:
+   <the files settled, or none>; checks run again.`, the files settled
+   being those of both lists. Refused for credentials ("could not
    read Username", "Authentication failed", "Permission denied") or with
    `gh` missing: try once more, then write `Not pushed: <cause>` in
    "Built" and the final message with the fix ("Installing"), and leave

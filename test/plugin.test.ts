@@ -2776,7 +2776,7 @@ describe("a pull request stacked only on one it cannot be built without", () => 
     );
   });
 
-  it("has the docs, the planner and the assistant name a plan rested on only when it is used", () => {
+  it("has the docs, the planner and the assistant name a plan rested on only when it is used or changed", () => {
     expect(read("docs/workflow.md").replace(/\s+/g, " ")).toContain(
       "**How plans group into pull requests is the project's rule, under `## Pull requests` in its file**, read by the author of a `Lands` line; the plugin suggests one in `/workflow:setup` and keeps only what the queue cannot do without: a plan that rests on an open draft pull request of the queue's own lands in it, and one that rests on another person's pull request is stacked on it, since the queue never pushes to another's branch.",
     );
@@ -2784,11 +2784,14 @@ describe("a pull request stacked only on one it cannot be built without", () => 
     expect(read("docs/workflow.md").replace(/\s+/g, " ")).toContain(
       "Without the heading, a plan resting on the queue's own pull request marked ready is stacked on it, and one that shares files with an open pull request gets a `Related` line and a pull request of its own.",
     );
-    // plans/agent-files-length.md: the assistant's rule is handing-on.md's.
-    for (const path of ["agents/planner.md", "docs/handing-on.md"])
-      expect(read(path).replace(/\s+/g, " "), path).toContain(
-        "only when it uses what that plan adds, never for a shared file",
-      );
+    // plans/agent-files-length.md: the assistant's rule is handing-on.md's;
+    // plans/shared-docs-dont-block.md: what it changes counts too.
+    expect(read("agents/planner.md").replace(/\s+/g, " ")).toContain(
+      "only when it uses what that plan adds or changes what that plan changes, never for a shared file",
+    );
+    expect(read("docs/handing-on.md").replace(/\s+/g, " ")).toContain(
+      "only when this one uses what that plan adds or changes what that plan changes (the same function, rule or string, or something it moves, renames or deletes), never for a shared file alone.",
+    );
   });
 
   // plans/related-plans-share-a-pull-request.md: the plugin drops its own
@@ -3024,10 +3027,18 @@ describe("a pull request per topic", () => {
       'link and what it was marked related to, for a topic stacked on a pull request closed without merging, that line of its "Built", or with that branch gone `Topic <name> has no pull request: #<n>, which it is stacked on, was closed without merging and its branch is gone, so its pull request would bring that work back. To open it with #<n>\'s work in it: <address>/compare/<branch>...<name>?expand=1` (`<address>` from `gh repo view --json url --jq .url`), once a topic, by the plan whose landing or recovery first writes that line, and, for a draft',
     );
     const handbook = read("docs/workflow.md");
-    // Part 5: the rules say it.
+    // Part 5: the rules say it; plans/shared-docs-dont-block.md, part 4: a
+    // shared file holds no plan, and a straight push settles what it meets.
     expect(handbook).toContain(
-      "lands on its topic, or changes a file it changes while that one is being built",
+      "or lands on the topic of a plan being built; `plans` says which and why, a Building line on the waiting plan is refused",
     );
+    expect(handbook).toContain(
+      "A file two plans both change holds neither back: they are built at the same time, and the second to land merges the first one's change into its own, a conflict settled from the two plans and the checks run again. A plan's author names another as one it rests on when it uses what that plan adds or changes what that plan changes",
+    );
+    expect(handbook).not.toContain("or changes a file it changes");
+    const push = read("docs/push.md");
+    expect(push).toContain("A conflict the rebase stops on is settled from the two plans");
+    expect(push).toContain("run the project's checks again after the rebase, not the suites");
     expect(handbook).toContain(
       "**A pull request takes every related plan.** A plan that would land in an open pull request of the queue's own lands in it however many plans it holds, and nothing is stacked for its size: its description shows five main changes and folds the rest. A plan is stacked only on another person's pull request, or on the queue's own marked ready where the project's heading does not share. (decisions.md#stack-only-on-use)",
     );

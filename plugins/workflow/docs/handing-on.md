@@ -123,7 +123,9 @@ or header line and say what it does and whose it is. A shared file alone
 gets no line.
 
 **A plan rested on.** Name an earlier plan in the header line only when
-it uses what that plan adds, never for a shared file. Then it goes in
+this one uses what that plan adds or changes what that plan changes
+(the same function, rule or string, or something it moves, renames or
+deletes), never for a shared file alone. Then it goes in
 that plan's pull request: an open draft of this queue's own it lands in
 ("lands in #<n>", its `Lands` that draft's topic), another person's it
 is stacked on ("stacked on #<n>"), one of this queue's marked ready by

@@ -78,6 +78,7 @@ import {
   compactedWords,
   startPrompt,
   freePlans,
+  sharedCode,
   takerFor,
   githubPrompt,
   PLANNER_PROMPT,
@@ -16504,6 +16505,71 @@ describe("an executor builds in its own worktree", () => {
 });
 
 // plans/parallel-executors.md
+// plans/shared-docs-dont-block.md, part 2.
+describe("sharedCode", () => {
+  const plan = (title: string, body: string, head = "") =>
+    `# ${title}\n\nPlan only, 1 December 2026, for Javi.${head}\n\n## The change, part by part\n\n${body}\n`;
+  const at = (path: string, text: string, state = "ready") => ({ path, text, state });
+  const b = at("plans/b.md", plan("B", "Change src/x.js and src/y.js."));
+
+  it("names a plan not built that changes a code file the plan changes, with the files", () => {
+    const a = at("plans/a.md", plan("A", "Change src/x.js and src/y.js."), "building");
+    expect(sharedCode(b, [a, b])).toEqual([
+      { path: "plans/a.md", files: ["src/x.js", "src/y.js"] },
+    ]);
+    for (const state of ["ready", "planned", "handed"])
+      expect(sharedCode(b, [{ ...a, state }, b]).map((one) => one.path)).toEqual(["plans/a.md"]);
+    for (const state of ["built", "dropped", "brief"])
+      expect(sharedCode(b, [{ ...a, state }, b])).toEqual([]);
+  });
+
+  it("names none that rests on the plan, or that the plan rests on", () => {
+    const a = at("plans/a.md", plan("A", "Change src/x.js."));
+    const rests = at("plans/b.md", plan("B", "Change src/x.js.", " It rests on plans/a.md."));
+    expect(sharedCode(rests, [a, rests])).toEqual([]);
+    const restedOn = at("plans/a.md", plan("A", "Change src/x.js.", " It rests on plans/b.md."));
+    expect(sharedCode(b, [restedOn, b])).toEqual([]);
+  });
+
+  it("names none of the plan's topic, the day's fixes one topic", () => {
+    const lands = "\n\nLands: topic queue.";
+    const a = at("plans/a.md", plan("A", "Change src/x.js.", lands));
+    const mine = at("plans/b.md", plan("B", "Change src/x.js.", lands));
+    expect(sharedCode(mine, [a, mine])).toEqual([]);
+    const fix = (path: string) => at(path, plan("F", "Change src/x.js.", "\n\nLands: fix."));
+    expect(sharedCode(fix("plans/f.md"), [fix("plans/e.md"), fix("plans/f.md")])).toEqual([]);
+  });
+
+  it("reads a short plan's files under The change (Codex C2)", () => {
+    const short = (path: string, title: string) =>
+      at(
+        path,
+        `# ${title}\n\nShort plan, 1 December 2026, by the assistant.\n\n## The change\n\nChange src/x.js.\n\n## Building it\n\nRun the checks.\n`,
+      );
+    expect(sharedCode(short("plans/s.md", "S"), [b, short("plans/s.md", "S")])).toEqual([
+      { path: "plans/b.md", files: ["src/x.js"] },
+    ]);
+  });
+
+  it("names none that shares no file", () => {
+    const other = at("plans/a.md", plan("A", "Change src/z.js."));
+    expect(sharedCode(b, [other, b])).toEqual([]);
+  });
+
+  it("names none that shares only prose, whatever the ending's case", () => {
+    const docs = ["docs/labs.md", "notes/x.MDX", "a/b.markdown", "a/b.TXT", "a/c.rst", "a/d.adoc"];
+    const prose = at("plans/a.md", plan("A", `Change ${docs.join(", ")} and src/z.js.`));
+    const mine = at("plans/c.md", plan("C", `Change ${docs.join(", ")} and src/w.js.`));
+    expect(sharedCode(mine, [prose, mine])).toEqual([]);
+    // Shared prose beside shared code: only the code is named.
+    const both = at("plans/a.md", plan("A", "Change docs/labs.md and src/x.js."));
+    const withDoc = at("plans/b.md", plan("B", "Change docs/labs.md and src/x.js."));
+    expect(sharedCode(withDoc, [both, withDoc])).toEqual([
+      { path: "plans/a.md", files: ["src/x.js"] },
+    ]);
+  });
+});
+
 describe("several executors build at once", () => {
   const plan = (title: string, body = "", head = "") =>
     `# ${title}\n\nPlan only, 24 November 2026, for Javi.${head}\n\n## The change, part by part\n\n${body}\n`;
@@ -16609,6 +16675,94 @@ describe("several executors build at once", () => {
       expect(listed).toContain("\n  3  free");
     },
   );
+
+  // plans/shared-docs-dont-block.md: when two ready plans share only a doc and
+  // two executors are free, then a start gives one plan to each and `plans`
+  // lists neither as waiting.
+  it("starts two executors on two plans that share only a doc", { timeout: 60_000 }, () => {
+    const one = pool("Docs", {
+      "a.md": plan("A", "Change docs/labs.md and src/a.js."),
+      "b.md": plan("B", "Change docs/labs.md and src/b.js."),
+    });
+    expect(one.queue(["start"])).toContain(
+      "Docs Executor 1 (lab) was started on: plans/a.md, in executor-1.",
+    );
+    expect(one.queue(["start"])).toContain(
+      "Docs Executor 2 (lab) was started on: plans/b.md, in executor-2.",
+    );
+    const [first, second] = one.read();
+    one.building("a.md", first.sessionId);
+    one.building("b.md", second.sessionId);
+    const listed = one.queue(["list"]);
+    expect(listed).not.toContain("waits on");
+    expect(listed).toMatch(/in executor-1[^\n]*, building plans\/a\.md/);
+    expect(listed).toMatch(/in executor-2[^\n]*, building plans\/b\.md/);
+  });
+
+  // plans/shared-docs-dont-block.md, part 2: when a planner or the assistant
+  // writes a plan that changes a code file a ready plan changes, then the
+  // hook's answer names both and the file, once a chat; a shared doc gets none.
+  it("tells the author of a plan which unbuilt plans change a code file it changes, once a chat", () => {
+    const one = pool("Beside", {
+      "a.md": plan("A", "Change src/x.js and docs/labs.md."),
+      "c.md": plan("C", "Change docs/labs.md."),
+    });
+    const ids = { planner: "beside-planner-1", assistant: "beside-assistant-1" };
+    const wrote = (id: string, agent: string, file: string, body: string, tool = "Write") => {
+      if (body) {
+        mkdirSync(dirname(join(one.dir, file)), { recursive: true });
+        writeFileSync(join(one.dir, file), body);
+      }
+      const out = one.queue(["wrote"], {
+        session_id: id,
+        agent_type: `workflow:${agent}`,
+        tool_name: tool,
+        tool_input:
+          tool === "Bash" ? { command: `cat > ${file}` } : { file_path: join(one.dir, file) },
+      });
+      return out ? JSON.parse(out).hookSpecificOutput : null;
+    };
+    const note = (mine: string, other: string, file: string) =>
+      `${mine} and ${other} both change ${file}, and neither waits for the other: they are built at the same time and the second to land merges the file. Read what ${other} does there. If ${mine} changes what ${other} changes (the same function, rule or string, or something ${other} moves, renames or deletes), name ${other} in ${mine}'s header paragraph as a plan it rests on, so it waits and is built on top of it; if not, change nothing.`;
+    try {
+      const b = plan("B", "Change src/x.js and docs/labs.md.");
+      expect(wrote(ids.planner, "planner", "plans/b.md", b)).toEqual({
+        hookEventName: "PostToolUse",
+        additionalContext: note("plans/b.md", "plans/a.md", "src/x.js"),
+      });
+      // A later write of it in that chat: no note about plans/a.md.
+      expect(wrote(ids.planner, "planner", "plans/b.md", `${b}\nMore.\n`)).toBeNull();
+      // The assistant's chat is told once too.
+      expect(wrote(ids.assistant, "assistant", "plans/b.md", "")).toEqual({
+        hookEventName: "PostToolUse",
+        additionalContext: note("plans/b.md", "plans/a.md", "src/x.js"),
+      });
+      expect(wrote(ids.assistant, "assistant", "plans/b.md", "")).toBeNull();
+      // Two plans that share only a doc get none.
+      expect(
+        wrote(ids.planner, "planner", "plans/d.md", plan("D", "Change docs/labs.md.")),
+      ).toBeNull();
+      // A name in backticks that is no file at the root is no shared code
+      // (/code-review); one that is, is.
+      const g = plan("G", "Change `input.tool_input` and `package.json`.");
+      expect(wrote(ids.planner, "planner", "plans/g.md", g)).toBeNull();
+      writeFileSync(join(one.dir, "package.json"), "{}\n");
+      expect(wrote(ids.planner, "planner", "plans/h.md", g.replace("# G", "# H"))).toEqual({
+        hookEventName: "PostToolUse",
+        additionalContext: note("plans/h.md", "plans/g.md", "package.json"),
+      });
+      // A draft is no plan's file, and a shell command names none.
+      expect(
+        wrote(ids.planner, "planner", "plans/e/draft.md", plan("E", "Change src/x.js.")),
+      ).toBeNull();
+      expect(
+        wrote(ids.planner, "planner", "plans/f.md", plan("F", "Change src/x.js."), "Bash"),
+      ).toBeNull();
+    } finally {
+      rmSync(stateFile(ids.planner), { force: true });
+      rmSync(stateFile(ids.assistant), { force: true });
+    }
+  });
 
   // plans/fewer-pull-requests-no-closes-lines.md, part 1: when six plans of a
   // new topic are queued and built in turn, then plans topic says the pull
@@ -17083,7 +17237,7 @@ describe("several executors build at once", () => {
   );
 
   it(
-    "leaves a plan deferred with another that changes its file waiting on it at the reset",
+    "starts a plan deferred with another that changes its file beside it at the reset",
     { timeout: 60_000 },
     () => {
       const one = pool("Shared", {
@@ -17094,11 +17248,10 @@ describe("several executors build at once", () => {
       reset(one, ["plans/a.md", "plans/b.md", "plans/c.md"]);
       expect(startedBy(one)).toEqual([
         "Shared Executor 1 (lab): plans/a.md in executor-1",
-        "Shared Executor 2 (lab): plans/c.md in executor-2",
+        "Shared Executor 2 (lab): plans/b.md in executor-2",
+        "Shared Executor 3 (lab): plans/c.md in executor-3",
       ]);
-      expect(one.queue(["list"])).toMatch(
-        /plans\/b\.md +Plan only, 24 November, waits on plans\/a\.md \(both change src\/x\.js\)/,
-      );
+      expect(one.queue(["list"])).not.toContain("waits on");
     },
   );
 
@@ -17128,25 +17281,25 @@ describe("several executors build at once", () => {
   );
 
   it(
-    "holds a plan that changes a file the one in hand changes, says why, refuses its Building line, and names it once the first is built",
+    "starts a plan that changes a file the one in hand changes, and lets another executor's Building line on it through",
     { timeout: 60_000 },
     () => {
       const one = pool("Waits", {
         "a.md": plan("A", "Change src/x.js."),
         "b.md": plan("B", "Change src/x.js and src/y.js."),
+        "c.md": plan("C", "Change src/x.js."),
       });
-      expect(one.queue(["start"])).toContain("was started on: plans/a.md, in executor-1.");
+      expect(one.queue(["start", "plans/a.md"])).toContain(
+        "was started on: plans/a.md, in executor-1.",
+      );
       const [first] = one.read();
       one.building("a.md", first.sessionId);
-      expect(one.queue(["start", "plans/b.md"]).trim()).toContain(
-        "plans/b.md waits on plans/a.md (both change src/x.js): it is taken once that one is built.",
+      expect(one.queue(["start", "plans/b.md"])).toContain(
+        "Waits Executor 2 (lab) was started on: plans/b.md, in executor-2.",
       );
-      expect(one.queue(["start"]).trim()).toContain("plans/b.md waits on plans/a.md");
-      expect(one.read()).toHaveLength(1);
-      expect(one.queue(["list"])).toMatch(
-        /plans\/b\.md +Plan only, 24 November, waits on plans\/a\.md \(both change src\/x\.js\)/,
-      );
-      // Another executor's Building line on it is refused.
+      expect(one.read()).toHaveLength(2);
+      expect(one.queue(["list"])).not.toContain("waits on");
+      // Another executor's Building line on a third plan of that file is let through.
       const other = "pool-other-0000";
       one.write([
         ...one.read(),
@@ -17155,45 +17308,23 @@ describe("several executors build at once", () => {
           name: "Waits Executor 9",
           kind: "background",
           status: "idle",
-          cwd: one.tree(2),
+          cwd: one.tree(3),
         },
       ]);
-      const file = join(one.dir, "plans", "b.md");
-      const edit = JSON.parse(
-        one.queue(["tool"], {
+      try {
+        const edit = one.queue(["tool"], {
           session_id: other,
           agent_type: "workflow:executor",
-          cwd: one.tree(2),
+          cwd: one.tree(3),
           tool_name: "Edit",
           tool_input: {
-            file_path: file,
+            file_path: join(one.dir, "plans", "c.md"),
             old_string: "\n\nPlan only",
             new_string: `\n\n## Building, 24 November 2026, session ${other}\n\nPlan only`,
           },
-        }),
-      );
-      expect(edit.hookSpecificOutput.permissionDecisionReason).toBe(
-        "plans/b.md waits on plans/a.md (both change src/x.js): leave it, and build what the queue names.",
-      );
-      // Once a is built, b is named at the next stop.
-      writeFileSync(
-        join(one.dir, "plans", "a.md"),
-        `${plan("A", "Change src/x.js.")}\n## Built, 24 November 2026\n\nCommit \`0123abcd\` on test.\n`,
-      );
-      writeFileSync(stateFile(first.sessionId), JSON.stringify({ agent: "executor" }));
-      try {
-        const stopped = JSON.parse(
-          one.queue(["stop"], {
-            session_id: first.sessionId,
-            agent_type: "executor",
-            cwd: one.tree(1),
-          }),
-        );
-        expect(stopped.reason).toContain(
-          "A plan is waiting and this session can take it: plans/b.md",
-        );
+        });
+        expect(edit).not.toContain("permissionDecision");
       } finally {
-        rmSync(stateFile(first.sessionId), { force: true });
         rmSync(stateFile(other), { force: true });
       }
     },
@@ -17224,13 +17355,11 @@ describe("several executors build at once", () => {
     const x = at("plans/x.md", plan("X", "Change src/x.js.", "\n\nLands: fix."), "building");
     const y = at("plans/y.md", plan("Y", "Change src/y.js.", "\n\nLands: fix."));
     expect(freePlans([x, y])[0].waitsOn).toEqual({ path: "plans/x.md", why: "the day's fixes" });
-    // A file at the repository's root, and a plan resting on a brief (Codex C9, C10).
+    // A file at the repository's root both change holds neither, and a plan
+    // resting on a brief waits (Codex C9, C10; plans/shared-docs-dont-block.md).
     const r = at("plans/r.md", plan("R", "Change `package.json`."), "building");
     const q = at("plans/q.md", plan("Q", "Change `package.json` too."));
-    expect(freePlans([r, q])[0].waitsOn).toEqual({
-      path: "plans/r.md",
-      why: "both change package.json",
-    });
+    expect(freePlans([r, q])[0].waitsOn).toBeNull();
     const brief = at("plans/d.md", "# D\n\nBrief for the planner, 24 November 2026.\n", "brief");
     expect(freePlans([c, brief])[0].waitsOn).toEqual({ path: "plans/d.md", why: "it rests on it" });
   });
@@ -17268,13 +17397,10 @@ describe("several executors build at once", () => {
       null,
       { path: "plans/x.md", why: "the day's fixes" },
     ]);
-    // Two handed plans that change one file: the earlier goes too.
+    // Two handed plans that change one file: both go (plans/shared-docs-dont-block.md).
     const f = at("plans/f.md", plan("F", "Change src/x.js."), "handed");
     const g2 = at("plans/g.md", plan("G", "Change src/x.js."), "handed");
-    expect(freePlans([f, g2]).map((p) => p.waitsOn)).toEqual([
-      null,
-      { path: "plans/f.md", why: "both change src/x.js" },
-    ]);
+    expect(freePlans([f, g2]).map((p) => p.waitsOn)).toEqual([null, null]);
     // A handed plan claimed goes first, and is waited on by the one ahead of it too.
     const claims = { "plans/two.md": { holder: "someone", until: Infinity } };
     expect(freePlans([one, two], { claims }).map((p) => p.waitsOn)).toEqual([

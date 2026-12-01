@@ -164,14 +164,18 @@ its header names: no chat, no repository, no history. Each reports the
 words it cannot define from what it has read so far, the sentences it
 can read two ways, and what the text asks, in its own words. The writer
 explains or replaces the words, rewrites the sentences, and refuses a
-request for a reason or for what a named file holds. Three new readers
-read the result. The loop ends with the round in which no two readers
-share a flag, and after three rounds, nine readers, whatever the third
-found. The text's last section, `## Read cold, <date>`, says how many
-rounds ran and what the last one found. The text is read as a draft
-the queue does not see, and written to its place in `plans/` once the
-loop has ended. A project's docs are read by
-the same loop where the project file says which, with the context the
+request for a reason or for what a named file holds. A round is three
+readers started in one turn. A short plan is read in one round: the
+writer settles what its readers flagged by the skill's rules for a
+round and hands the plan on, with no second round. Anything else is
+read again by three new readers, in rounds until one in which no two
+readers flag the same thing, or until three rounds, nine readers, have
+run, whichever comes first. A plan, a short plan or a brief ends with
+a last section, `## Read cold, <date>`, saying how many rounds ran and
+what the last one found, and is read as a draft the queue does not
+see, written to its place in `plans/` once its reading has ended. A
+project's docs are read in rounds, as anything else is, where the
+project file says which, with the context the
 project file names: a doc written whole is read whole, any other by the
 passages added or reworded, and the line goes in "Built". The steps are the
 `cold-read` skill. (decisions.md#read-cold)

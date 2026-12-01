@@ -28,7 +28,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   steps only when order matters. plans/briefs-and-plans-as-prompts.md.
 - `read-cold` **What an agent writes for another to read is read cold
   by three readers, in rounds, until no two share a flag, three rounds
-  at most.** (Javi, 30 November) A writer cannot unknow what it knows,
+  at most, one for a short plan.** (Javi, 30 November, and one round for
+  a short plan, 1 December) A writer cannot unknow what it knows,
   so its own reading finds nothing: the curse of knowledge (Camerer,
   Loewenstein and Weber, 1989; Pinker's The Sense of Style). The loop
   is Anthropic's evaluator-optimizer workflow, which fits where the
@@ -44,7 +45,12 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   readers of the example under `brief-is-a-prompt`. A plan, a short
   plan or a brief is read as a draft the queue does not see, since a
   file in `plans/` can be taken the moment it is written (Codex's review
-  of the first build). plans/cold-reader-loop.md.
+  of the first build). A short plan has one round: the second round of
+  five short plans found mostly polish while every reader loads the same
+  context. plans/cold-reader-loop.md, plans/short-plan-one-read.md.
+  - ~~What an agent writes for another to read is read cold by three
+    readers, in rounds, until no two share a flag, three rounds at
+    most.~~ (Javi, 30 November)
 - `agent-file-is-instructions` **An agent file is the agent's
   instructions, each rule once, short, with the why in this catalogue;
   a start prompt names the work.** (Javi, 6 November) Anthropic's Claude

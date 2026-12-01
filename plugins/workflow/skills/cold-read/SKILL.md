@@ -1,6 +1,6 @@
 ---
 name: cold-read
-description: How to have a text read cold before another agent or a person works from it. Three readers who know only the text and the context named for it flag each word they cannot define and each sentence they read two ways, you rewrite, and new readers read it again, three rounds at most. Use before handing on a plan, a short plan or a brief, when a project's file asks for a doc to be read cold, or when asked whether a text can be followed by someone who was not there when it was written.
+description: How to have a text read cold before another agent or a person works from it. Three readers who know only the text and the context named for it flag each word they cannot define and each sentence they read two ways, you rewrite, and new readers read it again, three rounds at most, one for a short plan. Use before handing on a plan, a short plan or a brief, when a project's file asks for a doc to be read cold, or when asked whether a text can be followed by someone who was not there when it was written.
 ---
 
 # Having a text read cold
@@ -75,14 +75,17 @@ round).
 
 ## When it stops
 
+- A short plan has one round, whatever it found. After it, fix what it
+  found by the rules of "A round", stop, and, when two readers shared a
+  flag, say it was not read again.
 - Two readers share a flag when they name the same word or the same
   sentence, or misread the same thing the same way. A refused flag
   counts as no flag.
 - A round in which no two readers share a flag is the last: fix what
   single readers flagged, by the rules above, and stop.
-- Otherwise rewrite, and run the next round with three new readers. A
-  reader that has read the text is no longer cold, so none is sent the
-  rewrite.
+- Otherwise, for any text but a short plan, rewrite, and run the next
+  round with three new readers. A reader that has read the text is no
+  longer cold, so none is sent the rewrite.
 - Three rounds at most, nine readers for a text. After the third, fix
   what it found by the rules of "A round", stop, and say it was not
   read again.
@@ -95,6 +98,6 @@ section added later goes above it; for a doc, in the "Built" section
 the executor (the agent that builds a plan) writes in its plan, after
 `Read cold:`. `"<word>"` is a flagged word, or
 a flagged sentence's first words; "Left as written" names each flag of
-any round you did not act on, with why.
+any round you did not act on, with why; one round is written `1 round`.
 
 `<n> rounds, <m> readers. The last round: <nothing two readers shared | two readers shared "<word>", …, fixed after it and not read again>. Left as written: <"<word>" (<why>), … | nothing>.`

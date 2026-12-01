@@ -5268,7 +5268,7 @@ describe("what an agent writes for another to read is read cold", () => {
     expect(rule).toContain("three rounds, nine readers");
     expect(rule).toContain("`## Read cold, <date>`");
     expect(rule).toContain("`cold-read` skill");
-    expect(rule).toContain("The text is read as a draft the queue does not see");
+    expect(rule).toContain("is read as a draft the queue does not see");
     const example = /For example, the brief that asked for this rule:\n\n```\n([\s\S]*?)\n```/.exec(
       docs,
     )![1];
@@ -5324,11 +5324,48 @@ describe("what an agent writes for another to read is read cold", () => {
   it("the catalogue has the read-cold entry, and one-thread names it", () => {
     const decisions = flat(read("docs/decisions.md"));
     expect(decisions).toContain(
-      "- `read-cold` **What an agent writes for another to read is read cold by three readers, in rounds, until no two share a flag, three rounds at most.** (Javi, 30 November)",
+      "- `read-cold` **What an agent writes for another to read is read cold by three readers, in rounds, until no two share a flag, three rounds at most, one for a short plan.** (Javi, 30 November, and one round for a short plan, 1 December)",
+    );
+    expect(decisions).toContain(
+      "A short plan has one round: the second round of five short plans found mostly polish while every reader loads the same context.",
+    );
+    expect(decisions).toContain(
+      "- ~~What an agent writes for another to read is read cold by three readers, in rounds, until no two share a flag, three rounds at most.~~ (Javi, 30 November)",
     );
     const thread = /- `one-thread` .*?(?= - `)/.exec(decisions)![0];
     expect(thread).toContain(
       "The cold readers of a changed doc stand beside the four (`read-cold`)",
+    );
+  });
+
+  it("a short plan is read cold in one round of three readers, then fixed and handed on", () => {
+    const skill = read("skills/cold-read/SKILL.md");
+    expect(/^description: .*$/m.exec(skill)![0]).toContain(
+      "three rounds at most, one for a short plan.",
+    );
+    const stops = flat(/^## When it stops\n([\s\S]*?)(?=^## )/m.exec(skill)![1]).trim();
+    expect(stops).toMatch(
+      /^- A short plan has one round, whatever it found\. After it, fix what it found by the rules of "A round", stop, and, when two readers shared a flag, say it was not read again\. /,
+    );
+    expect(stops).toContain("Three rounds at most, nine readers for a text.");
+    expect(flat(skill)).toContain("`<n> rounds, <m> readers.");
+    expect(flat(skill)).toContain("one round is written `1 round`.");
+    const rule = new RegExp(`\\*\\*${LEAD}\\.\\*\\*.*?\\(decisions\\.md#read-cold\\)`).exec(
+      flat(read("docs/workflow.md")),
+    )![0];
+    expect(rule).toContain(
+      "A short plan is read in one round: the writer settles what its readers flagged by the skill's rules for a round and hands the plan on, with no second round. Anything else is read again by three new readers, in rounds until one in which no two readers flag the same thing, or until three rounds, nine readers, have run, whichever comes first.",
+    );
+    // Codex C1, C2: no unscoped reread before the short plan's one round.
+    expect(rule).not.toContain("Three new readers read the result.");
+    expect(stops).toContain(
+      "Otherwise, for any text but a short plan, rewrite, and run the next round",
+    );
+    expect(rule).toContain(
+      "A plan, a short plan or a brief ends with a last section, `## Read cold, <date>`,",
+    );
+    expect(flat(read("docs/handing-on.md"))).toContain(
+      "have the brief or the short plan read cold by the `cold-read` skill, a short plan in one round",
     );
   });
 

@@ -101,9 +101,9 @@ per brief; a correction goes by "What crosses chats".
 ## Either one
 
 **Read cold.** Before `plans start`, have the brief or the short plan
-read cold by the `cold-read` skill ("What an agent writes for another
-to read is read cold"), the skill's line under `## Read cold, <date>`
-as the file's last section; a refresh plan (`Lands: refresh.`) is not
+read cold by the `cold-read` skill, a short plan in one round ("What
+an agent writes for another to read is read cold"), the skill's line
+under `## Read cold, <date>` as the file's last section; a refresh plan (`Lands: refresh.`) is not
 read. Beside read-only sweeps, the cold readers are the only subagents
 you start. A short plan, that section included, stays under six
 thousand characters.

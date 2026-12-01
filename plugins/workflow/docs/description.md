@@ -163,7 +163,16 @@ to a Claude session left out>
 `fixes-<yyyy-mm-dd>`, has its own description, written to `plans/<the
 plan>/pull-request.md` each time a fix joins, with no words of yours.
 On a rewrite (`gh pr view <n> --json body`) the owner's paragraphs and
-sections are kept as in a topic's.
+sections are kept as in a topic's, and every fix the body lists stays,
+under Fixes or Other fixes, the rules below deciding which, so one may
+move from the one to the other, with the
+uploaded address of its picture, so one executor never drops another's
+fix. Each commit of `git log
+--reverse --no-merges --format=%s origin/<branch>..origin/fixes-<yyyy-mm-dd>`
+that no line of the body gives, and that is no housekeeping, gets its
+line, so a fix whose executor was cut off before it wrote is listed by
+the next. The description is sent one writer at a time, as landing.md's "The day's description
+has one writer at a time" says.
 
 ```
 <The owner's paragraphs, word for word, when the body has some>

@@ -16531,13 +16531,24 @@ describe("sharedCode", () => {
     expect(sharedCode(b, [restedOn, b])).toEqual([]);
   });
 
-  it("names none of the plan's topic, the day's fixes one topic", () => {
+  it("names none of the plan's topic", () => {
     const lands = "\n\nLands: topic queue.";
     const a = at("plans/a.md", plan("A", "Change src/x.js.", lands));
     const mine = at("plans/b.md", plan("B", "Change src/x.js.", lands));
     expect(sharedCode(mine, [a, mine])).toEqual([]);
+  });
+
+  // plans/fixes-side-by-side.md: when a fix is written that changes src/x.js
+  // while another fix, ready and not built, changes it too, then it is named.
+  it("names another of the day's fixes that changes a code file the fix changes", () => {
     const fix = (path: string) => at(path, plan("F", "Change src/x.js.", "\n\nLands: fix."));
-    expect(sharedCode(fix("plans/f.md"), [fix("plans/e.md"), fix("plans/f.md")])).toEqual([]);
+    expect(sharedCode(fix("plans/f.md"), [fix("plans/e.md"), fix("plans/f.md")])).toEqual([
+      { path: "plans/e.md", files: ["src/x.js"] },
+    ]);
+    const now = at("plans/n.md", plan("N", "Change src/x.js.", "\n\nLands: fix, now."));
+    expect(sharedCode(now, [fix("plans/e.md"), now])).toEqual([
+      { path: "plans/e.md", files: ["src/x.js"] },
+    ]);
   });
 
   it("reads a short plan's files under The change (Codex C2)", () => {
@@ -16689,6 +16700,31 @@ describe("several executors build at once", () => {
     );
     expect(one.queue(["start"])).toContain(
       "Docs Executor 2 (lab) was started on: plans/b.md, in executor-2.",
+    );
+    const [first, second] = one.read();
+    one.building("a.md", first.sessionId);
+    one.building("b.md", second.sessionId);
+    const listed = one.queue(["list"]);
+    expect(listed).not.toContain("waits on");
+    expect(listed).toMatch(/in executor-1[^\n]*, building plans\/a\.md/);
+    expect(listed).toMatch(/in executor-2[^\n]*, building plans\/b\.md/);
+  });
+
+  // plans/fixes-side-by-side.md: when two of the day's fixes are ready and two
+  // executors are free, then a start gives one fix to each. The project file
+  // has no `land` key: the queue reads a plan's `Lands: fix.` line whatever
+  // it says, so no project is left with the wait.
+  it("starts two executors on two of the day's fixes", { timeout: 60_000 }, () => {
+    const fix = "\n\nLands: fix.";
+    const one = pool("Fixes", {
+      "a.md": plan("A", "Change src/a.js.", fix),
+      "b.md": plan("B", "Change src/b.js.", fix),
+    });
+    expect(one.queue(["start"])).toContain(
+      "Fixes Executor 1 (lab) was started on: plans/a.md, in executor-1.",
+    );
+    expect(one.queue(["start"])).toContain(
+      "Fixes Executor 2 (lab) was started on: plans/b.md, in executor-2.",
     );
     const [first, second] = one.read();
     one.building("a.md", first.sessionId);
@@ -17351,10 +17387,16 @@ describe("several executors build at once", () => {
     const e = at("plans/e.md", plan("E", "", " With plans/f.md."));
     const f = at("plans/f.md", plan("F", "", " With plans/e.md."));
     expect(freePlans([e, f]).map((p) => p.waitsOn)).toEqual([null, null]);
-    // Two of the day's fixes.
+    // Two of the day's fixes: neither waits on the other, each landing from a
+    // branch of its own (plans/fixes-side-by-side.md), but on one it rests on.
     const x = at("plans/x.md", plan("X", "Change src/x.js.", "\n\nLands: fix."), "building");
     const y = at("plans/y.md", plan("Y", "Change src/y.js.", "\n\nLands: fix."));
-    expect(freePlans([x, y])[0].waitsOn).toEqual({ path: "plans/x.md", why: "the day's fixes" });
+    expect(freePlans([x, y])[0].waitsOn).toBeNull();
+    const z = at(
+      "plans/z.md",
+      plan("Z", "Change src/z.js.", " It rests on plans/x.md.\n\nLands: fix."),
+    );
+    expect(freePlans([x, z])[0].waitsOn).toEqual({ path: "plans/x.md", why: "it rests on it" });
     // A file at the repository's root both change holds neither, and a plan
     // resting on a brief waits (Codex C9, C10; plans/shared-docs-dont-block.md).
     const r = at("plans/r.md", plan("R", "Change `package.json`."), "building");
@@ -17390,13 +17432,10 @@ describe("several executors build at once", () => {
       { path: "plans/two.md", why },
       null,
     ]);
-    // Two of the day's fixes, handed both.
+    // Two of the day's fixes, handed both: both go (plans/fixes-side-by-side.md).
     const x = at("plans/x.md", plan("X", "Change src/x.js.", "\n\nLands: fix."), "handed");
     const y = at("plans/y.md", plan("Y", "Change src/y.js.", "\n\nLands: fix."), "handed");
-    expect(freePlans([x, y]).map((p) => p.waitsOn)).toEqual([
-      null,
-      { path: "plans/x.md", why: "the day's fixes" },
-    ]);
+    expect(freePlans([x, y]).map((p) => p.waitsOn)).toEqual([null, null]);
     // Two handed plans that change one file: both go (plans/shared-docs-dont-block.md).
     const f = at("plans/f.md", plan("F", "Change src/x.js."), "handed");
     const g2 = at("plans/g.md", plan("G", "Change src/x.js."), "handed");
@@ -17445,14 +17484,11 @@ describe("several executors build at once", () => {
       { path: "plans/two.md", why },
       null,
     ]);
-    // Two of the day's fixes, claimed both.
+    // Two of the day's fixes, claimed both: both go (plans/fixes-side-by-side.md).
     const x = at("plans/x.md", plan("X", "Change src/x.js.", "\n\nLands: fix."), "ready");
     const y = at("plans/y.md", plan("Y", "Change src/y.js.", "\n\nLands: fix."), "ready");
     const fixes = { "plans/x.md": hold, "plans/y.md": hold };
-    expect(freePlans([x, y], { claims: fixes }).map((p) => p.waitsOn)).toEqual([
-      null,
-      { path: "plans/x.md", why: "the day's fixes" },
-    ]);
+    expect(freePlans([x, y], { claims: fixes }).map((p) => p.waitsOn)).toEqual([null, null]);
     // One claimed by this session, one by another: the same order; the
     // other's is not waited on here, since this session's own claim holds nothing.
     expect(
@@ -18965,6 +19001,123 @@ describe("several executors build at once", () => {
 
 // plans/daily-prompt-for-the-assistant.md: the queue gives the assistant chat the prompt the
 // project file's daily key names, once a day, sent to the open chat or opening one.
+// plans/fixes-side-by-side.md: each of the day's fixes is built on a branch of
+// its own and lands on the day's branch by a fast-forward push; the day's
+// description is written by one executor at a time, and only onto the body it read.
+describe("the day's fixes land side by side", () => {
+  const day = "fixes-2026-12-01";
+
+  // When two executors push to the day's branch at once, then neither push is lost.
+  it("the second push is refused, and lands once its commit is moved onto the first", () => {
+    const origin = temp("fixes-origin-");
+    g(origin, "init", "-q", "--bare", "-b", "test");
+    const seed = temp("fixes-seed-");
+    g(seed, "init", "-q", "-b", "test");
+    writeFileSync(join(seed, "README"), "one\n");
+    g(seed, "add", ".");
+    g(seed, "commit", "-q", "-m", "one");
+    g(seed, "push", "-q", origin, "test");
+    // Two executors' clones, each building a fix on its own branch from the day's tip.
+    const clone = (name: string) => {
+      const dir = join(temp(`fixes-${name}-`), "tree");
+      g(tmpdir(), "clone", "-q", origin, dir);
+      g(dir, "fetch", "--prune", "origin");
+      g(dir, "switch", "-q", "--no-track", "-C", `fixes-${name}`, "origin/test");
+      const start = g(dir, "rev-parse", "HEAD");
+      writeFileSync(join(dir, `${name}.txt`), `${name}\n`);
+      g(dir, "add", `${name}.txt`);
+      g(dir, "commit", "-q", "-m", `Fix ${name}`);
+      return { dir, start };
+    };
+    const a = clone("a");
+    const b = clone("b");
+    const push = (dir: string) =>
+      spawnSync("git", ["push", "origin", `HEAD:refs/heads/${day}`], {
+        cwd: dir,
+        encoding: "utf8",
+      });
+    expect(push(a.dir).status).toBe(0);
+    const refused = push(b.dir);
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toMatch(/fetch first|non-fast-forward/);
+    // The landing's steps 1 to 3: fetched, moved onto the day's tip, pushed again.
+    g(b.dir, "fetch", "--prune", "origin");
+    g(b.dir, "rebase", "-q", "--onto", `origin/${day}`, b.start);
+    expect(push(b.dir).status).toBe(0);
+    // Both commits on the day's branch, one after the other, and no merge commit.
+    expect(g(origin, "log", "--format=%s", `test..${day}`).split("\n")).toEqual(["Fix b", "Fix a"]);
+    expect(g(origin, "rev-list", "--merges", `test..${day}`)).toBe("");
+    expect(g(origin, "rev-parse", "test")).toBe(a.start);
+    // Step 4: the local day's branch kept at origin's, the fix's branch gone.
+    g(b.dir, "branch", "-f", day, `origin/${day}`);
+    g(b.dir, "checkout", "-q", "--detach", "origin/test");
+    g(b.dir, "branch", "-D", "fixes-b");
+    expect(g(b.dir, "rev-parse", day)).toBe(g(origin, "rev-parse", day));
+  });
+
+  // When two executors write the day's description at the same time, then it lists both fixes.
+  it("a description written since it was read is not replaced", () => {
+    const dir = temp("fixes-description-");
+    mkdirSync(join(dir, ".claude"));
+    writeFileSync(join(dir, ".claude", "workflow.md"), "---\nname: Fixes\nbranch: test\n---\n");
+    const folder = join(dir, "plans", "x");
+    mkdirSync(folder, { recursive: true });
+    // A gh that prints the body for `pr view` and replaces it for `pr edit`.
+    const bin = temp("fixes-gh-");
+    const body = join(dir, "body.md");
+    writeFileSync(
+      join(bin, "gh"),
+      `#!/bin/sh\ncase "$1 $2" in\n  "pr view") cat "${body}" ;;\n  "pr edit") cp "$5" "${body}" ;;\n  *) exit 1 ;;\nesac\n`,
+      { mode: 0o755 },
+    );
+    // The part's four steps: the copy read, the description written, the two-line script, the hold.
+    writeFileSync(body, "## Fixes\n\n- Fix a.\n");
+    execFileSync("sh", ["-c", "gh pr view 7 --json body --jq .body > plans/x/pull-request.was"], {
+      cwd: dir,
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    });
+    writeFileSync(join(folder, "pull-request.md"), "## Fixes\n\n- Fix a.\n- Fix x.\n");
+    writeFileSync(
+      join(folder, "pull-request.sh"),
+      "gh pr view 7 --json body --jq .body | cmp -s - plans/x/pull-request.was || exit 9\ngh pr edit 7 --body-file plans/x/pull-request.md\n",
+    );
+    const { WORKFLOW_LIVE: _, ...rest } = process.env;
+    const hold = () =>
+      spawnSync(
+        "node",
+        [
+          join(here, "plan-queue.mjs"),
+          "hold",
+          "fixes-pull-request",
+          "--wait",
+          "10",
+          "--",
+          "sh",
+          "plans/x/pull-request.sh",
+        ],
+        {
+          cwd: dir,
+          encoding: "utf8",
+          env: {
+            ...rest,
+            CLAUDE_PROJECT_DIR: dir,
+            WORKFLOW_ROOT: dir,
+            PATH: `${bin}:${process.env.PATH}`,
+          },
+        },
+      );
+    // Another executor wrote it since the copy was read: exit 9, the body as it was.
+    const theirs = "## Fixes\n\n- Fix a.\n- Fix y.\n";
+    writeFileSync(body, theirs);
+    expect(hold().status).toBe(9);
+    expect(readFileSync(body, "utf8")).toBe(theirs);
+    // As read: exit 0, the body replaced.
+    writeFileSync(body, "## Fixes\n\n- Fix a.\n");
+    expect(hold().status).toBe(0);
+    expect(readFileSync(body, "utf8")).toBe("## Fixes\n\n- Fix a.\n- Fix x.\n");
+  });
+});
+
 describe("the daily prompt", () => {
   const stub = temp("daily-claude-");
   const socks = join(stub, "socks");

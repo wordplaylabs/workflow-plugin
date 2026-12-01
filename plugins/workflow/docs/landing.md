@@ -321,36 +321,118 @@ description is written once more as a join writes it, with `Closes
 linked: #<i>, <gh's line>.`, and the queue's close at the merge reads
 the line.
 
-**A fix**, `Lands: fix.`, is built on the day's branch,
-`fixes-<yyyy-mm-dd>`, the day of its push (decisions.md#days-fixes),
-one commit pushed with `git push -u origin fixes-<yyyy-mm-dd>`. Its pull
-request open (`gh pr list --state open --head fixes-<yyyy-mm-dd> --json
-number,url`): the branch is `origin/fixes-<yyyy-mm-dd>`, and its
-description rewritten by `gh pr edit` with `--attach`, keeping its
-uploaded image addresses; no comment. None that day,
-in any state (`gh pr list --state all --head
-fixes-<yyyy-mm-dd>`): the branch is `origin/fixes-<yyyy-mm-dd>` when an
-earlier fix waits on it, `origin/<branch>` merged in, else
-`origin/<branch>`; after the push, `gh pr create --base <branch> --title "Small fixes, <d Month
-yyyy>" --body-file plans/<the plan>/pull-request.md --attach ...`, the
-date as `30 October 2026`. With the day's pull
-request merged or closed, the fix **waits for tomorrow**: built the same
-way on `fixes-<the next day's yyyy-mm-dd>`, pushed, no pull request;
-"Built" opens with `On topic fixes-<the next day's yyyy-mm-dd>, commit
-<sha>, branch pushed; its pull request waits.` At a plan's start, a
-`fixes-` branch whose day has come and that has no pull request gets one
-by the same command, each of its plans' "Built" getting
-`Pull request #<n> (<url>) opened <date> with plans/<x>.md.` A local `fixes-` branch with commits the remote lacks is taken as is. Pushes are plain, retried as a merge's. The squash goes back to the
-tip the day's branch had once taken and merged. "Built" opens with
-`Pull request #<n> (<url>) of the day's fixes, commit <sha>; open.`
+**A fix**, `Lands: fix.`, is built on a branch of its own and lands on
+the day's branch, the branch of the day's fixes pull request (one a day,
+holding that day's `Lands: fix.` plans), so the day's fixes are built
+side by side (decisions.md#days-fixes, decisions.md#fixes-side-by-side).
+
+- **The day's branch** is read at the fix's start and again at its
+  landing: `gh pr list --state all --head fixes-<yyyy-mm-dd> --json
+  number,url,state,isCrossRepository`, the date today's, a fork's left
+  out. With that pull request open, or none in any state, the day's
+  branch is `fixes-<yyyy-mm-dd>`; with it
+  merged or closed, the fix **waits for tomorrow**: it lands on
+  `fixes-<the next day's yyyy-mm-dd>`, pushed, no pull request until its
+  day comes; in the rest of this paragraph `fixes-<yyyy-mm-dd>` names
+  that branch. **The day's tip** is `origin/fixes-<yyyy-mm-dd>` when
+  origin has it, else `origin/<branch>`. `origin/<branch>` is not merged
+  into a day's branch at a fix's start; a day's pull request that
+  conflicts is refreshed as any other, but detached (`git switch
+  --detach`) and pushed as in step 3 below.
+- **The fix's branch** is `fixes-<the plan's file name without .md>`,
+  with `-fix` added when that name is a date, local and never pushed:
+  `git switch --no-track -C <the fix's branch> <the day's tip>`, and
+  `<start>` is that tip. No worktree checks the day's branch out, and a
+  resumed fix takes its branch as it is (`git switch <the fix's
+  branch>`), its `<start>` `git merge-base HEAD <the day's tip>`. One
+  handed over on the local day's branch (before 1 December 2026) moves
+  to its own, `git switch -c <the fix's branch> <the branch its Handing
+  over names>`, `<start>` the parent of the plan's first commit there.
+- **The landing**: one commit, squashed back to `<start>`, then:
+  1. `git fetch --prune origin`, and the day's branch and its tip read
+     again.
+  2. When the day's tip is not `<start>`: `git rebase --onto <the day's
+     tip> <start>`,
+     which moves the fix's one commit and nothing under it; `<start>` is
+     then the day's tip. What `push.md` step 4 says of its rebase holds,
+     the day's tip in place of `origin/<branch>`: the conflict settled
+     or its `Not pushed:` line, the checks run again, its `Rebased on`
+     line.
+  3. `git push origin HEAD:refs/heads/fixes-<yyyy-mm-dd>`, a
+     fast-forward or the branch's first commit. Refused because another
+     fix landed first or was landing then (`fetch first`,
+     `non-fast-forward`, `cannot lock ref`, `failed to update ref`):
+     from 1 again; any other refusal as `push.md` step 4 says. After
+     three refused, `Not pushed: the day's branch moved three times`,
+     written as `push.md` writes a failed push.
+  4. The day's branch read again: its pull request merged or closed
+     since 1, the fix lands on tomorrow's branch from 1, its `<start>`
+     the tip it was pushed onto.
+  5. `git branch -f fixes-<yyyy-mm-dd> origin/fixes-<yyyy-mm-dd>`, the
+     local copy the Stop hook matches the day's pull request by, unless
+     it holds a commit origin lacks or another worktree has it out (both
+     left and named); `git checkout --detach origin/<branch>`; `git
+     branch -D <the fix's branch>`, its commit being on the day's branch.
+- **The pull request**: `gh pr list --state open --head
+  fixes-<yyyy-mm-dd> --json number,url,isCrossRepository`, a fork's left
+  out. Open: its description written again, as "The day's description
+  has one writer at a time" says, no comment. None, the day's branch
+  today's: `gh pr create --base <branch> --head fixes-<yyyy-mm-dd>
+  --title "Small fixes, <d Month yyyy>" --body-file plans/<the
+  plan>/pull-request.md --attach ...`, the date as `30 October
+  2026`; refused since another executor opened it first, the list is
+  read again and the description written as for an open one. None, the
+  day's branch tomorrow's: nothing opens, and "Built" opens with `On
+  topic fixes-<the next day's yyyy-mm-dd>, commit <sha>, branch pushed;
+  its pull request waits.` At a plan's start, a `fixes-` branch whose
+  day has come and that has no pull request gets one by the same
+  command, each of its plans' "Built" getting `Pull request #<n> (<url>)
+  opened <date> with plans/<x>.md.` "Built" opens with `Pull request
+  #<n> (<url>) of the day's fixes, commit <sha>; open.`
+- A fix to a failed check of the day's pull request is built the same
+  way; nothing is committed on a local `fixes-<yyyy-mm-dd>`.
+
+**The day's description has one writer at a time**, the body of the
+day's fixes pull request, **and is sent only while the body on GitHub
+is still the one step 1 below read**: every write to an open day's pull
+request goes by these steps, the `Already on <branch>` line of a fix
+wanted now and a write without `--attach` after a screenshot's upload
+failed included. `gh pr create` runs without these steps, since GitHub
+opens one pull request for a branch.
+
+1. `gh pr view <n> --json body --jq .body > plans/<the plan>/pull-request.was`,
+   run again until it gives a body, never empty here, so a failed read
+   in step 4 differs from it.
+2. `plans/<the plan>/pull-request.md` written from that copy
+   (description.md).
+3. `plans/<the plan>/pull-request.sh`, two lines, the second the edit as
+   it is sent otherwise (`plans gh` where the project file has an
+   **Issues** heading, with its `--attach` arguments):
+
+   ```
+   gh pr view <n> --json body --jq .body | cmp -s - plans/<the plan>/pull-request.was || exit 9
+   gh pr edit <n> --body-file plans/<the plan>/pull-request.md
+   ```
+
+4. `plans hold fixes-pull-request --wait 10 -- sh plans/<the plan>/pull-request.sh`
+
+Exit 9: another executor wrote the body since step 1; steps 1 to 4
+again. After five runs in a row that exit 9, "Built" and the `Built:`
+message say `Description not written: it changed five times while being
+written`; on exit 75, `Description not written: no slot of
+fixes-pull-request came free in 10 minutes`. The next fix's write lists
+this one from the branch's log (description.md). Any other exit is the
+edit's own, handled as "The screenshots, when `--attach` fails" says.
 
 **A fix wanted now**, `Lands: fix, now.`: a branch of its own off
 `origin/<branch>`; one commit; `git push origin HEAD:<branch>` as a
 fast-forward, retried as the agent file's push says; the project's `run`
 read (decisions.md#fix-now-landing). It is listed under `Already on
-<branch>` in the day's fixes pull request when one is open, or by the
-day's first fix that opens one; a day with none leaves it recorded by
-its commit, which the final message says. "Built" opens with
+<branch>` in the day's fixes pull request: when one is open, by this
+fix's executor, as "The day's description has one writer at a time"
+writes it; when none is open, by the executor of the day's first fix
+that opens one. A day whose pull request never opens leaves it recorded
+only by its commit, which this fix's final message names. "Built" opens with
 `Pushed straight to <branch> as a fix, commit <sha>; <run> green.`
 (with no `run`, `no run to read.` in place of `<run> green.`).
 

@@ -627,7 +627,10 @@ its header paragraph names, or lands on the topic of a plan being built;
 refused, and the next free plan is taken meanwhile. A file two plans
 both change holds neither back: they are built at the same time, and the
 second to land merges the first one's change into its own, a conflict
-settled from the two plans and the checks run again. A plan's author
+settled from the two plans and the checks run again. Landing on the
+same day's branch holds none of the day's fixes back: each is built on a
+branch of its own and lands on the day's branch, so they are built side
+by side. A plan's author
 names another as one it rests on when it uses what that plan adds or
 changes what that plan changes: the same function, rule or string, or
 something that plan moves, renames or deletes. The author judges that;
@@ -917,10 +920,15 @@ decisions.md#people-act-on-github)
 **The day's fixes.** With `land: pull-request`, the day's `Lands: fix.`
 plans are one pull request, `Small fixes, <d Month yyyy>`, from
 `fixes-<yyyy-mm-dd>`, opened ready with the first fix and rewritten with
-each next one, with no comment; it lists each fix's commit title and
-screenshots, and under `Already on <branch>` the fixes pushed straight. A
-fix after the day's pull request was merged or closed waits for
-tomorrow's branch. (decisions.md#days-fixes)
+each next one, with no comment. Each fix is built on a branch of its own
+and lands on the day's branch by a fast-forward push, its commit moved
+onto any fix that landed while it was built, and the description is
+written by one
+executor at a time. It lists each fix's commit title and screenshots,
+and under `Already on <branch>` the fixes pushed straight. A fix after
+the day's pull request was merged or closed is built then and lands on
+tomorrow's branch.
+(decisions.md#days-fixes, decisions.md#fixes-side-by-side)
 
 **The executor works in one thread**: a subagent only for the review
 against the plan (`workflow:reviewer`), a sweep that would flood its

@@ -829,7 +829,9 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   each declares it changes. Claude Code's agent teams give each teammate
   its own files because teammates share one folder; executors each have
   a worktree, and git merges their work. git refuses one branch in two
-  worktrees. Where a plan lands is its `Lands` topic. Between two plans in hand, each handed
+  worktrees. Where a plan lands is its `Lands` topic. A fix lands from a
+  branch of its own, so the day's fixes do not hold one another back
+  (`fixes-side-by-side`). Between two plans in hand, each handed
   over or claimed and neither building by a live session, one goes first
   and only the other waits on it: never one that itself waits on a plan it
   rests on, then the one claimed, by whichever session, of two both
@@ -844,7 +846,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   before, and a plan in hand by a ready plan neither claimed nor handed.
   A usage reset's start that starts several executors holds the plans it
   started as claimed from its next start, so it leases at most one plan
-  of a topic and one of the day's fixes. Every path gives the
+  of a topic. Every path gives the
   same one: a claim counts for the order whoever holds it, and the
   session a hook or a start acts for, its own or the one a start
   replaces, is only never kept from a plan by its own claim; the shell
@@ -907,7 +909,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/claims-held-across-starts.md, plans/claims-held-follow-up.md,
   plans/lapsed-claims-and-handover-text.md,
   plans/topic-first-pull-request-five.md,
-  plans/shared-docs-dont-block.md.
+  plans/shared-docs-dont-block.md, plans/fixes-side-by-side.md.
   - ~~A plan waits on the plan it rests on, and on one being built that
     lands where it lands or changes a file it changes.~~ (as Trunk's
     merge queue does, 24 November; a shared doc held plans that are
@@ -1389,6 +1391,32 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   request for the small fixes rather than a message for the group, which
   would look odd there; Rust's rollups and Dependabot's grouped updates
   batch small changes the same way. plans/pull-requests-by-topic.md.
+- `fixes-side-by-side` **Each of the day's fixes is built on a branch of
+  its own and lands on the day's branch by a fast-forward push, its
+  commit moved onto a fix that landed first; the day's description is
+  written by one executor at a time, and only onto the body it read.**
+  (Javi, 1 December) In a project's queue on 1 December ten of fourteen
+  ready plans were fixes, each waiting behind the one fix in hand while
+  executors stood free. Git lets a branch be checked out in one worktree
+  only, so no executor checks the day's branch out: each builds on a
+  branch of its own and pushes to it. Git refuses a push that is not a
+  fast-forward, so of two pushes at once neither is lost: the second is
+  refused, and its commit is moved onto the first and pushed again, as
+  GitHub's merge queue tests each pull request on top of those ahead of
+  it. The commit is not pushed until it lands, so moving it rewrites
+  nothing pushed (`merge-never-force` is about a pushed branch), and the
+  day's branch keeps one commit a fix. GitHub runs a pull request's
+  checks again when its head branch moves, so they run with every fix on
+  it. GitHub's REST API takes no conditional write, so a later write of a
+  description silently replaces an earlier one. Release Drafter's users
+  run it one at a time in a concurrency group, GitHub Actions' setting
+  that lets one run of a workflow go at a time, for that race, and
+  releaser-pleaser reads the description again right before it writes
+  and starts over when it changed; the queue does both, a slot
+  (`resource-slots`) held around the second read and the write. Known
+  limit: an edit by a person, or by another machine's queue, in the
+  moment between that read and the write is still replaced.
+  plans/fixes-side-by-side.md.
 - `context-cost` **A session's context is worth keeping only while it is
   cheaper than a fresh one, by the wash worked out for each project and
   agent from its transcripts, raised by what the work shares with the

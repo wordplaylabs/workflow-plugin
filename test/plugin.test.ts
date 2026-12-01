@@ -511,7 +511,7 @@ describe("the plugin's queue in any project", () => {
       "So is every `## ` section whose heading the template does not name: it follows To try it, word for word, in the order the body has it.",
     );
     expect(landing).toContain(
-      "On a rewrite (`gh pr view <n> --json body`) the owner's paragraphs and sections are kept as in a topic's.",
+      "On a rewrite (`gh pr view <n> --json body`) the owner's paragraphs and sections are kept as in a topic's, and every fix the body lists stays",
     );
     // Codex's C1: the old attribution is not kept inside the owner's last section.
     expect(landing).toContain(
@@ -2405,9 +2405,17 @@ describe("a pull request stacked only on one it cannot be built without", () => 
     const text = read("docs/landing.md");
     const flat = read("agents/executor.md").replace(/\s+/g, " ");
     // plans/landing-doc-length.md, Codex C1: the description's file is read at a push too.
+    // plans/fixes-side-by-side.md: only a fix's unpushed commit is moved, in "A fix".
+    const outsideFix = text.replace(
+      /\*\*A fix\*\*, `Lands: fix\.`[\s\S]*?\*\*A fix wanted now\*\*/,
+      "",
+    );
+    expect(outsideFix).not.toBe(text);
+    for (const doc of [outsideFix, read("docs/description.md")])
+      expect(doc).not.toContain("git rebase --onto");
     for (const doc of [text, read("docs/description.md")]) {
       expect(doc).not.toContain("--force-with-lease");
-      expect(doc).not.toContain("git rebase --onto");
+      expect(doc).not.toMatch(/git push (-f|--force)/);
     }
     expect(flat).toContain("nothing is force-pushed, ever");
     const mode = /# Landing by pull request[\s\S]*?\n\*\*The description and the title\*\*/
@@ -2442,13 +2450,21 @@ describe("a pull request stacked only on one it cannot be built without", () => 
     expect(waiting).not.toContain("rebase");
     const topic = part("**A topic's plan**", "**A pull request already open**");
     expect(topic).toContain("`git push -u origin <name>`, retried as for a merge");
+    // plans/fixes-side-by-side.md: a fix lands from a branch of its own, its
+    // one unpushed commit moved onto the day's tip, by a fast-forward push;
+    // the description written under a slot, onto the body read.
     const fixes = part("**A fix**, `Lands: fix.`", "**A fix wanted now**");
-    expect(fixes).toContain("`origin/<branch>` merged in");
-    expect(fixes).toContain("one commit pushed with `git push -u origin fixes-<yyyy-mm-dd>`");
+    expect(fixes).toContain("`git rebase --onto <the day's tip> <start>`");
+    expect(fixes).toContain("`git push origin HEAD:refs/heads/fixes-<yyyy-mm-dd>`");
     expect(fixes).toContain(
-      "The squash goes back to the tip the day's branch had once taken and merged",
+      "`plans hold fixes-pull-request --wait 10 -- sh plans/<the plan>/pull-request.sh`",
     );
-    expect(fixes).not.toContain("rebase");
+    expect(fixes).toContain("a resumed fix takes its branch as it is");
+    expect(fixes).toContain("`origin/<branch>` is not merged into a day's branch");
+    expect(fixes).not.toContain("git push -u origin fixes-");
+    expect(read("docs/description.md").replace(/\s+/g, " ")).toContain(
+      "every fix the body lists stays, under Fixes or Other fixes, the rules below deciding which, so one may move from the one to the other, with the uploaded address of its picture",
+    );
     expect(read("docs/workflow.md").replace(/\s+/g, " ")).toContain(
       "A branch is brought up to date by merging, never force-pushed",
     );
@@ -2976,7 +2992,9 @@ describe("a pull request per topic", () => {
     expect(mode).toContain("--head fixes-<yyyy-mm-dd>");
     // A fix after the day's pull request merged waits for tomorrow's (Javi, 30 October).
     expect(mode).toContain("the fix **waits for tomorrow**");
-    expect(mode).toContain("`fixes-<the next day's yyyy-mm-dd>`, pushed, no pull request");
+    expect(mode).toContain(
+      "`fixes-<the next day's yyyy-mm-dd>`, pushed, no pull request until its day comes",
+    );
     // A fix wanted now: the fast-forward push to the branch, then the Already on list.
     expect(mode).toContain("**A fix wanted now**, `Lands: fix, now.`");
     expect(mode).toContain("`git push origin HEAD:<branch>` as a fast-forward");
@@ -3033,9 +3051,25 @@ describe("a pull request per topic", () => {
       "or lands on the topic of a plan being built; `plans` says which and why, a Building line on the waiting plan is refused",
     );
     expect(handbook).toContain(
-      "A file two plans both change holds neither back: they are built at the same time, and the second to land merges the first one's change into its own, a conflict settled from the two plans and the checks run again. A plan's author names another as one it rests on when it uses what that plan adds or changes what that plan changes",
+      "A file two plans both change holds neither back: they are built at the same time, and the second to land merges the first one's change into its own, a conflict settled from the two plans and the checks run again. Landing on the same day's branch holds none of the day's fixes back: each is built on a branch of its own and lands on the day's branch, so they are built side by side. A plan's author names another as one it rests on when it uses what that plan adds or changes what that plan changes",
     );
     expect(handbook).not.toContain("or changes a file it changes");
+    // plans/fixes-side-by-side.md, part 4: the day's fixes hold one another back no more.
+    expect(handbook).toContain(
+      "Landing on the same day's branch holds none of the day's fixes back: each is built on a branch of its own and lands on the day's branch, so they are built side by side.",
+    );
+    expect(handbook).toContain(
+      "Each fix is built on a branch of its own and lands on the day's branch by a fast-forward push, its commit moved onto any fix that landed while it was built, and the description is written by one executor at a time.",
+    );
+    expect(handbook).toContain("(decisions.md#days-fixes, decisions.md#fixes-side-by-side)");
+    const catalogue = read("docs/decisions.md");
+    expect(catalogue).toContain(
+      "- `fixes-side-by-side` **Each of the day's fixes is built on a branch of its own and lands on the day's branch by a fast-forward push, its commit moved onto a fix that landed first; the day's description is written by one executor at a time, and only onto the body it read.** (Javi, 1 December)",
+    );
+    expect(catalogue).toContain(
+      "A fix lands from a branch of its own, so the day's fixes do not hold one another back (`fixes-side-by-side`).",
+    );
+    expect(catalogue).not.toContain("one plan of a topic and one of the day's fixes");
     const push = read("docs/push.md");
     expect(push).toContain("A conflict the rebase stops on is settled from the two plans");
     expect(push).toContain("run the project's checks again after the rebase, not the suites");
@@ -3183,7 +3217,10 @@ describe("a pull request per topic", () => {
     );
     expect(mode).toContain("No comment: the description is the record");
     expect(mode).toContain("set it without `--attach`");
-    expect(mode).toContain("description rewritten by `gh pr edit` with `--attach`");
+    // plans/fixes-side-by-side.md: the day's description, under a slot, with its pictures.
+    expect(mode).toContain(
+      "the second the edit as it is sent otherwise (`plans gh` where the project file has an **Issues** heading, with its `--attach` arguments)",
+    );
     // The Codex review of it: a partly refused edit is set again from the body gh left.
     expect(mode).toContain("is read back (`gh pr view <n> --json body`) and set again");
     // Javi, 30 October: the comment says nothing of the draft either.

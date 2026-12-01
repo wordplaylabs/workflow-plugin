@@ -4236,10 +4236,15 @@ function restsOn(plan) {
   return [...new Set(named)].filter((path) => path !== plan.path);
 }
 
-/** Where a plan lands, for its wait: its topic's name, the file's with no Lands line, or "fix". */
+/**
+ * Where a plan lands, for its wait: its topic's name, the file's with no
+ * Lands line, "refresh", or for a fix its own path, which has a slash no
+ * topic's name has: each fix lands from a branch of its own, so no fix
+ * waits on another (plans/fixes-side-by-side.md).
+ */
 function topicOf(plan) {
   const lands = landsOf(plan.text);
-  if (lands?.kind === "fix") return "fix";
+  if (lands?.kind === "fix") return plan.path;
   if (lands?.kind === "refresh") return "refresh";
   return lands?.name || basename(plan.path, ".md");
 }
@@ -4262,7 +4267,7 @@ const PROSE = /\.(md|mdx|markdown|txt|rst|adoc)$/i;
  * **The author is told about shared code** (decisions.md#plan-waits-on): one
  * `{ path, files }` for each other plan of `plans`, in their order, that is
  * not built (ready, planned, handed or building), that neither rests on the
- * other, that lands on another topic (the day's fixes are one), and that
+ * other, that lands on another topic, and that
  * changes a file `plan` changes that is not prose; `files` the shared files
  * that are not prose. The queue holds neither for it: the author reads the
  * other and names it as a plan rested on when the two conflict.
@@ -4288,8 +4293,9 @@ export function sharedCode(plan, plans) {
  * or `null`. It waits on a plan its header paragraph names that is not built
  * (ready, asking, planned, handed or building), two that name each other
  * holding neither; and on a plan in progress (building by a live session,
- * handed over, or claimed) that lands on its topic, or is one of the day's
- * fixes as it is. A file two plans both change holds neither
+ * handed over, or claimed) that lands on its topic. A fix is a topic of its
+ * own, so the day's fixes hold one another back no more
+ * (plans/fixes-side-by-side.md). A file two plans both change holds neither
  * (plans/shared-docs-dont-block.md). Between two plans in hand,
  * each handed or claimed and neither building by a live session, one goes
  * first and only the other waits (plans/handed-plans-no-mutual-wait.md,
@@ -4349,13 +4355,7 @@ export function freePlans(plans, { claims = {}, own = {} } = {}) {
       if (other.path === plan.path) continue;
       if (inHand(plan) && inHand(other) && inHandBefore(plan, other)) continue;
       if (topicOf(other) === topic)
-        return {
-          ...plan,
-          waitsOn: {
-            path: other.path,
-            why: topic === "fix" ? "the day's fixes" : `the same topic, ${topic}`,
-          },
-        };
+        return { ...plan, waitsOn: { path: other.path, why: `the same topic, ${topic}` } };
     }
     return { ...plan, waitsOn: null };
   });
@@ -5318,8 +5318,8 @@ function startHere(
   // the plans and numbers a usage reset's starts took before it.
   const holding = (others) =>
     Object.fromEntries([
-      // The plans it started, so a plan of one of their topics, or of the
-      // day's fixes with one, waits on it (plans/claimed-plans-no-mutual-wait.md);
+      // The plans it started, so a plan of one of their topics waits on it
+      // (plans/claimed-plans-no-mutual-wait.md);
       // a claim read for one is kept, its holder and time with it.
       ...leased.map((path) => [path, { holder: "started", until: Infinity }]),
       ...Object.entries(others),

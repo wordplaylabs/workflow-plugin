@@ -106,9 +106,10 @@ what the line says and nothing else here.
    another plan already waits (decisions.md#built-once-written); a
    dependency goes in the plan. End no message with a promise to ask
    later.
-6. **Have the plan read cold** by the `cold-read` skill, one run of up
-   to three rounds, once the file is written: before step 5's question
-   is sent when there is one, else before the hand-off ("What an agent writes for another to read is read cold");
+6. **Have the plan read cold** by the `cold-read` skill, as the
+   skill's draft, step 5's file written from it once the reading ends:
+   before step 5's question is sent when there is one, else before the
+   hand-off ("What an agent writes for another to read is read cold");
    the plan is not read again when ${user_config.owner}'s answers are
    written into it.
 
@@ -122,7 +123,7 @@ executor ("A brief or a plan is a prompt for the agent that reads it"):
 What was asked, Decided and Done when first, What is there now and
 Sources as its "Where to look".
 
-1. **Title**, then `Plan only, <date>, for ${user_config.owner}; the executor builds it. Read with <docs> ("<rule names>") and the earlier
+1. **Title**, then `Plan only, <date>, for ${user_config.owner}; the executor builds it. Read with <path> ("<part>"), … and the earlier
    plans it rests on.` A plan rests on another only when it uses what
    that plan adds, never for a shared file: an open draft of this queue's
    own it lands in ("lands in #<n>", its `Lands` that draft's topic),

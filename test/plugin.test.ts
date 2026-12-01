@@ -5232,12 +5232,10 @@ describe("what an agent writes for another to read is read cold", () => {
     const skill = read("skills/cold-read/SKILL.md");
     const text = flat(skill);
     expect(skill).toMatch(/^name: cold-read$/m);
-    expect(text).toContain("Three rounds at most, nine readers for a text.");
+    expect(text).toContain("three rounds, nine readers, for what a user reads.");
     expect(text).toContain("A round in which no two readers share a flag is the last");
-    expect(text).toContain("three new readers");
-    expect(text).toContain(
-      "`workflow:cold-reader`, one each on the models `fable`, `opus` and `sonnet`",
-    );
+    expect(text).toContain("new readers on the same models");
+    expect(text).toContain("`workflow:cold-reader`, each on its model from the table");
     expect(text).toContain(`"${LEAD}"`);
     expect(skill).toContain(
       '`<n> rounds, <m> readers. The last round: <nothing two readers shared | two readers shared "<word>", …, fixed after it and not read again>. Left as written: <"<word>" (<why>), … | nothing>.`',
@@ -5248,11 +5246,13 @@ describe("what an agent writes for another to read is read cold", () => {
       "is read as a draft, `plans/<topic>/draft.md`, which the queue does not see, and written to its place in `plans/` only once the loop has ended",
     );
     expect(text).toContain(
-      "when one of them is a context file of another, the `Context` line is none and that file's `Text` line comes first.",
+      "when one of them is a context file of another, that file comes off the `Context` line and its `Text` line comes first.",
     );
-    expect(text).toContain("a flag only the two `opus` readers share counts as one reader's.");
     expect(text).toContain(
-      "A reader that gives no answer in its form is started once more, new, on its model.",
+      "a flag that only it and the reader already on `opus` share counts as one reader's.",
+    );
+    expect(text).toContain(
+      "A reader that gives no answer in its form is started once more, new, on its model; when that one gives none either, the line counts only the readers that answered, `0 readers` included.",
     );
     expect(text).toContain('names after the words "Read with"');
     expect(text).toContain(
@@ -5265,7 +5265,7 @@ describe("what an agent writes for another to read is read cold", () => {
     const rule = new RegExp(`\\*\\*${LEAD}\\.\\*\\*.*?\\(decisions\\.md#read-cold\\)`).exec(
       flat(docs),
     )![0];
-    expect(rule).toContain("three rounds, nine readers");
+    expect(rule).toContain("three readers, on `fable`, `opus` and `sonnet`, three rounds at most");
     expect(rule).toContain("`## Read cold, <date>`");
     expect(rule).toContain("`cold-read` skill");
     expect(rule).toContain("is read as a draft the queue does not see");
@@ -5288,7 +5288,7 @@ describe("what an agent writes for another to read is read cold", () => {
     const planner = read("agents/planner.md");
     expect(/^skills:\n((?: {2}- .+\n)+)/m.exec(planner)![1]).toContain("  - cold-read\n");
     expect(flat(planner)).toContain(
-      `6. **Have the plan read cold** by the \`cold-read\` skill, one run of up to three rounds, once the file is written: before step 5's question is sent when there is one, else before the hand-off ("${LEAD}"); the plan is not read again when \${user_config.owner}'s answers are written into it.`,
+      `6. **Have the plan read cold** by the \`cold-read\` skill, as the skill's draft, step 5's file written from it once the reading ends: before step 5's question is sent when there is one, else before the hand-off ("${LEAD}"); the plan is not read again when \${user_config.owner}'s answers are written into it.`,
     );
     const shape = /^## The plan's shape\n[\s\S]*?(?=^## )/m.exec(planner)![0];
     expect(flat(shape)).toContain(
@@ -5324,10 +5324,13 @@ describe("what an agent writes for another to read is read cold", () => {
   it("the catalogue has the read-cold entry, and one-thread names it", () => {
     const decisions = flat(read("docs/decisions.md"));
     expect(decisions).toContain(
-      "- `read-cold` **What an agent writes for another to read is read cold by three readers, in rounds, until no two share a flag, three rounds at most, one for a short plan.** (Javi, 30 November, and one round for a short plan, 1 December)",
+      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most. No reader is given the handbook.** (Javi, 1 December)",
     );
     expect(decisions).toContain(
-      "A short plan has one round: the second round of five short plans found mostly polish while every reader loads the same context.",
+      "Once: a model's revision gains in its first step and little after (arXiv 2607.28908).",
+    );
+    expect(decisions).toContain(
+      "- ~~What an agent writes for another to read is read cold by three readers, in rounds, until no two share a flag, three rounds at most, one for a short plan.~~ (Javi, 30 November, and one round for a short plan, 1 December)",
     );
     expect(decisions).toContain(
       "- ~~What an agent writes for another to read is read cold by three readers, in rounds, until no two share a flag, three rounds at most.~~ (Javi, 30 November)",
@@ -5338,34 +5341,39 @@ describe("what an agent writes for another to read is read cold", () => {
     );
   });
 
-  it("a short plan is read cold in one round of three readers, then fixed and handed on", () => {
+  it("a plan, a short plan or a brief is read cold once, by one reader", () => {
     const skill = read("skills/cold-read/SKILL.md");
     expect(/^description: .*$/m.exec(skill)![0]).toContain(
-      "three rounds at most, one for a short plan.",
+      "one reader once for a plan, a short plan or a brief,",
     );
     const stops = flat(/^## When it stops\n([\s\S]*?)(?=^## )/m.exec(skill)![1]).trim();
     expect(stops).toMatch(
-      /^- A short plan has one round, whatever it found\. After it, fix what it found by the rules of "A round", stop, and, when two readers shared a flag, say it was not read again\. /,
+      /^- A plan, a short plan or a brief has one reader and one round\. Fix what it flagged, by the rules of "A round" for one reader's flag, and rewrite any sentence its "In my words" gets wrong; then stop\. /,
     );
-    expect(stops).toContain("Three rounds at most, nine readers for a text.");
+    expect(stops).toContain(
+      "Two rounds at most, four readers, for a doc the project's own agents read;",
+    );
     expect(flat(skill)).toContain("`<n> rounds, <m> readers.");
     expect(flat(skill)).toContain("one round is written `1 round`.");
     const rule = new RegExp(`\\*\\*${LEAD}\\.\\*\\*.*?\\(decisions\\.md#read-cold\\)`).exec(
       flat(read("docs/workflow.md")),
     )![0];
     expect(rule).toContain(
-      "A short plan is read in one round: the writer settles what its readers flagged by the skill's rules for a round and hands the plan on, with no second round. Anything else is read again by three new readers, in rounds until one in which no two readers flag the same thing, or until three rounds, nine readers, have run, whichever comes first.",
+      "A plan, a short plan or a brief, before it is handed on: one reader on the model `sonnet`, once,",
+    );
+    expect(rule).toContain(
+      "a round's rewrite is read by new readers, and the rounds end with the one in which no two readers flag the same thing.",
     );
     // Codex C1, C2: no unscoped reread before the short plan's one round.
     expect(rule).not.toContain("Three new readers read the result.");
     expect(stops).toContain(
-      "Otherwise, for any text but a short plan, rewrite, and run the next round",
+      "Otherwise rewrite, and run the next round with new readers on the same models.",
     );
     expect(rule).toContain(
       "A plan, a short plan or a brief ends with a last section, `## Read cold, <date>`,",
     );
     expect(flat(read("docs/handing-on.md"))).toContain(
-      "have the brief or the short plan read cold by the `cold-read` skill, a short plan in one round",
+      'have the brief or the short plan read cold by the `cold-read` skill ("What an agent writes for another to read is read cold"),',
     );
   });
 
@@ -5374,8 +5382,147 @@ describe("what an agent writes for another to read is read cold", () => {
     const working = /^## While working\n([\s\S]*?)(?=^## )/m.exec(project)![1];
     expect(flat(working)).toContain("is read cold by the `cold-read` skill:");
     expect(flat(working)).toContain('Its line goes in "Built".');
-    expect(flat(working)).toContain(
-      "when the handbook is among the files read, they are one text with no context, the handbook's `Text` line first.",
+    expect(flat(working)).toContain("The context is none, for every file:");
+  });
+
+  const ruleOf = () =>
+    new RegExp(`\\*\\*${LEAD}\\.\\*\\*.*?\\(decisions\\.md#read-cold\\)`).exec(
+      flat(read("docs/workflow.md")),
+    )![0];
+
+  it("a reader is given the project's CLAUDE.md and the named parts of the named docs, never the handbook", () => {
+    const skill = read("skills/cold-read/SKILL.md");
+    const text = flat(skill);
+    expect(skill.split("\n")).toContain(
+      '| a plan, a short plan (the assistant\'s plan for a small change) or a brief (the assistant\'s request to the planner) | whole | the project\'s `CLAUDE.md`; for a plan or a short plan the docs its header (the lines between its title and its first `## ` section) names after the words "Read with", each in part or whole by "A doc a header names", not the plans it rests on | one, on `sonnet`, once |',
+    );
+    expect(text).not.toContain("| whole | the handbook;");
+    expect(text).toContain(
+      "Nothing else is context: not the chat, not the code, not a file the text names outside its header, and not the handbook. A reader judges the writing and need not know how the agents work, so the handbook is context only where a header or the project file's paragraph names it, as any doc is.",
+    );
+    const named = flat(/^## A doc a header names\n([\s\S]*?)(?=^## )/m.exec(skill)![1]);
+    expect(named).toContain(
+      'A doc named after "Read with" with one or more names in parentheses after its path, as in `docs/labs.md` ("Creator pages and search engines"), is context at those parts alone. A doc with no parentheses is context whole.',
+    );
+    expect(named).toContain(
+      "Find the part's first and last line (`grep -n` for the name) and write their numbers on the reader's `Context` line, as \"A round\" shows.",
+    );
+    expect(named).toContain(
+      "Otherwise the header is wrong: correct the name to the doc's own words before the reading.",
+    );
+    expect(text).toContain(
+      "A doc given in part is written `<path> lines <first>-<last>` on the `Context` line, and `<path> lines 64-66 and 80-92` for two parts.",
+    );
+    const reader = flat(read("agents/cold-reader.md"));
+    expect(reader).toContain(
+      "one `Context` line, the files its reader already knows, some given as `<path> lines <first>-<last>`, or none;",
+    );
+    expect(reader).toContain(
+      "a context file given with lines at those lines only (the Read tool's `offset` is the first line and its `limit` the number of lines, `<last> - <first> + 1`, one call for each range), every other file to its end, a text's file even when passages are named.",
+    );
+    expect(reader).toContain(
+      "Open no other file, and no other line of a context file given with lines, though the text names many:",
+    );
+    const rule = ruleOf();
+    expect(rule).toContain(
+      "is given the text and only the context named for it: no chat, no repository, no history and no handbook but where a header or the project file names it as a doc, since a reader judges the writing and need not know how the agents work.",
+    );
+    expect(rule).toContain(
+      'one reader on the model `sonnet`, once, with the project\'s `CLAUDE.md` and, for a plan or a short plan, the docs its header names after "Read with", each at the part named in parentheses after its path, or whole when no part is named.',
+    );
+    expect(rule).not.toContain("the handbook and the project's `CLAUDE.md`");
+    // /code-review: the planner's header names a part per doc too.
+    expect(read("agents/planner.md")).toContain('Read with <path> ("<part>"), … and the earlier');
+    expect(read("docs/handing-on.md").split("\n")).toContain(
+      "Read with <a doc's path> (\"<first words of the part to follow>\"), <another doc's path>.",
+    );
+    const short = flat(read("docs/handing-on.md"));
+    expect(short).toContain(
+      'After "Read with", each doc is named with, in parentheses after its own path, the first words of the heading or bold rule in it that the change must follow, as in `docs/<doc>.md ("<first words>")`: a cold reader is given that section of the doc alone, and a doc named with no parentheses whole.',
+    );
+  });
+
+  it("a reader reports nothing on a text's header or its Read cold section", () => {
+    const reader = flat(read("agents/cold-reader.md"));
+    expect(reader).toContain(
+      "In a plan, a short plan or a brief, two things are filing, lines the queue reads to file the text, and not writing to judge: the header, which is the lines between the title and the first `## ` heading (`Read with`, `Lands:`, `Related:`, `From:`, `Issue:` and the like), and a section headed `## Read cold`. Read them, and report no word or sentence of them.",
+    );
+    const skill = flat(read("skills/cold-read/SKILL.md"));
+    expect(skill).toContain(
+      "one on the text's header or its `## Read cold` section, which are lines the queue reads to file the text; in a text the project's agents or contributors read, one on a word of the workflow itself, such as an agent's name, the queue, or a section name every plan has (\"Done when\"). The text's own reader knows such a word from its agent file and the handbook, which the cold reader was not given.",
+    );
+    expect(ruleOf()).toContain(
+      "it reports nothing on the text's header (its lines above the first section) or its `## Read cold` section, which are lines the queue reads to file the text.",
+    );
+  });
+
+  it("a text is read by one, two or three readers, by who reads it", () => {
+    const skill = read("skills/cold-read/SKILL.md");
+    const text = flat(skill);
+    expect(/^description: .*$/m.exec(skill)![0]).toContain(
+      "one reader once for a plan, a short plan or a brief, two in rounds for a project's own doc, three in rounds for what a user reads.",
+    );
+    expect(skill.split("\n")).toContain("| The text | Read | Context, in this order | Readers |");
+    expect(skill.split("\n")).toContain(
+      '| the strings a person sees that a plan or a short plan adds or changes | its "The words" table, by "The strings a person sees" | none | three, on `fable`, `opus` and `sonnet`, three rounds at most |',
+    );
+    expect(text).toContain(
+      "| a doc of the project that its own agents and contributors read | as the project file's paragraph on cold reading says (under any heading; a project file with no such paragraph has no doc read): whole, or the passages added or reworded | the files that paragraph names, or none | two, on `opus` and `fable`, two rounds at most |",
+    );
+    expect(skill.split("\n")).toContain(
+      "| a doc that paragraph names as one a user of the product reads | the same | the same | three, on `fable`, `opus` and `sonnet`, three rounds at most |",
+    );
+    const words = flat(/^## The strings a person sees\n([\s\S]*?)(?=^## )/m.exec(skill)![1]);
+    expect(words).toContain(
+      "copy its strings, each with the place its row names and nothing of the other columns, to `plans/<topic>/words.md`",
+    );
+    // Codex C2, C4, /code-review: a next round reads the rewrite, a house rule's words stay, the draft waits.
+    expect(words).toContain(
+      "copy the strings to `words.md` again before a next round, and delete `words.md` when you delete the draft, which is written to `plans/` only once these rounds end too.",
+    );
+    expect(words).toContain(
+      "where a flagged word or sentence comes from the catalogue entry, a house rule, the product the string follows or the owner, leave it",
+    );
+    // Codex C3, /code-review: docs of two rows of the table are two texts.
+    expect(text).toContain(
+      "Several docs changed by one piece of work and read by the same row of the table are one text,",
+    );
+    expect(skill.split("\n")).toContain("    Text: plans/<topic>/words.md, whole.");
+    expect(words).toContain(
+      "These readers screen the words. They do not stand in for a test with the people who use the product, which only the owner can arrange.",
+    );
+    expect(text).toContain(
+      "Start the text's readers in one turn, `workflow:cold-reader`, each on its model from the table (the Agent tool's `model`).",
+    );
+    const stops = flat(/^## When it stops\n([\s\S]*?)(?=^## )/m.exec(skill)![1]).trim();
+    expect(stops).toMatch(
+      /^- A plan, a short plan or a brief has one reader and one round\. Fix what it flagged, by the rules of "A round" for one reader's flag, and rewrite any sentence its "In my words" gets wrong; then stop\. /,
+    );
+    expect(stops).toContain(
+      "Two rounds at most, four readers, for a doc the project's own agents read; three rounds, nine readers, for what a user reads.",
+    );
+    expect(text).toContain(
+      'With one reader the line is `1 round, 1 reader. Fixed: <"<word>", … | nothing>. Left as written: <"<word>" (<why>), … | nothing>.`',
+    );
+    expect(text).toContain(
+      "The line for a plan's strings is the `<n> rounds, <m> readers` line, begun with `The words:`, after the plan's line in the same section.",
+    );
+    const rule = ruleOf();
+    expect(rule).toContain("How much reading a text gets goes by who will read it.");
+    expect(rule).toContain(
+      "A doc the project's own agents and contributors read: two readers, on `opus` and `fable`, two rounds at most.",
+    );
+    expect(rule).toContain(
+      "What a user of the product reads (the strings of a plan's \"The words\" table and the docs the project file names as a user's): three readers, on `fable`, `opus` and `sonnet`, three rounds at most; they screen the words and do not stand in for a test with users.",
+    );
+    expect(rule).toContain("A project's docs are read cold only when its project file names them,");
+    expect(read("agents/cold-reader.md")).toMatch(/^description: .*Used one to four at a time/m);
+    expect(flat(read("docs/decisions.md"))).toContain(
+      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most. No reader is given the handbook.** (Javi, 1 December)",
+    );
+    const project = readFileSync(new URL("../.claude/workflow.md", import.meta.url), "utf8");
+    expect(flat(project)).toContain(
+      "`README.md` and `INSTALL.md` are docs a user of the plugin reads; the rest are the plugin's own. The context is none, for every file: in the plugin's own docs a flag on a word the handbook explains is refused, as the skill says of the workflow's own words.",
     );
   });
 });

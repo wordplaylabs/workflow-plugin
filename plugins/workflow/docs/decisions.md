@@ -26,31 +26,56 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   six patterns (outcome, check, reference, target, artifact, answer's
   form); Anthropic's prompting best practices give the why and number
   steps only when order matters. plans/briefs-and-plans-as-prompts.md.
-- `read-cold` **What an agent writes for another to read is read cold
-  by three readers, in rounds, until no two share a flag, three rounds
-  at most, one for a short plan.** (Javi, 30 November, and one round for
-  a short plan, 1 December) A writer cannot unknow what it knows,
-  so its own reading finds nothing: the curse of knowledge (Camerer,
-  Loewenstein and Weber, 1989; Pinker's The Sense of Style). The loop
-  is Anthropic's evaluator-optimizer workflow, which fits where the
-  criteria are clear and a reader's feedback improves the text, with
-  the stop its post gives agents, a maximum number of iterations. Three
-  readers, a fix, then three new ones until a round finds nothing is
-  usability testing's RITE method as GitLab runs it. A reader's own
-  words set against the writer's intent is the federal plain-language
-  guidelines' paraphrase testing, and a term explained where it is
-  first used is theirs too. The readers run on three models, since two
-  copies of one trip on the same things; a flag two share is the
-  signal, and one alone the writer judges. It replaces the two fresh
-  readers of the example under `brief-is-a-prompt`. A plan, a short
-  plan or a brief is read as a draft the queue does not see, since a
-  file in `plans/` can be taken the moment it is written (Codex's review
-  of the first build). A short plan has one round: the second round of
-  five short plans found mostly polish while every reader loads the same
-  context. plans/cold-reader-loop.md, plans/short-plan-one-read.md.
+- `read-cold` **What an agent writes for another to read is read cold,
+  by more readers the more people read it and the longer it lasts: a
+  plan, a short plan or a brief by one, once; a project's own doc by
+  two, two rounds at most; what a user reads by three, three rounds at
+  most. No reader is given the handbook.** (Javi, 1 December) A writer
+  cannot unknow what it knows, so its own reading finds nothing: the
+  curse of knowledge (Camerer, Loewenstein and Weber, 1989; Pinker's The
+  Sense of Style). The loop is Anthropic's evaluator-optimizer workflow,
+  which fits where the criteria are clear and a reader's feedback
+  improves the text, with the stop its post gives agents, a maximum
+  number of iterations. A reader's own words set against the writer's
+  intent is the federal plain-language guidelines' paraphrase testing,
+  and a term explained where it is first used is theirs too. One reader
+  for a plan, a short plan or a brief: most changes at Google are
+  reviewed by one reviewer (Software Engineering at Google, chapter 9),
+  and GitLab asks for one approval and to minimize the number of
+  reviewers (its code review guidelines). Once: a model's revision
+  gains in its first step and little after (arXiv 2607.28908). On
+  `sonnet`: of the nine readers of plans/cold-reader-context.md, the
+  `sonnet` reader of the last round flagged four words and the `opus`
+  reader none, so the smaller model is the stricter test of whether a
+  text can be followed. No handbook: each of the 27 readers of five
+  short plans in one project loaded about 45,000 tokens, most of it
+  the handbook, the project's `CLAUDE.md` and docs named whole, though
+  a reader judges the writing and need not know how the agents work; a
+  doc is given at the part the header names, by its lines. Two readers
+  on `opus` and `fable` for a project's own doc, which lasts and is
+  read many times: larger models critique better (arXiv 2402.13764 and
+  2402.14809), and the US plain language guide says to test at least
+  twice (digital.gov), with later rounds of model review adding little.
+  Three readers on three models for what a user reads: a panel of
+  different models agrees with people better than one large judge
+  (arXiv 2404.18796), and three rounds of test and redesign is
+  usability testing's practice (Nielsen Norman Group); a flag two share
+  is the signal, and one alone the writer judges. Those readers screen
+  the words and replace no test with people: the one study of models
+  as stand-in readers calls the method a screen (JMIR, 2026). It
+  replaces the two fresh readers of the example under
+  `brief-is-a-prompt`. A plan, a short plan or a brief is read as a
+  draft the queue does not see, since a file in `plans/` can be taken
+  the moment it is written (Codex's review of the first build).
+  plans/cold-reader-loop.md, plans/short-plan-one-read.md,
+  plans/cold-reader-context.md.
   - ~~What an agent writes for another to read is read cold by three
     readers, in rounds, until no two share a flag, three rounds at
     most.~~ (Javi, 30 November)
+  - ~~What an agent writes for another to read is read cold by three
+    readers, in rounds, until no two share a flag, three rounds at
+    most, one for a short plan.~~ (Javi, 30 November, and one round
+    for a short plan, 1 December)
 - `agent-file-is-instructions` **An agent file is the agent's
   instructions, each rule once, short, with the why in this catalogue;
   a start prompt names the work.** (Javi, 6 November) Anthropic's Claude

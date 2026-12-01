@@ -31,12 +31,11 @@ written and before a test pins its sentences, is read cold by the
 `plugins/workflow/skills/**/*.md`, `plugins/workflow/docs/*.md` but
 `decisions.md`, `README.md` and `INSTALL.md`. A file written or
 rewritten whole is read whole, any other by the passages added or
-reworded; text moved word for word is not read. The context is the
-handbook, this checkout's `plugins/workflow/docs/workflow.md`, for a
-file under `plugins/workflow/` other than the handbook, and none
-otherwise; when the handbook is among the files read, they are one text
-with no context, the handbook's `Text` line first. Its line goes in
-"Built".
+reworded; text moved word for word is not read. `README.md` and
+`INSTALL.md` are docs a user of the plugin reads; the rest are the
+plugin's own. The context is none, for every file: in the plugin's own docs a flag on
+a word the handbook explains is refused, as the skill says of the
+workflow's own words. Its line goes in "Built".
 
 ## Before the push
 

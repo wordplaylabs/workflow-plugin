@@ -156,28 +156,39 @@ check by command (a test, a lint, a grep) stays a command.
 
 **What an agent writes for another to read is read cold.** Its writer
 knows the chat, the code and the words coined on the way, so the text
-reads clearly to it whatever it says. Before a plan, a short plan or a
-brief is handed on, three cold readers (`workflow:cold-reader`, on three
-models) are given the text and only the context named for
-it, the handbook and the project's `CLAUDE.md`, and for a plan the docs
-its header names: no chat, no repository, no history. Each reports the
-words it cannot define from what it has read so far, the sentences it
-can read two ways, and what the text asks, in its own words. The writer
-explains or replaces the words, rewrites the sentences, and refuses a
-request for a reason or for what a named file holds. A round is three
-readers started in one turn. A short plan is read in one round: the
-writer settles what its readers flagged by the skill's rules for a
-round and hands the plan on, with no second round. Anything else is
-read again by three new readers, in rounds until one in which no two
-readers flag the same thing, or until three rounds, nine readers, have
-run, whichever comes first. A plan, a short plan or a brief ends with
-a last section, `## Read cold, <date>`, saying how many rounds ran and
-what the last one found, and is read as a draft the queue does not
-see, written to its place in `plans/` once its reading has ended. A
-project's docs are read in rounds, as anything else is, where the
-project file says which, with the context the
-project file names: a doc written whole is read whole, any other by the
-passages added or reworded, and the line goes in "Built". The steps are the
+reads clearly to it whatever it says. A cold reader
+(`workflow:cold-reader`) is given the text and only the context named
+for it: no chat, no repository, no history and no handbook but where a
+header or the project file names it as a doc, since a reader judges the writing and need not know how the agents work. It
+reports the words it cannot define from what it has read so far, the
+sentences it can read two ways, and what the text asks, in its own
+words; it reports nothing on the text's header (its lines above the
+first section) or its `## Read cold` section, which are lines the queue
+reads to file the text. The writer explains or replaces the words,
+rewrites the sentences, and refuses a request for a reason or for what
+a named file holds. A round is the readers started at once on one
+version of the text; a round's rewrite is read by new readers, and the
+rounds end with the one in which no two readers flag the same thing.
+How much reading a text gets goes by who will read it. A plan, a short
+plan or a brief, before it is handed on: one reader on the model
+`sonnet`, once, with the project's `CLAUDE.md` and, for a plan or a
+short plan, the docs its header names after "Read with", each at the
+part named in parentheses after its path, or whole when no part is
+named. A doc the
+project's own agents and contributors read: two readers, on `opus` and
+`fable`, two rounds at most. What a user of the product reads (the
+strings of a plan's "The words" table and the docs the project file
+names as a user's): three readers, on `fable`, `opus` and `sonnet`,
+three rounds at most; they screen the words and do not stand in for a
+test with users. A plan, a short plan or a brief ends with a last
+section, `## Read cold, <date>`, saying what its reading found, and is
+read as a draft the queue does not see, written to its place in
+`plans/` once its reading has ended. A project's docs are read cold
+only when its project file names them, with the context that file
+names: a doc new or rewritten from top to bottom is read whole, any
+other by the passages added or reworded, and the line the `cold-read`
+skill writes, saying what the reading found, goes in the "Built" of the
+plan that changed the doc. The steps are the
 `cold-read` skill. (decisions.md#read-cold)
 
 **The checkout is for reading**: the planner and the assistant read the

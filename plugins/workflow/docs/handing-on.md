@@ -36,7 +36,7 @@ free.
 # <Title: what the project does after the change>
 
 Short plan, <date>, by the assistant with <the owner>; the executor builds it.
-Read with <the project's docs> ("<rule names>").
+Read with <a doc's path> ("<first words of the part to follow>"), <another doc's path>.
 
 Lands: <fix | fix, now | topic <name>>.
 Related: <#<n> | branch <name>, joined by "and">.
@@ -62,7 +62,11 @@ naming its test or the screen ("A behavior is written as a scenario").
 words": `| String | Where | Kind | Shown by | Rests on |`, or a line
 saying none changes. "Sources": addresses, or "None: every string
 follows a named rule or is free". Under six thousand characters; `Lands`
-and `Related` only with `land: pull-request`.
+and `Related` only with `land: pull-request`. After "Read with", each
+doc is named with, in parentheses after its own path, the first words
+of the heading or bold rule in it that the change must follow, as in
+`docs/<doc>.md ("<first words>")`: a cold reader is given that section
+of the doc alone, and a doc named with no parentheses whole.
 
 ## A brief
 
@@ -101,9 +105,9 @@ per brief; a correction goes by "What crosses chats".
 ## Either one
 
 **Read cold.** Before `plans start`, have the brief or the short plan
-read cold by the `cold-read` skill, a short plan in one round ("What
-an agent writes for another to read is read cold"), the skill's line
-under `## Read cold, <date>` as the file's last section; a refresh plan (`Lands: refresh.`) is not
+read cold by the `cold-read` skill ("What an agent writes for another
+to read is read cold"), the skill's line under `## Read cold, <date>`
+as the file's last section; a refresh plan (`Lands: refresh.`) is not
 read. Beside read-only sweeps, the cold readers are the only subagents
 you start. A short plan, that section included, stays under six
 thousand characters.

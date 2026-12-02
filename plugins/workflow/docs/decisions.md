@@ -1051,6 +1051,27 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/duplicate-executor-name-seen.md, plans/claim-goes-to-own-row.md.
   - ~~Every session the queue starts is a Remote Control chat.~~
     (Javi, 24 November)
+- `chat-filed-by-origin` **The Claude app files the assistant's chat
+  under the folder of the repository Claude Code reads from the
+  checkout's `origin`, and under "No folder" when it reads none.**
+  (observed in Claude Code 2.1.332, 2 December) By its program, read
+  on this date, Claude Code registers a Remote Control chat with the repository it makes out of the
+  origin's address: a host, an owner and a name, the host taken only
+  when it is a name, with a dot and letters after the last one. An
+  origin whose host is an IP address (`git@192.0.2.7:owner/name`), or
+  no origin, registers the chat with no repository. One project's
+  assistant chat, its origin on a host given as an IP address, was
+  listed under "No folder" while two projects with origins on GitHub
+  were under their folders, which Javi saw on 2 December. A comment of
+  18 November on Claude Code's issue 89864 reports the same for a
+  folder with no GitHub origin, that a GitHub origin and a new session
+  filed it, and that a session already listed was not moved. Not
+  seen: whether the app gives a folder to a repository on a named host
+  other than GitHub's. No flag of `claude` sets the folder, and the
+  plugin changes no project's remote, so the fix is the project's. A
+  check of the origin in `plans` was left out: it would copy a test
+  inside Claude Code and go stale with it.
+  plans/workers-folder-in-remote-control.md.
 - `chat-ends-after-an-hour` **A finished chat ends an hour after it goes
   quiet.** (Javi, 27 October) The cache lives an hour; Claude Code's own
   supervisor stops a done background session on its own clock, about an

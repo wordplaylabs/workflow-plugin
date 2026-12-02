@@ -733,8 +733,14 @@ must run every day is one. (decisions.md#daily-prompt)
 **Only the assistant's chat is a Remote Control chat**, of one name,
 `<Project> Assistant`. A planner or an executor is a background chat
 on its machine, named after the project and the machine, `<Project>
-Executor 2 (lab)`, and started without Remote Control.
-(decisions.md#session-names)
+Executor 2 (lab)`, and started without Remote Control. The Claude app
+lists a Remote Control chat in the folder of the repository Claude Code
+reads from the checkout's git remote `origin`; a remote whose host is
+an IP address or a name with no dot, or no `origin`, gives no
+repository: "No folder". The project makes the fix, not the plugin:
+`origin` given a host name with a dot (seen to work only for GitHub's),
+then the assistant's chat ended and a new one started.
+(decisions.md#session-names, decisions.md#chat-filed-by-origin)
 
 **A finished chat ends an hour after it goes quiet**, by `claude stop`,
 which keeps its conversation; a replaced one three minutes after its

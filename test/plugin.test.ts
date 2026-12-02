@@ -367,6 +367,20 @@ describe("the plugin's queue in any project", () => {
     });
   });
 
+  // plans/workers-folder-in-remote-control.md, parts 1 to 3.
+  it("the handbook and the catalogue say where the Claude app files the assistant's chat", () => {
+    const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
+    const text = (path: string) => readFileSync(join(plugin, path), "utf8").replace(/\s+/g, " ");
+    const handbook = text("docs/workflow.md");
+    expect(handbook).toContain(
+      "The Claude app lists a Remote Control chat in the folder of the repository Claude Code reads from the checkout's git remote `origin`",
+    );
+    expect(handbook).toContain("(decisions.md#session-names, decisions.md#chat-filed-by-origin)");
+    expect(text("docs/decisions.md")).toContain(
+      "- `chat-filed-by-origin` **The Claude app files the assistant's chat under the folder of the repository Claude Code reads from the checkout's `origin`, and under \"No folder\" when it reads none.** (observed in Claude Code 2.1.332, 2 December)",
+    );
+  });
+
   // plans/collaborating-when-claude-writes-the-code.md, parts 1, 3 and 4.
   it("keeps another person's commit on a topic's branch, and says what a change is related to", () => {
     const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;

@@ -2723,6 +2723,9 @@ describe("plan-queue", () => {
       CLAUDE_PROJECT_DIR: repo,
       WORKFLOW_STARTS_LOG: join(repo, ".claude", "starts.log"),
       WORKFLOW_USAGE_FILE: join(repo, ".claude", "usage.json"),
+      // A list that reads, with no sessions: an unread one starts no executor,
+      // and CI has no claude to read.
+      WORKFLOW_LIVE: "[]",
     };
     const dry = () =>
       execFileSync("node", [join(here, "plan-queue.mjs"), "start", "--dry", "plans/x.md"], {

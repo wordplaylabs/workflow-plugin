@@ -381,6 +381,25 @@ describe("the plugin's queue in any project", () => {
     );
   });
 
+  // plans/chat-filed-by-origin-seen.md: a named host that is not GitHub's was seen to file it.
+  it("the handbook and the catalogue say a project's own git server was seen to file the chat", () => {
+    const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
+    const text = (path: string) => readFileSync(join(plugin, path), "utf8").replace(/\s+/g, " ");
+    const handbook = text("docs/workflow.md");
+    const catalogue = text("docs/decisions.md");
+    expect(handbook).toContain(
+      "give `origin` a host name it holds, with a dot, end the assistant's chat, start a new one. Seen for GitHub's and, on 2 December, a project's own server, its old address kept by `git config url.<old address>.insteadOf <new address>`.",
+    );
+    expect(handbook).not.toContain("seen to work only for GitHub");
+    expect(catalogue).toContain(
+      "Seen on 2 December: a project whose origin was stored by a named host that is not GitHub's, its own git server, with git's insteadOf putting the server's address back, had its new assistant chat listed under the project's folder.",
+    );
+    expect(catalogue).not.toContain("Not seen: whether");
+    expect(catalogue).toContain(
+      "plans/workers-folder-in-remote-control.md, a project's plans/assistant-chat-under-its-folder.md.",
+    );
+  });
+
   // plans/collaborating-when-claude-writes-the-code.md, parts 1, 3 and 4.
   it("keeps another person's commit on a topic's branch, and says what a change is related to", () => {
     const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;

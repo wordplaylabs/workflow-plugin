@@ -737,9 +737,11 @@ Executor 2 (lab)`, and started without Remote Control. The Claude app
 lists a Remote Control chat in the folder of the repository Claude Code
 reads from the checkout's git remote `origin`; a remote whose host is
 an IP address or a name with no dot, or no `origin`, gives no
-repository: "No folder". The project makes the fix, not the plugin:
-`origin` given a host name with a dot (seen to work only for GitHub's),
-then the assistant's chat ended and a new one started.
+repository: "No folder". The project, not the plugin, ends "No
+folder": give `origin` a host name it holds, with a dot, end the
+assistant's chat, start a new one. Seen for GitHub's and, on 2
+December, a project's own server, its old address kept by
+`git config url.<old address>.insteadOf <new address>`.
 (decisions.md#session-names, decisions.md#chat-filed-by-origin)
 
 **A finished chat ends an hour after it goes quiet**, by `claude stop`,

@@ -1065,13 +1065,16 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   were under their folders, which Javi saw on 2 December. A comment of
   18 November on Claude Code's issue 89864 reports the same for a
   folder with no GitHub origin, that a GitHub origin and a new session
-  filed it, and that a session already listed was not moved. Not
-  seen: whether the app gives a folder to a repository on a named host
-  other than GitHub's. No flag of `claude` sets the folder, and the
+  filed it, and that a session already listed was not moved. Seen on
+  2 December: a project whose origin was stored by a named host that
+  is not GitHub's, its own git server, with git's insteadOf putting the
+  server's address back, had its new assistant chat listed under the
+  project's folder. No flag of `claude` sets the folder, and the
   plugin changes no project's remote, so the fix is the project's. A
   check of the origin in `plans` was left out: it would copy a test
   inside Claude Code and go stale with it.
-  plans/workers-folder-in-remote-control.md.
+  plans/workers-folder-in-remote-control.md, a project's
+  plans/assistant-chat-under-its-folder.md.
 - `chat-ends-after-an-hour` **A finished chat ends an hour after it goes
   quiet.** (Javi, 27 October) The cache lives an hour; Claude Code's own
   supervisor stops a done background session on its own clock, about an

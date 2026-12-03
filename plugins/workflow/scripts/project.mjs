@@ -575,7 +575,7 @@ export function slotsWritten(value) {
 export const REUSE_DEFAULT = Object.freeze({
   executor: 200_000,
   planner: 160_000,
-  assistant: 150_000,
+  assistant: 180_000,
 });
 
 /**
@@ -583,7 +583,8 @@ export const REUSE_DEFAULT = Object.freeze({
  * executor's and the planner's; a map sets each it names, each missing one
  * the default. A value that is no number above zero is the default. The
  * assistant's is its chat's auto-compact window, above which a chat started
- * without one is replaced by a copy with it (decisions.md#one-chat).
+ * without one is replaced by a copy with it (decisions.md#one-chat), until
+ * five of its compactions are measured (decisions.md#compaction-window).
  */
 function reuseOf(value) {
   const number = (one) => {
@@ -663,7 +664,7 @@ branch: ${defaultBranch(root, { checkedOut: true })}
 # executors: 2  # how many executors build at once, each in its own worktree; omit for one; a machine's plugin option executors may lower it there
 # resources:                # heavy steps only so many executors run at once; a step takes a slot with plans hold
 #   browser: 1
-# reuse: 200000 # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts; a map's assistant (150000) is where the assistant chat is compacted
+# reuse: 200000 # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts; a map's assistant is the assistant chat's auto-compact window, 180000 when the map gives none, until five of its compactions are measured, then the queue works the window out from them
 # daily: /file-reports   a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 # labels:                for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file
 #   tests-failed: /plan-failures

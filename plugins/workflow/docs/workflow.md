@@ -30,9 +30,14 @@ assistant reads its conversation and tells him. What he writes in one,
 from a terminal on its machine, is passed to the assistant. With none open, whoever has something for it opens it
 (`plans start --agent assistant`). While work is under way the chat is
 kept warm by a scheduled prompt twice an hour. It is compacted where it
-is: the queue starts it with
-Claude Code's auto-compact window at its ceiling (`reuse.assistant`,
-150k, never under 100k), a compaction is told what to keep, and the
+is: the queue starts it with Claude Code's auto-compact window, the
+setting that decides when Claude Code compacts the chat (it compacts
+about 52k tokens under it), at the `assistant` entry of the project
+file's `reuse` key (180k tokens when it gives none) until five of the
+project's assistant compactions are measured, and after that at the
+window worked out from them ("A chat is kept while it is cheaper than
+a fresh one"), never under 100k; a compaction is told
+what to keep, and the
 chat goes on with nothing said to him; nothing it owes is kept in a
 file of its own. One assistant chat is open, the one the queue started
 last (`.claude/assistant.json`): a chat over its ceiling with no
@@ -306,7 +311,7 @@ form: compact             # one chat decides and builds; omit for the full queue
 executors: 2              # how many executors build at once, each in its own worktree; omit for one; a machine's plugin option executors (see Installing) may lower it there
 resources:                # heavy steps only so many executors run at once; a step takes a slot with plans hold; `machine`, one slot for the whole machine, is every project's without a line here
   browser: 1
-reuse: 200000             # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts
+reuse: 200000             # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts; a map's assistant is the assistant chat's auto-compact window, 180000 when the map gives none, until five of its compactions are measured, then the queue works the window out from them
 daily: /file-reports      # a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 labels:                   # for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file
   tests-failed: /plan-failures
@@ -754,7 +759,28 @@ the chat read or wrote of the files the work names (at most each
 file's size), never over 480k, its cache still warm; the project
 file's `reuse` (200k for an executor, 160k for a planner by default)
 serves only while the project has under five sessions of the agent.
-`plans cost` measures it: each session's turns, context and cost by
+A chat in the middle of its work is kept warm, its prompt cache kept
+from expiring: an executor with its build under way and the open
+assistant chat, whose own scheduled prompt keeps it warm only while
+work is under way, are each sent, once quiet fifty minutes, `Keeping this
+chat warm: nothing for a person to do.` with a line saying why. The
+chat goes on with any work it can do now, or else answers `ok` and ends
+its turn. A turn inside the cache's hour reads the context for a
+fortieth of what writing the whole context again costs after the hour.
+The messages stop once those sent in a row have cost half of one such
+rewrite of the whole context (20 messages on Opus 5.5), and start again after the chat
+takes a turn of another kind. A planner, a finished chat (one with no
+plan or brief under way) and a chat with a question open are sent none.
+The assistant chat's auto-compact window is worked out from its own
+compactions once five are measured. The queue finds the context size
+at which compacting costs least, where reading a larger context at
+every turn costs as much as compacting more often, from what a
+compaction leaves, what it writes again and how many tokens a turn
+adds; the window is that size plus 52k tokens, since Claude Code
+compacts about 52k tokens under its window. An open assistant chat whose window is
+under four fifths of the window worked out is replaced by a copy with
+the new window. `plans cost` measures what the ceilings are worked out
+from: each session's turns, context and cost by
 agent, from the transcripts, at the prices the script names with the
 date they were read, each model at its own. `plans tokens` prices a
 week, by default the one the last weekly review measured or else the
@@ -762,7 +788,8 @@ seven full days before today, by kind of token (context read again from the
 cache, new context written to it, output, each chat's first turn,
 context paid for again after a pause, compactions) and by agent, a
 subagent's cost added to the chat that started it, with the cost to
-build and to plan a plan; and it checks ten signals, each a measure of
+build and to plan a plan, who paid for pauses and compactions and what
+keeping chats warm cost; and it checks ten signals, each a measure of
 waste such as tool calls per turn or the share of the week spent on
 reviews, against a limit set in `scripts/tokens.mjs`. Once a week the
 queue measures the same, its weekly token review, with no model call:
@@ -772,7 +799,8 @@ review is seven days old. It sends the assistant's chat `Tokens: plans
 tokens.` only when a signal is past its limit and was not past it in
 the review before ("The token review" in `docs/handing-on.md`). (decisions.md#context-cost,
 decisions.md#shared-is-what-is-held, decisions.md#reuse-check-cheap,
-decisions.md#token-review)
+decisions.md#token-review, decisions.md#kept-warm,
+decisions.md#compaction-window)
 
 **Starts are bounded**: at most `executors` at a time; none while the five-hour
 window is above 80 percent or the seven-day above 95, deferred to the
@@ -831,8 +859,9 @@ December, a project's own server, its old address kept by
 **A finished chat ends an hour after it goes quiet**, by `claude stop`,
 which keeps its conversation; a replaced one three minutes after its
 successor starts; one with a question or a prompt open never; the
-assistant's never for going quiet ("The owner talks to one chat").
-`plans end` ends this queue's finished chats now, `plans end <id>` one
+assistant's never for going quiet ("The owner talks to one chat"); a
+chat in the middle of its work is kept warm instead ("A chat is kept
+while it is cheaper than a fresh one"). `plans end` ends this queue's finished chats now, `plans end <id>` one
 of them.
 (decisions.md#chat-ends-after-an-hour)
 

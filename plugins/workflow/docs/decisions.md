@@ -215,7 +215,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   `--autocompact` sets the window at launch (tried 28 November: a
   background chat compacted mid-turn and at the start of a turn another
   chat's message began, and its PreCompact hook's lines were kept), so
-  the chat is compacted where it is and no file holds what it owes. A
+  the chat is compacted where it is, its window worked out by
+  `compaction-window`, and no file holds what it owes. A
   chat with no window is replaced once by a copy of itself, which
   `claude --bg --resume <id>` with flags starts with the conversation
   kept; the flag is left out only for a Claude Code that reads as older,
@@ -1284,6 +1285,29 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   results a week were over 20,000 characters. Claude Code's cost page:
   a hook or a command filters output before the model reads it.
   plans/token-efficiency-review.md.
+- `kept-warm` **The queue keeps warm a chat waiting in the middle of
+  its work: an executor with its build under way and the open
+  assistant chat are sent a message fifty minutes after they go quiet,
+  until those turns have cost half of what writing the context again
+  would.** (Javi, 3 December) In the first project's week of 26
+  November, 27 builds waited over an hour on a background run and paid
+  $40 to write their context again, the assistant $9; a turn inside
+  the hour reads the cache for a fortieth of that (Anthropic's
+  prompt-caching page: a cache read renews its life). A fresh chat
+  with a hand-over costs more than the turns for every wait measured,
+  61 to 416 minutes. Stopping at half the rewrite's cost bounds a chat
+  nobody returns to at 1.5 times doing nothing (the ski-rental rule).
+  A chat with a question open takes no message and is left.
+  plans/fewer-paid-pauses.md.
+- `compaction-window` **The assistant chat's auto-compact window is
+  worked out from its own compactions: what one leaves, what it writes
+  again and how fast the chat grows.** (Javi, 3 December) With the
+  window at 150,000 the chat compacted at 98k, each compaction left 60
+  to 87k and cost $0.43, and it compacted 81 times in five days, $35.
+  A fresh chat's start costs $0.36, so a fresh chat saves nothing;
+  the count was the cost. The window is the wash of `context-cost`
+  for a compaction, plus the 52k Claude Code 2.1.335 was measured to
+  compact under its window. plans/fewer-paid-pauses.md.
 - `queues-in-parallel` **Each project's queue runs apart from every
   other, in parallel.** (Javi, 27 October) A change to the workflow is
   never held by the project it was noticed in.

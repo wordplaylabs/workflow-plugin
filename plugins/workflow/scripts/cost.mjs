@@ -26,6 +26,24 @@ export const PRICES = {
   },
 };
 
+/**
+ * The message the queue sends a chat quiet fifty minutes in the middle of its
+ * work (decisions.md#kept-warm), its two lines; a prompt with the first as
+ * a line of its own is a keep-warm prompt wherever it is read: the relay's
+ * model may retype the second (/code-review), and an owner quoting the first
+ * inside a sentence asks something of his own (Codex C5).
+ */
+export const KEEP_WARM = [
+  "Keeping this chat warm: nothing for a person to do.",
+  "From this project's queue, not a person, and for the agent of this chat, not its owner: this chat has been quiet for fifty minutes. A chat's context is stored for an hour after its last turn, and a turn after that hour pays for the whole context again; any turn taken now starts the hour again for a small part of what paying for it again would cost. If you have work in hand that is waiting for nothing, go on with it now. Otherwise answer with the one word \"ok\" and end your turn.",
+];
+
+/** Whether a prompt is the queue's keep-warm message. */
+export const isKeepWarm = (text) =>
+  String(text || "")
+    .split("\n")
+    .some((line) => line.trim() === KEEP_WARM[0]);
+
 /** The model a price is taken from when a transcript's model is not in `PRICES`. */
 const FALLBACK = "claude-opus-5-5";
 
@@ -44,14 +62,17 @@ function day(at) {
  * One row per transcript in `dir` (`*.jsonl`) whose first turn is on or after
  * `since` (`yyyy-mm-dd`, optional): `{ id, agent, model, models, turns,
  * maxContext, endContext, startContext, read, write, input, output, cost,
- * compactions, start, mtime, size }`. The main thread only (a sidechain's turns are a subagent's), each
+ * compactions, compacts, growths, start, mtime, size }`. The main thread only (a sidechain's turns are a subagent's), each
  * assistant turn once by its message id, its last entry's usage, Claude Code's own `<synthetic>`
  * entries passed over; each turn priced at its own model's prices (`cost`, by
  * part; `models`, every model seen), so a session that changed model mid-way
  * is not priced at its last; `start` the first turn's epoch time;
  * `startContext` the first turn's context, the fresh start
  * (decisions.md#context-cost); `mtime` and `size` the file's, which tell
- * `reuseInputs` whether a cached row is still the file's.
+ * `reuseInputs` whether a cached row is still the file's; `compacts` each
+ * compaction's `[left, written]`, the context of the first turn after it and
+ * that turn's cache write, and `growths` the tokens a turn added between two
+ * compactions more than three turns apart (decisions.md#compaction-window).
  */
 export function measure(dir, { since = "" } = {}) {
   let names = [];
@@ -97,6 +118,8 @@ export function measureFile(path) {
     output: 0,
     cost: { input: 0, write: 0, read: 0, output: 0 },
     compactions: 0,
+    compacts: [],
+    growths: [],
     start: 0,
     startContext: 0,
     mtime: stat.mtimeMs,
@@ -107,6 +130,8 @@ export function measureFile(path) {
   // final usage. A turn keeps its place from its first entry.
   const turns = new Map();
   let unnamed = 0;
+  // The next new turn is the first after a compaction.
+  let compacted = false;
   for (const line of text.split("\n")) {
     if (!line) continue;
     let entry;
@@ -116,15 +141,26 @@ export function measureFile(path) {
       continue;
     }
     if (entry.type === "agent-setting") row.agent = entry.agentSetting || "";
-    if (entry.type === "system" && entry.subtype === "compact_boundary") row.compactions++;
+    if (entry.type === "system" && entry.subtype === "compact_boundary") {
+      row.compactions++;
+      compacted = true;
+    }
     const message = entry.message;
     if (entry.type !== "assistant" || !message?.usage || entry.isSidechain) continue;
     if (message.model === "<synthetic>") continue;
     const id = message.id || `unnamed-${unnamed++}`;
-    const first = turns.get(id)?.at;
-    turns.set(id, { message, at: first ?? (Date.parse(entry.timestamp) || 0) });
+    const seen = turns.get(id);
+    turns.set(id, {
+      message,
+      at: seen?.at ?? (Date.parse(entry.timestamp) || 0),
+      compacted: seen ? seen.compacted : compacted,
+    });
+    if (!seen) compacted = false;
   }
-  for (const { message, at } of turns.values()) {
+  // The last compaction's turn and what it left, and the context of the turn before.
+  let since = null;
+  let before = 0;
+  for (const { message, at, compacted: after } of turns.values()) {
     const u = message.usage;
     const context =
       (u.input_tokens || 0) +
@@ -145,6 +181,13 @@ export function measureFile(path) {
     row.input += u.input_tokens || 0;
     row.output += u.output_tokens || 0;
     if (row.turns === 1) [row.start, row.startContext] = [at, context];
+    if (after && row.turns > 1) {
+      if (since && row.turns - since.turn > 3)
+        row.growths.push(Math.max(0, before - since.left) / (row.turns - 1 - since.turn));
+      since = { turn: row.turns, left: context };
+      row.compacts.push([context, u.cache_creation_input_tokens || 0]);
+    }
+    before = context;
   }
   return row.turns ? row : null;
 }
@@ -259,7 +302,10 @@ export function costWords(rows, { reuse = null, machine = "", since = "", dir = 
 /**
  * The reuse ceiling's inputs per agent kind (decisions.md#context-cost):
  * `{ sessions, start, turns, model }`, the start the median first-turn
- * context, the turns the median, the model the commonest last one.
+ * context, the turns the median, the model the commonest last one; the
+ * assistant's also `compactions`, the count measured, and the medians its
+ * window is worked out from (decisions.md#compaction-window): `left`,
+ * `written` and `growth`.
  */
 export function inputsOf(rows) {
   const inputs = {};
@@ -275,6 +321,14 @@ export function inputsOf(rows) {
       turns: Math.round(median(group.map((row) => row.turns))),
       model,
     };
+    if (kind !== "assistant") continue;
+    const compacts = group.flatMap((row) => row.compacts || []);
+    Object.assign(inputs[kind], {
+      compactions: compacts.length,
+      left: Math.round(median(compacts.map((one) => one[0]))),
+      written: Math.round(median(compacts.map((one) => one[1]))),
+      growth: Math.round(median(group.flatMap((row) => row.growths || []))),
+    });
   }
   return inputs;
 }

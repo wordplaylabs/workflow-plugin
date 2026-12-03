@@ -6,7 +6,7 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { PRICES, priceOf } from "./cost.mjs";
+import { PRICES, isKeepWarm, priceOf } from "./cost.mjs";
 import { PUSH, REFUSED, isDay } from "./times.mjs";
 
 export { isDay };
@@ -203,6 +203,8 @@ function readTranscript(path, meta = null) {
   const calls = new Map();
   const pushes = [];
   let compacted = false;
+  // The next turn is one a keep-warm message started.
+  let warm = false;
   let segment = null;
   for (const line of text.split("\n")) {
     // The request blobs are a fifth of a file and carry no usage.
@@ -235,8 +237,9 @@ function readTranscript(path, meta = null) {
       if (message.model === "<synthetic>") continue;
       let turn = turnOf.get(message.id);
       if (!turn) {
-        turn = { at: Date.parse(entry.timestamp) || 0, compacted, calls: [], segment };
+        turn = { at: Date.parse(entry.timestamp) || 0, compacted, warm, calls: [], segment };
         compacted = false;
+        warm = false;
         if (message.id) turnOf.set(message.id, turn);
         one.turns.push(turn);
       }
@@ -264,11 +267,16 @@ function readTranscript(path, meta = null) {
         !entry.isMeta && !String(text).trimStart().startsWith("<") ? String(text) : "";
       if (typeof content === "string") {
         one.firstPrompt ||= prompt(content).slice(0, 200);
+        // A caveat or a reminder between the prompt and its turn changes nothing (/code-review).
+        if (!entry.isMeta) warm = isKeepWarm(content);
         continue;
       }
       if (!Array.isArray(content)) continue;
       for (const part of content) {
-        if (part.type === "text") one.firstPrompt ||= prompt(part.text || "").slice(0, 200);
+        if (part.type === "text") {
+          one.firstPrompt ||= prompt(part.text || "").slice(0, 200);
+          if (!entry.isMeta) warm = isKeepWarm(part.text);
+        }
         if (part.type !== "tool_result") continue;
         const call = calls.get(part.tool_use_id);
         if (!call) continue;
@@ -302,11 +310,14 @@ function readTranscript(path, meta = null) {
  * first turn), a rewrite (a turn that reads under half the context the turn
  * before held and comes over an hour after it: the part written again), a
  * compaction (the first turn after one) or new context (the rest, with the
- * uncached input).
+ * uncached input); `pauses`, `compactions` and `warm` count the rewrites, the
+ * compactions and the turns a keep-warm message started, each `{ n, cost }`.
  */
 function priced(one, from, end) {
   const kinds = { read: 0, new: 0, output: 0, start: 0, rewrite: 0, compaction: 0 };
   const row = { kinds, cost: 0, turns: 0, calls: 0, withCalls: 0, turnCost: [] };
+  const tally = () => ({ n: 0, cost: 0 });
+  Object.assign(row, { pauses: tally(), compactions: tally(), warm: tally() });
   let before = null;
   one.turns.forEach((turn, i) => {
     const u = turn.usage || {};
@@ -319,8 +330,11 @@ function priced(one, from, end) {
       const writeCost = (write * price.write) / 1e6;
       let rewritten = 0;
       if (i === 0) kinds.start += writeCost;
-      else if (turn.compacted) kinds.compaction += writeCost;
-      else {
+      else if (turn.compacted) {
+        kinds.compaction += writeCost;
+        row.compactions.n++;
+        row.compactions.cost += writeCost;
+      } else {
         if (
           before &&
           before.context > 10_000 &&
@@ -329,6 +343,10 @@ function priced(one, from, end) {
         )
           rewritten = Math.min(write, before.context - read);
         kinds.rewrite += (rewritten * price.write) / 1e6;
+        if (rewritten > 0) {
+          row.pauses.n++;
+          row.pauses.cost += (rewritten * price.write) / 1e6;
+        }
         kinds.new += ((write - rewritten) * price.write) / 1e6;
       }
       kinds.new += ((u.input_tokens || 0) * price.input) / 1e6;
@@ -340,6 +358,10 @@ function priced(one, from, end) {
           read * price.read +
           (u.output_tokens || 0) * price.output) /
           1e6;
+      if (turn.warm) {
+        row.warm.n++;
+        row.warm.cost += row.turnCost[i];
+      }
       row.turns++;
       if (turn.calls.length) {
         row.withCalls++;
@@ -389,8 +411,9 @@ function subKind(meta) {
  * included, in the transcripts of `dirs` (`*.jsonl`, and each session's
  * `<id>/subagents/agent-*.jsonl`, a subagent counted with the agent that
  * started it): `{ since, until, transcripts, total, kinds, agents, pushed,
- * planned, build, plan, signals }`, `signals` each signal's number but the
- * last, which needs the review before (`signalsOf`). `since` is seven days
+ * planned, build, plan, signals, pauses, compactions, warm }`, `signals` each
+ * signal's number but the last, which needs the review before (`signalsOf`);
+ * the last three by agent, each `{ n, cost }` (`priced`'s). `since` is seven days
  * before `now`'s day by default, `until` the day before it.
  */
 export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}) {
@@ -454,6 +477,13 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
     planner: side("planner"),
     assistant: side("assistant"),
   };
+  const byAgent = (key) =>
+    Object.fromEntries(
+      Object.keys(agents).map((role) => {
+        const own = rows.filter((r) => r.role === role);
+        return [role, { n: sum(own, (r) => r[key].n), cost: sum(own, (r) => r[key].cost) }];
+      }),
+    );
   const mains = (role) => rows.filter((r) => r.role === role && r.sub === undefined);
   const inWeek = (at) => at >= from && at < end;
   const pushed = new Set(
@@ -511,6 +541,9 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
     build: pushed.size ? agents.executor / pushed.size : 0,
     plan: planned.size ? agents.planner / planned.size : 0,
     signals,
+    pauses: byAgent("pauses"),
+    compactions: byAgent("compactions"),
+    warm: byAgent("warm"),
   };
 }
 
@@ -594,6 +627,7 @@ export function tokensWords(numbers, { review = null, prices = PRICES } = {}) {
     `Where this queue's tokens went from ${dayWords(numbers.since)} to ${dayWords(numbers.until)}, both days included (${thousands(numbers.transcripts)} chat logs, counting those of the agents another agent started): ${dollars(numbers.total)}, at the prices read on ${dayWords(prices.read)} ${prices.read.slice(0, 4)} from ${prices.page}.`,
     `By kind: context read again from the cache ${share(k.read)}, new context written to the cache ${share(k.new)}, what the agents wrote ${share(k.output)}, the first turn of each chat, which loads its instructions, ${share(k.start)}, context paid for again after a pause of over an hour ${share(k.rewrite)}, compactions (a long chat summarized to shorten it) ${share(k.compaction)}.`,
     `By agent, each one's figure counting the agents it started: executors ${dollars(a.executor)} (${share(a.executor)}), planners ${dollars(a.planner)} (${share(a.planner)}), the assistant ${dollars(a.assistant)} (${share(a.assistant)}).`,
+    pausesLine(numbers),
     `Per plan: $${numbers.build.toFixed(2)} to build (the average of ${plans(numbers.pushed)} pushed), $${numbers.plan.toFixed(2)} to plan (the average of ${plans(numbers.planned)} written)${before ? `; the review of ${dayWords(before.at)} gave $${before.numbers.build.toFixed(2)} and $${before.numbers.plan.toFixed(2)}` : ""}.`,
     "What the review watches; a line is flagged when its number is on the wrong side of its limit:",
   ];
@@ -601,6 +635,38 @@ export function tokensWords(numbers, { review = null, prices = PRICES } = {}) {
   SIGNALS.forEach((signal, i) => lines.push(signalLine(signal, values[i], before)));
   lines.push(lastRunLine(review));
   return lines;
+}
+
+/**
+ * Who paid for a pause over an hour and for compactions, and what the turns
+ * the keep-warm message started cost (decisions.md#kept-warm).
+ */
+function pausesLine({ pauses, compactions, warm }) {
+  const paid = ({ n, cost }) =>
+    n === 1
+      ? `once, which cost ${dollars(cost)}`
+      : `${n} times, which cost ${dollars(cost)} in all`;
+  const verb = "paused over an hour and then paid for their whole context again";
+  const did = (who, one) => (one.n ? `${who} did so ${paid(one)}` : `${who} never did`);
+  const sent = Object.values(warm).reduce(
+    (a, one) => ({ n: a.n + one.n, cost: a.cost + one.cost }),
+    {
+      n: 0,
+      cost: 0,
+    },
+  );
+  const kept = !sent.n
+    ? "The queue never sent a quiet chat a message to keep its context stored."
+    : sent.n === 1
+      ? `The queue sent a quiet chat a message once to keep its context stored, and the turn that message started cost ${dollars(sent.cost)}.`
+      : `The queue sent quiet chats ${sent.n} messages in all to keep their context stored, and the turns those messages started cost ${dollars(sent.cost)} in all.`;
+  return [
+    `Pauses and compactions: ${pauses.executor.n ? `executors' chats ${verb} ${paid(pauses.executor)}` : `executors' chats never ${verb}`}; ${did("planners' chats", pauses.planner)}; ${did("the assistant's chat", pauses.assistant)}.`,
+    compactions.assistant.n
+      ? `The assistant's chat was compacted ${paid(compactions.assistant)}.`
+      : "The assistant's chat was never compacted.",
+    kept,
+  ].join(" ");
 }
 
 /** When the weekly review last ran, and the flags the review before did not have, sent to the assistant's chat or not yet. */

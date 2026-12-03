@@ -34,6 +34,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { isKeepWarm } from "./cost.mjs";
 import { kindOf, matches, owner, project } from "./project.mjs";
 
 const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
@@ -453,12 +454,15 @@ export function reasonFor(
 /**
  * **A turn a background task's notification starts is judged against the
  * owner's last request** (decisions.md#turn-audit): a prompt the system wrote,
- * a `<task-notification>` block after leading whitespace, is not a request.
+ * a `<task-notification>` block after leading whitespace, or the queue's
+ * keep-warm message (decisions.md#kept-warm), is not a request.
  */
 export function isSystemPrompt(text) {
-  return String(text || "")
-    .trimStart()
-    .startsWith("<task-notification>");
+  return (
+    String(text || "")
+      .trimStart()
+      .startsWith("<task-notification>") || isKeepWarm(text)
+  );
 }
 
 /** The request the state file at `path` holds, or "" with none. */

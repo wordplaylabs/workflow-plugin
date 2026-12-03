@@ -3480,15 +3480,16 @@ describe("the reuse ceiling and the reviewer", () => {
       writeFileSync(join(root, ".claude", "workflow.md"), `---\nname: R\n${front}---\n`);
       return project(root).reuse;
     };
-    // plans/one-assistant-chat.md, part 2: the assistant's, 150k, where its chat is compacted.
-    const defaults = { executor: 200_000, planner: 160_000, assistant: 150_000 };
+    // plans/one-assistant-chat.md, part 2: the assistant's, where its chat is compacted;
+    // 180k since plans/fewer-paid-pauses.md, until five compactions are measured.
+    const defaults = { executor: 200_000, planner: 160_000, assistant: 180_000 };
     expect(at("")).toEqual(defaults);
     expect(at("reuse: nothing\n")).toEqual(defaults);
     // A number holds both agents to it.
     expect(at("reuse: 120000\n")).toEqual({
       executor: 120_000,
       planner: 120_000,
-      assistant: 150_000,
+      assistant: 180_000,
     });
     // The map sets each; a missing one is the default.
     expect(at("reuse:\n  executor: 150000\n  planner: 100000\n  assistant: 90000\n")).toEqual({
@@ -3503,7 +3504,7 @@ describe("the reuse ceiling and the reviewer", () => {
     init(fresh);
     const text = readFileSync(join(fresh, ".claude", "workflow.md"), "utf8");
     expect(text).toContain(
-      "# reuse: 200000 # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts; a map's assistant (150000) is where the assistant chat is compacted",
+      "# reuse: 200000 # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts; a map's assistant is the assistant chat's auto-compact window, 180000 when the map gives none, until five of its compactions are measured, then the queue works the window out from them",
     );
     expect(text).not.toContain("planner-related");
   });
@@ -4985,6 +4986,36 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
 });
 
 // plans/one-assistant-after-handover.md, part 5; plans/assistant-handover-that-happens.md, parts 6 and 7.
+// plans/fewer-paid-pauses.md
+describe("a waiting chat is kept warm", () => {
+  const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
+  const read = (path: string) => readFileSync(join(plugin, path), "utf8").replace(/\s+/g, " ");
+
+  it("the handbook and the catalogue say a waiting chat is kept warm and how the assistant's window is worked out", () => {
+    const handbook = read("docs/workflow.md");
+    for (const sentence of [
+      "A chat in the middle of its work is kept warm, its prompt cache kept from expiring: an executor with its build under way and the open assistant chat, whose own scheduled prompt keeps it warm only while work is under way, are each sent, once quiet fifty minutes, `Keeping this chat warm: nothing for a person to do.` with a line saying why.",
+      "The messages stop once those sent in a row have cost half of one such rewrite of the whole context (20 messages on Opus 5.5), and start again after the chat takes a turn of another kind.",
+      "A planner, a finished chat (one with no plan or brief under way) and a chat with a question open are sent none.",
+      "The assistant chat's auto-compact window is worked out from its own compactions once five are measured.",
+      "An open assistant chat whose window is under four fifths of the window worked out is replaced by a copy with the new window.",
+      'a chat in the middle of its work is kept warm instead ("A chat is kept while it is cheaper than a fresh one").',
+      "a map's assistant is the assistant chat's auto-compact window, 180000 when the map gives none, until five of its compactions are measured, then the queue works the window out from them",
+    ])
+      expect(handbook).toContain(sentence);
+    const catalogue = read("docs/decisions.md");
+    expect(catalogue).toContain(
+      "- `kept-warm` **The queue keeps warm a chat waiting in the middle of its work: an executor with its build under way and the open assistant chat are sent a message fifty minutes after they go quiet, until those turns have cost half of what writing the context again would.** (Javi, 3 December)",
+    );
+    expect(catalogue).toContain(
+      "- `compaction-window` **The assistant chat's auto-compact window is worked out from its own compactions: what one leaves, what it writes again and how fast the chat grows.** (Javi, 3 December)",
+    );
+    expect(catalogue).toContain(
+      "so the chat is compacted where it is, its window worked out by `compaction-window`, and no file holds what it owes.",
+    );
+  });
+});
+
 describe("one assistant chat is open, compacted where it is", () => {
   const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
   const read = (path: string) => readFileSync(join(plugin, path), "utf8").replace(/\s+/g, " ");
@@ -4992,7 +5023,7 @@ describe("one assistant chat is open, compacted where it is", () => {
   it("the handbook, the assistant's file and the catalogue say so", () => {
     const handbook = read("docs/workflow.md");
     expect(handbook).toContain(
-      "It is compacted where it is: the queue starts it with Claude Code's auto-compact window at its ceiling (`reuse.assistant`, 150k, never under 100k), a compaction is told what to keep, and the chat goes on with nothing said to him; nothing it owes is kept in a file of its own.",
+      "It is compacted where it is: the queue starts it with Claude Code's auto-compact window, the setting that decides when Claude Code compacts the chat (it compacts about 52k tokens under it), at the `assistant` entry of the project file's `reuse` key (180k tokens when it gives none) until five of the project's assistant compactions are measured, and after that at the window worked out from them (\"A chat is kept while it is cheaper than a fresh one\"), never under 100k; a compaction is told what to keep, and the chat goes on with nothing said to him; nothing it owes is kept in a file of its own.",
     );
     expect(handbook).toContain(
       "One assistant chat is open, the one the queue started last (`.claude/assistant.json`): a chat over its ceiling with no window, opened before the queue set one or by hand, is replaced by a copy of itself started with the window (`claude --bg --resume`), the copy first and the old one stopped once the copy is listed, tried again each minute while it is busy; any other chat of the name is stopped once idle, and one he writes in passes his words to the open chat and tells him which chat to use.",
@@ -5014,7 +5045,7 @@ describe("one assistant chat is open, compacted where it is", () => {
     );
     const decisions = read("docs/decisions.md");
     expect(decisions).toContain(
-      "Claude Code's `--autocompact` sets the window at launch (tried 28 November: a background chat compacted mid-turn and at the start of a turn another chat's message began, and its PreCompact hook's lines were kept), so the chat is compacted where it is and no file holds what it owes.",
+      "Claude Code's `--autocompact` sets the window at launch (tried 28 November: a background chat compacted mid-turn and at the start of a turn another chat's message began, and its PreCompact hook's lines were kept), so the chat is compacted where it is, its window worked out by `compaction-window`, and no file holds what it owes.",
     );
     expect(decisions).toContain(
       "the queue records the chat it started last, and any other of the name takes no new work, as a terminating endpoint takes no new traffic, names the open chat by the short id his list and `plans` share, since one opened by hand may be newer, and is stopped once idle.",

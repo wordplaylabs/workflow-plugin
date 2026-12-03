@@ -25,7 +25,12 @@ import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { QUEUE_IGNORES, checkoutOf, executorsOf } from "../plugins/workflow/scripts/project.mjs";
+import {
+  QUEUE_IGNORES,
+  REUSE_DEFAULT,
+  checkoutOf,
+  executorsOf,
+} from "../plugins/workflow/scripts/project.mjs";
 import {
   listToJudge,
   recordTool,
@@ -36,7 +41,13 @@ import {
   treeFiles,
   untiered,
 } from "../plugins/workflow/scripts/turn-audit.mjs";
-import { costWords, measure, measureFile } from "../plugins/workflow/scripts/cost.mjs";
+import {
+  KEEP_WARM,
+  costWords,
+  inputsOf,
+  measure,
+  measureFile,
+} from "../plugins/workflow/scripts/cost.mjs";
 import { nextReview, tokensOf, tokensWords } from "../plugins/workflow/scripts/tokens.mjs";
 import {
   allowedWhileLocked,
@@ -79,6 +90,8 @@ import {
   plannerPrompt,
   assistantPrompt,
   copiedPrompt,
+  assistantCeiling,
+  windowFor,
   compactWords,
   compactedWords,
   startPrompt,
@@ -92,6 +105,8 @@ import {
   versionLine,
   cutoffEdit,
   decideEnd,
+  decideWarm,
+  warmCap,
   endedEdit,
   goneEdit,
   decideStop,
@@ -489,6 +504,30 @@ describe("turn-audit", () => {
       expect(reason).not.toContain("task-notification");
       expect(isSystemPrompt("  <task-notification>x")).toBe(true);
       expect(isSystemPrompt("fix the <task-notification> parser")).toBe(false);
+    } finally {
+      writeFileSync(join(repo, "docs/patterns/chat.md"), chat);
+      writeFileSync(join(repo, "packages/player/src/components/Keypad.tsx"), keypad);
+    }
+  });
+
+  it("the turn audit keeps the owner's request at a keep-warm message", () => {
+    const [chat, keypad] = restorable();
+    try {
+      run(audit, ["prompt"], { session_id: "n3", prompt: "fix the button" });
+      run(audit, ["prompt"], {
+        session_id: "n3",
+        prompt: `Another Claude session sent a message:\n<cross-session-message from="uds:/tmp/q.sock">\n${KEEP_WARM.join("\n")}\n</cross-session-message>`,
+      });
+      const reason = twoFiles("n3");
+      expect(reason).toContain('The request was: "fix the button"');
+      expect(reason).not.toContain("Keeping this chat warm");
+      expect(isSystemPrompt(KEEP_WARM.join("\n"))).toBe(true);
+      // An owner quoting its first line asks something of his own (Codex C5).
+      expect(isSystemPrompt(`Why did I see "${KEEP_WARM[0]}"?`)).toBe(false);
+      // The relay's model may retype the second line; the first on a line of its own still holds.
+      expect(isSystemPrompt(`<cross-session-message>\n${KEEP_WARM[0]}\nFrom the queue.`)).toBe(
+        true,
+      );
     } finally {
       writeFileSync(join(repo, "docs/patterns/chat.md"), chat);
       writeFileSync(join(repo, "packages/player/src/components/Keypad.tsx"), keypad);
@@ -2941,12 +2980,12 @@ describe("the planner queue", () => {
       // When none is listed: a chat named Test Assistant, with no number, on Built:.
       const out = start("plans/q-built.md");
       expect(out).toContain(
-        'Would run: claude "--bg" "--remote-control" "Test Assistant" "--name" "Test Assistant" "--agent" "workflow:assistant" "--effort" "medium" "--autocompact" "150000" "Built: plans/q-built.md."',
+        'Would run: claude "--bg" "--remote-control" "Test Assistant" "--name" "Test Assistant" "--agent" "workflow:assistant" "--effort" "medium" "--autocompact" "180000" "Built: plans/q-built.md."',
       );
       expect(out).toContain(JSON.stringify(assistantPrompt("plans/q-built.md")));
       // With no path: the opened prompt.
       expect(start("")).toContain(
-        `"--name" "Test Assistant" "--agent" "workflow:assistant" "--effort" "medium" "--autocompact" "150000" "Opened for Javi by a terminal: nothing is handed over. Say in a line that you are open, and wait for him."`,
+        `"--name" "Test Assistant" "--agent" "workflow:assistant" "--effort" "medium" "--autocompact" "180000" "Opened for Javi by a terminal: nothing is handed over. Say in a line that you are open, and wait for him."`,
       );
       for (const path of ["plans/q-ready-a.md", "plans/q-brief-a.md"])
         expect(start(path)).toBe(`${path} is not a built plan; plans shows the built plans.`);
@@ -3495,7 +3534,7 @@ describe("the planner queue", () => {
     };
     const assistant = ["--agent", "assistant"];
     try {
-      expect(dry("", assistant)).toContain('"--effort" "medium" "--autocompact" "150000" "Opened');
+      expect(dry("", assistant)).toContain('"--effort" "medium" "--autocompact" "180000" "Opened');
       expect(dry("reuse:\n  assistant: 120000\n", assistant)).toContain('"--autocompact" "120000"');
       // Never under Claude Code's least, 100k.
       expect(dry("reuse:\n  assistant: 90000\n", assistant)).toContain('"--autocompact" "100000"');
@@ -3520,9 +3559,9 @@ describe("the planner queue", () => {
       expect(queue(["start", "--agent", "assistant"])).toContain(
         "Test Assistant was opened for Javi.",
       );
-      expect(called()).toContain(" --autocompact 150000 Opened for Javi");
+      expect(called()).toContain(" --autocompact 180000 Opened for Javi");
       expect(record().sessionId).toMatch(/^stub-/);
-      expect(JSON.parse(readFileSync(stateFile(record().sessionId), "utf8")).window).toBe(150_000);
+      expect(JSON.parse(readFileSync(stateFile(record().sessionId), "utf8")).window).toBe(180_000);
     } finally {
       clean();
     }
@@ -3586,7 +3625,7 @@ describe("the planner queue", () => {
       try {
         writeFileSync(rows, JSON.stringify([old]));
         writeFileSync(state, JSON.stringify({ agent: "assistant" }));
-        transcriptAt(transcript, 160_000);
+        transcriptAt(transcript, 190_000);
         // Its stop is not held and asks for no file; the timer is armed twenty seconds on.
         expect(hook("stop", old.sessionId, { transcript_path: transcript })).toBe("");
         expect(ends()).toHaveLength(1);
@@ -3615,7 +3654,7 @@ describe("the planner queue", () => {
         writeFileSync(rows, JSON.stringify([old]));
         timer();
         expect(called()).toContain(
-          `--bg --resume ${old.sessionId} --remote-control Test Assistant --name Test Assistant --agent workflow:assistant --effort medium --autocompact 150000 Copied from Test Assistant [94000000], which was over its ceiling: this is the assistant chat from now on.`,
+          `--bg --resume ${old.sessionId} --remote-control Test Assistant --name Test Assistant --agent workflow:assistant --effort medium --autocompact 180000 Copied from Test Assistant [94000000], which was over its ceiling: this is the assistant chat from now on.`,
         );
         expect(copiedPrompt("Test Assistant", old.sessionId)).toBe(
           "Copied from Test Assistant [94000000], which was over its ceiling: this is the assistant chat from now on.",
@@ -3623,7 +3662,7 @@ describe("the planner queue", () => {
         expect(startLines()).toHaveLength(1);
         const copy = record().sessionId;
         expect(copy).toMatch(/^stub-/);
-        expect(JSON.parse(readFileSync(stateFile(copy), "utf8")).window).toBe(150_000);
+        expect(JSON.parse(readFileSync(stateFile(copy), "utf8")).window).toBe(180_000);
         expect(lines().filter((line) => line === old.sessionId)).toHaveLength(1);
         expect(mark()).toBeNull();
         // When plans runs a minute on, its assistant line names one chat: the copy.
@@ -3641,6 +3680,148 @@ describe("the planner queue", () => {
     },
   );
 
+  it("the assistant's window is worked out from what its compactions left, wrote and how fast the chat grows", () => {
+    // the first project's medians: a compaction at 140k, the window 52k over it.
+    const measured = { left: 72_000, written: 50_000, growth: 1170, model: "claude-opus-5-5" };
+    expect(windowFor(measured)).toBe(192_000);
+    expect(windowFor({ ...measured, model: "claude-fable-5-2" })).toBe(221_000);
+    expect(windowFor({ left: 0, written: 0, growth: 0 })).toBe(100_000);
+    expect(windowFor({ ...measured, left: 500_000 })).toBe(480_000);
+    // With fewer than five compactions measured and no number in the project file, 180,000.
+    expect(REUSE_DEFAULT.assistant).toBe(180_000);
+    const four = {
+      assistant: { sessions: 1, start: 40_000, turns: 9, compactions: 4, ...measured },
+    };
+    expect(assistantCeiling(four, REUSE_DEFAULT.assistant)).toBe(180_000);
+    const five = { assistant: { ...four.assistant, compactions: 5 } };
+    expect(assistantCeiling(five, REUSE_DEFAULT.assistant)).toBe(192_000);
+    // What a transcript's compactions left and wrote, and what a turn added between two.
+    const dir = temp("window-");
+    const at = (n: number) => new Date(Date.UTC(2026, 10, 28, 9, n)).toISOString();
+    const turn = (n: number, read: number, write: number) => ({
+      type: "assistant",
+      timestamp: at(n),
+      message: {
+        id: `a${n}`,
+        model: "claude-opus-5-5",
+        usage: { cache_read_input_tokens: read, cache_creation_input_tokens: write },
+      },
+    });
+    const compacted = { type: "system", subtype: "compact_boundary", timestamp: at(0) };
+    const entries = [
+      { type: "agent-setting", agentSetting: "workflow:assistant" },
+      turn(1, 0, 40_000),
+      turn(2, 40_000, 8_000),
+      compacted,
+      // Left 20k, wrote 20k; four turns of 2k each to the next compaction.
+      turn(3, 0, 20_000),
+      turn(4, 20_000, 2000),
+      turn(5, 22_000, 2000),
+      turn(6, 24_000, 2000),
+      turn(7, 26_000, 2000),
+      compacted,
+      // Left 20k, wrote 15k; two turns to the next, too few to measure growth by.
+      turn(8, 5000, 15_000),
+      turn(9, 20_000, 1000),
+      compacted,
+      turn(10, 0, 10_000),
+    ];
+    writeFileSync(join(dir, "as.jsonl"), entries.map((one) => JSON.stringify(one)).join("\n"));
+    const row = measureFile(join(dir, "as.jsonl"));
+    expect(row.compactions).toBe(3);
+    expect(row.compacts).toEqual([
+      [20_000, 20_000],
+      [20_000, 15_000],
+      [10_000, 10_000],
+    ]);
+    expect(row.growths).toEqual([2000]);
+    expect(inputsOf([row]).assistant).toMatchObject({
+      compactions: 3,
+      left: 20_000,
+      written: 15_000,
+      growth: 2000,
+    });
+  });
+
+  it(
+    "an assistant chat whose window is under four fifths of the one worked out is replaced by a copy with it",
+    { timeout: 60_000 },
+    () => {
+      const { dir, rows, old, state, queue, ends, mark, called, timer, clean } =
+        takeover("98500000");
+      const projects = join(dir, "projects");
+      const transcripts = transcriptsDir(dir, projects);
+      // The project's summary: an earlier assistant chat's 81 compactions, the first project's
+      // medians, a window of 192,000; its row kept by a refresh while its file is as measured.
+      const summary = join(
+        process.env.WORKFLOW_DATA as string,
+        "reuse",
+        `${basename(transcripts)}.json`,
+      );
+      mkdirSync(dirname(summary), { recursive: true });
+      mkdirSync(transcripts, { recursive: true });
+      const earlier = join(transcripts, "earlier.jsonl");
+      writeFileSync(earlier, "{}\n");
+      const { mtimeMs, size } = statSync(earlier);
+      const row = {
+        id: "earlier",
+        agent: "workflow:assistant",
+        model: "claude-opus-5-5",
+        models: ["claude-opus-5-5"],
+        turns: 1899,
+        startContext: 40_000,
+        endContext: 90_000,
+        compactions: 81,
+        compacts: Array.from({ length: 81 }, () => [72_000, 50_000]),
+        growths: [1170],
+        cost: { input: 0, write: 0, read: 0, output: 0 },
+        mtime: mtimeMs,
+        size,
+      };
+      writeFileSync(
+        summary,
+        JSON.stringify({
+          measuredAt: Date.now(),
+          rows: { earlier: row },
+          inputs: inputsOf([row]),
+        }),
+      );
+      try {
+        writeFileSync(rows, JSON.stringify([old]));
+        transcriptAt(join(transcripts, `${old.sessionId}.jsonl`), 60_000);
+        // Four fifths of 192,000 is 153,600: a window of 160,000 is left.
+        writeFileSync(state, JSON.stringify({ agent: "assistant", window: 160_000 }));
+        expect(queue(["start", "--agent", "assistant"], { WORKFLOW_PROJECTS: projects })).toContain(
+          "Test Assistant [98500000] is open",
+        );
+        expect(mark()).toBeNull();
+        // Started at 150,000, compacting at 98k: the copy is armed, and said.
+        writeFileSync(state, JSON.stringify({ agent: "assistant", window: 150_000 }));
+        expect(queue(["start", "--agent", "assistant"], { WORKFLOW_PROJECTS: projects })).toContain(
+          "Test Assistant [98500000] is set to be compacted (summarized and shortened) each time its context reaches 98k tokens. From how much each of that chat's earlier compactions kept and what each cost, the queue works out that compacting at 140k tokens would cost less over time. The queue makes the change itself: when that chat is between turns, the queue starts a copy of it and then the queue stops the chat it copied. The copy keeps the conversation as it stands, is compacted at 140k tokens from then on, and tells the owner in one line that it is the chat to write in.",
+        );
+        expect(mark().sessionId).toBe(old.sessionId);
+        expect(ends()).toHaveLength(1);
+        // A window as large as the one worked out by the time the copy's timer fires: no
+        // copy lowers it, and the mark goes (Codex C2).
+        writeFileSync(state, JSON.stringify({ agent: "assistant", window: 200_000 }));
+        expect(timer({ WORKFLOW_PROJECTS: projects })).toBe("");
+        expect(called()).not.toContain("--resume");
+        expect(mark()).toBeNull();
+        writeFileSync(state, JSON.stringify({ agent: "assistant", window: 150_000 }));
+        queue(["start", "--agent", "assistant"], { WORKFLOW_PROJECTS: projects });
+        expect(mark().sessionId).toBe(old.sessionId);
+        // The copy starts with the window worked out.
+        timer({ WORKFLOW_PROJECTS: projects });
+        expect(called()).toContain(`--resume ${old.sessionId}`);
+        expect(called()).toContain("--autocompact 192000");
+      } finally {
+        rmSync(summary, { force: true });
+        clean();
+      }
+    },
+  );
+
   it("a chat started with its window is never replaced", { timeout: 60_000 }, () => {
     const { dir, rows, old, state, queue, ends, startLines, mark, clean } = takeover("95000000");
     const hook = hookOf(dir, join(dir, "claude"));
@@ -3648,12 +3829,20 @@ describe("the planner queue", () => {
     const transcript = join(transcriptsDir(dir, projects), `${old.sessionId}.jsonl`);
     try {
       writeFileSync(rows, JSON.stringify([old]));
-      writeFileSync(state, JSON.stringify({ agent: "assistant", window: 150_000 }));
-      transcriptAt(transcript, 160_000);
+      writeFileSync(state, JSON.stringify({ agent: "assistant", window: 180_000 }));
+      transcriptAt(transcript, 190_000);
       expect(hook("stop", old.sessionId, { transcript_path: transcript })).toBe("");
       expect(queue(["start", "--agent", "assistant"], { WORKFLOW_PROJECTS: projects })).toContain(
         "Test Assistant [95000000] is open: send it the message.",
       );
+      // Under four fifths of the project file's window, with no compactions measured: kept,
+      // since only a window worked out from compactions replaces one (Codex C6).
+      writeFileSync(state, JSON.stringify({ agent: "assistant", window: 100_000 }));
+      expect(queue(["start", "--agent", "assistant"], { WORKFLOW_PROJECTS: projects })).toContain(
+        "Test Assistant [95000000] is open: send it the message.",
+      );
+      expect(mark()).toBeNull();
+      writeFileSync(state, JSON.stringify({ agent: "assistant", window: 180_000 }));
       // Another session's timer leaves it too.
       queue(["end", "--timer", String(Date.now()), "95100000-aaaa-0000-0000-000000000000"], {
         WORKFLOW_PROJECTS: projects,
@@ -3801,9 +3990,9 @@ describe("the planner queue", () => {
       try {
         writeFileSync(rows, JSON.stringify([old]));
         writeFileSync(state, JSON.stringify({ agent: "assistant" }));
-        transcriptAt(join(transcriptsDir(dir, projects), `${old.sessionId}.jsonl`), 160_000);
+        transcriptAt(join(transcriptsDir(dir, projects), `${old.sessionId}.jsonl`), 190_000);
         expect(queue(["start", "--agent", "assistant"], { WORKFLOW_PROJECTS: projects })).toContain(
-          "Test Assistant [98000000] is over its ceiling (160k of 150k): a copy of it with its window takes over once it is idle.",
+          "Test Assistant [98000000] is over its ceiling (190k of 180k): a copy of it with its window takes over once it is idle.",
         );
         expect(mark().sessionId).toBe(old.sessionId);
         expect(ends()).toHaveLength(1);
@@ -3871,7 +4060,7 @@ describe("the planner queue", () => {
       try {
         writeFileSync(rows, JSON.stringify([old]));
         writeFileSync(state, JSON.stringify({ agent: "assistant" }));
-        transcriptAt(transcript, 160_000);
+        transcriptAt(transcript, 190_000);
         expect(hook("stop", old.sessionId, { transcript_path: transcript })).toBe("");
         expect(ends()).toHaveLength(1);
         expect(mark()).toEqual({ sessionId: old.sessionId, at: ends()[0], pid: null });
@@ -3912,7 +4101,7 @@ describe("the planner queue", () => {
       try {
         writeFileSync(rows, JSON.stringify([old, planner, executor]));
         writeFileSync(state, JSON.stringify({ agent: "assistant" }));
-        transcriptAt(transcript, 160_000);
+        transcriptAt(transcript, 190_000);
         const prompt = (one: typeof planner, agent: string) =>
           hook(
             "prompt",
@@ -3931,7 +4120,7 @@ describe("the planner queue", () => {
         expect(mark()?.sessionId).toBe(old.sessionId);
         // With its window, or under its ceiling, nothing is armed.
         rmSync(join(dir, ".claude", "assistant.copy.json"));
-        writeFileSync(state, JSON.stringify({ agent: "assistant", window: 150_000 }));
+        writeFileSync(state, JSON.stringify({ agent: "assistant", window: 180_000 }));
         prompt(planner, "workflow:planner");
         writeFileSync(state, JSON.stringify({ agent: "assistant" }));
         transcriptAt(transcript, 120_000);
@@ -3963,7 +4152,7 @@ describe("the planner queue", () => {
         writeFileSync(rows, JSON.stringify([old, other, planner]));
         for (const one of [old, other]) {
           writeFileSync(stateFile(one.sessionId), JSON.stringify({ agent: "assistant" }));
-          transcriptAt(join(transcriptsDir(dir, projects), `${one.sessionId}.jsonl`), 160_000);
+          transcriptAt(join(transcriptsDir(dir, projects), `${one.sessionId}.jsonl`), 190_000);
         }
         const prompt = () =>
           hook(
@@ -4055,16 +4244,16 @@ describe("the planner queue", () => {
         expect(old).toContain("Would run: claude");
         expect(old).not.toContain("--autocompact");
         expect(dry(binary("new", 'echo "2.1.300 (Claude Code)"'))).toContain(
-          '"--autocompact" "150000"',
+          '"--autocompact" "180000"',
         );
         // Unread, the flag is still passed.
-        expect(dry(binary("failing", "exit 1"))).toContain('"--autocompact" "150000"');
+        expect(dry(binary("failing", "exit 1"))).toContain('"--autocompact" "180000"');
         // A link to a newer version is not the binary the launch runs (Codex C3).
         mkdirSync(join(home, ".local", "bin"), { recursive: true });
         writeFileSync(join(home, "2.1.300"), "");
         symlinkSync(join(home, "2.1.300"), join(home, ".local", "bin", "claude"));
         expect(dry(binary("older", 'echo "2.1.200 (Claude Code)"'))).not.toContain("--autocompact");
-        expect(dry(binary("silent", "true"))).toContain('"--autocompact" "150000"');
+        expect(dry(binary("silent", "true"))).toContain('"--autocompact" "180000"');
       } finally {
         for (const one of [home, bin, dir]) rmSync(one, { recursive: true, force: true });
       }
@@ -20683,10 +20872,11 @@ describe("several executors build at once", () => {
         encoding: "utf8",
       });
     const said = tokens("--since", "2026-11-26", "--until", "2026-12-02").stdout.split("\n");
-    expect(said.slice(0, 5)).toEqual([
+    expect(said.slice(0, 6)).toEqual([
       "Where this queue's tokens went from 26 November to 2 December, both days included (3 chat logs, counting those of the agents another agent started): $2.01, at the prices read on 3 December 2026 from platform.claude.com/docs/en/about-claude/pricing.",
       "By kind: context read again from the cache 3%, new context written to the cache 4%, what the agents wrote 6%, the first turn of each chat, which loads its instructions, 87%, context paid for again after a pause of over an hour 0%, compactions (a long chat summarized to shorten it) 0%.",
       "By agent, each one's figure counting the agents it started: executors $1.12 (56%), planners $0.89 (44%), the assistant $0.00 (0%).",
+      "Pauses and compactions: executors' chats never paused over an hour and then paid for their whole context again; planners' chats never did; the assistant's chat never did. The assistant's chat was never compacted. The queue never sent a quiet chat a message to keep its context stored.",
       "Per plan: $1.12 to build (the average of 1 plan pushed), $0.89 to plan (the average of 1 plan written).",
       "What the review watches; a line is flagged when its number is on the wrong side of its limit:",
     ]);
@@ -20777,6 +20967,21 @@ describe("several executors build at once", () => {
         idle: 2.5,
         rewrites: 3.8,
       },
+      pauses: {
+        executor: { n: 27, cost: 40.06 },
+        planner: { n: 0, cost: 0 },
+        assistant: { n: 9, cost: 8.76 },
+      },
+      compactions: {
+        executor: { n: 0, cost: 0 },
+        planner: { n: 0, cost: 0 },
+        assistant: { n: 82, cost: 34.92 },
+      },
+      warm: {
+        executor: { n: 40, cost: 1.5 },
+        planner: { n: 0, cost: 0 },
+        assistant: { n: 6, cost: 0.2 },
+      },
     };
     const before = {
       at: new Date(2026, 10, 26, 9).getTime(),
@@ -20804,6 +21009,9 @@ describe("several executors build at once", () => {
       "Where this queue's tokens went from 26 November to 2 December, both days included (1,007 chat logs, counting those of the agents another agent started): $2,211, at the prices read on 3 December 2026 from platform.claude.com/docs/en/about-claude/pricing.",
     );
     expect(lines[3]).toBe(
+      "Pauses and compactions: executors' chats paused over an hour and then paid for their whole context again 27 times, which cost $40 in all; planners' chats never did; the assistant's chat did so 9 times, which cost $8.76 in all. The assistant's chat was compacted 82 times, which cost $35 in all. The queue sent quiet chats 46 messages in all to keep their context stored, and the turns those messages started cost $1.70 in all.",
+    );
+    expect(lines[4]).toBe(
       "Per plan: $8.20 to build (the average of 186 plans pushed), $6.74 to plan (the average of 64 plans written); the review of 26 November gave $8.40 and $6.90.",
     );
     expect(lines).toContain(
@@ -20846,6 +21054,78 @@ describe("several executors build at once", () => {
     const dearer = tokensWords({ ...numbers, build: 10.08 }, { review });
     expect(dearer).toContain(
       "flagged  the cost to build a plan against the review before, of 26 November: up 20% (limit: up 15%). The fix would be in the workflow plugin.",
+    );
+  });
+
+  it("plans tokens says who paid for pauses and compactions, and what keeping warm cost", () => {
+    const folder = temp("tokens-pauses-");
+    const said = (text: string, at: string) => ({
+      type: "user",
+      timestamp: at,
+      message: { content: text },
+    });
+    const warm = `Another Claude session sent a message:\n<cross-session-message from="uds:/tmp/q.sock" from-name="The queue">\n${KEEP_WARM.join("\n")}\n</cross-session-message>`;
+    // An executor: paused two hours (100k written again, $0.80), kept warm twice, then a
+    // prompt of another kind and a pause of 80 minutes (120k written again, $0.96).
+    tokensLog(join(folder, "ex.jsonl"), [
+      { type: "agent-setting", agentSetting: "workflow:executor" },
+      turnAt("e1", "2026-11-27T10:00:00Z", { cache_creation_input_tokens: 100_000 }),
+      turnAt("e2", "2026-11-27T12:00:00Z", { cache_creation_input_tokens: 120_000 }),
+      said(warm, "2026-11-27T12:50:00Z"),
+      // A reminder between the prompt and its turn changes nothing.
+      {
+        type: "user",
+        isMeta: true,
+        timestamp: "2026-11-27T12:50:00Z",
+        message: { content: "<system-reminder>x</system-reminder>" },
+      },
+      turnAt("e3", "2026-11-27T12:50:01Z", { cache_read_input_tokens: 120_000, output_tokens: 10 }),
+      said(warm, "2026-11-27T13:40:00Z"),
+      turnAt("e4", "2026-11-27T13:40:01Z", { cache_read_input_tokens: 120_000, output_tokens: 10 }),
+      said("Go on.", "2026-11-27T15:00:00Z"),
+      turnAt("e5", "2026-11-27T15:00:01Z", { cache_creation_input_tokens: 120_000 }),
+    ]);
+    // The assistant: compacted twice ($0.32 and $0.40), then paused 80 minutes ($0.40).
+    tokensLog(join(folder, "as.jsonl"), [
+      { type: "agent-setting", agentSetting: "workflow:assistant" },
+      turnAt("a1", "2026-11-28T09:00:00Z", { cache_creation_input_tokens: 100_000 }),
+      { type: "system", subtype: "compact_boundary", timestamp: "2026-11-28T09:29:00Z" },
+      turnAt("a2", "2026-11-28T09:30:00Z", { cache_creation_input_tokens: 40_000 }),
+      turnAt("a3", "2026-11-28T09:31:00Z", { cache_read_input_tokens: 40_000 }),
+      { type: "system", subtype: "compact_boundary", timestamp: "2026-11-28T09:39:00Z" },
+      turnAt("a4", "2026-11-28T09:40:00Z", { cache_creation_input_tokens: 50_000 }),
+      turnAt("a5", "2026-11-28T11:00:00Z", { cache_creation_input_tokens: 50_000 }),
+    ]);
+    // A planner that never paused.
+    tokensLog(join(folder, "pl.jsonl"), [
+      { type: "agent-setting", agentSetting: "workflow:planner" },
+      turnAt("p1", "2026-11-28T09:00:00Z", { cache_creation_input_tokens: 10_000 }),
+    ]);
+    const numbers = tokensOf([folder], { since: "2026-11-26", until: "2026-12-02" });
+    expect(numbers.pauses.executor.n).toBe(2);
+    expect(numbers.pauses.executor.cost).toBeCloseTo(1.76, 6);
+    expect(numbers.pauses.planner).toEqual({ n: 0, cost: 0 });
+    expect(numbers.pauses.assistant.cost).toBeCloseTo(0.4, 6);
+    expect(numbers.compactions.assistant.n).toBe(2);
+    expect(numbers.compactions.assistant.cost).toBeCloseTo(0.72, 6);
+    // Each keep-warm turn reads 120k ($0.024) and writes 10 tokens ($0.0002).
+    expect(numbers.warm.executor.n).toBe(2);
+    expect(numbers.warm.executor.cost).toBeCloseTo(0.0484, 6);
+    const lines = tokensWords(numbers);
+    expect(lines[2]).toMatch(/^By agent/);
+    expect(lines[3]).toBe(
+      "Pauses and compactions: executors' chats paused over an hour and then paid for their whole context again 2 times, which cost $1.76 in all; planners' chats never did; the assistant's chat did so once, which cost $0.40. The assistant's chat was compacted 2 times, which cost $0.72 in all. The queue sent quiet chats 2 messages in all to keep their context stored, and the turns those messages started cost $0.05 in all.",
+    );
+    // Nothing paid and nothing sent: "never"; one message: "once".
+    const none = { n: 0, cost: 0 };
+    const nobody = { executor: none, planner: none, assistant: none };
+    expect(tokensWords({ ...numbers, pauses: nobody, compactions: nobody, warm: nobody })[3]).toBe(
+      "Pauses and compactions: executors' chats never paused over an hour and then paid for their whole context again; planners' chats never did; the assistant's chat never did. The assistant's chat was never compacted. The queue never sent a quiet chat a message to keep its context stored.",
+    );
+    expect(
+      tokensWords({ ...numbers, warm: { ...nobody, assistant: { n: 1, cost: 0.04 } } })[3],
+    ).toMatch(
+      /The queue sent a quiet chat a message once to keep its context stored, and the turn that message started cost \$0\.04\.$/,
     );
   });
 
@@ -21480,5 +21760,305 @@ else if (args[0] === "-p") {
     expect(sent(dir)).toHaveLength(1);
     expect(record(dir).given.at).toBe(at(30, 7, 2));
     expect(dailyTimers(dir).at(-1)).toBe(`daily at ${at(31, 7)}`);
+  });
+});
+
+/** plans/fewer-paid-pauses.md: a chat waiting in the middle of its work is kept warm. */
+describe("a chat waiting in the middle of its work is kept warm", () => {
+  const MIN = 60_000;
+  const stub = temp("warm-claude-");
+  const socks = join(stub, "socks");
+  let dir: string;
+  let projects: string;
+  const id = (n: number) => `c7a${n}0000-0000-0000-0000-000000000000`;
+  const [building, finished, planner, busy, asking, assistant] = [1, 2, 3, 4, 5, 6].map(id);
+  const row = (sessionId: string, pid: number, name: string, extra: object = {}) => ({
+    sessionId,
+    id: `bg-${pid}`,
+    pid,
+    name,
+    kind: "background",
+    state: "done",
+    status: "idle",
+    ...extra,
+  });
+  const rows = () =>
+    [
+      row(building, 201, "Warm Executor 1"),
+      row(finished, 202, "Warm Executor 2"),
+      row(planner, 203, "Warm Planner 1"),
+      row(busy, 204, "Warm Executor 3", { state: "working", status: "busy" }),
+      row(asking, 205, "Warm Executor 4", {
+        state: "blocked",
+        status: "waiting",
+        waitingFor: "input needed",
+      }),
+      row(assistant, 206, "Warm Assistant"),
+    ].map((one) => ({ ...one, cwd: dir }));
+  const env = () => ({
+    CLAUDE_PROJECT_DIR: dir,
+    WORKFLOW_ROOT: dir,
+    WORKFLOW_STOP_LOG: join(dir, "stops.log"),
+    WORKFLOW_WARM_LOG: join(dir, "warm.log"),
+    WORKFLOW_PROJECTS: projects,
+    WORKFLOW_STARTS_LOG: join(dir, ".claude", "starts.log"),
+    WORKFLOW_USAGE_FILE: join(dir, ".claude", "usage.json"),
+    WORKFLOW_LIVE: JSON.stringify(rows()),
+    WORKFLOW_CLAUDE: join(stub, "claude"),
+    WORKFLOW_SOCKS: socks,
+    WORKFLOW_GH: "/bin/false",
+    STUB_SENT: join(dir, "sent.log"),
+  });
+  const queue = (args: string[], input: object = {}) =>
+    execFileSync("node", [join(here, "plan-queue.mjs"), ...args], {
+      input: JSON.stringify(input),
+      encoding: "utf8",
+      env: { ...process.env, ...env() },
+    });
+  const linesOf = (file: string) =>
+    existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+  const armed = () => linesOf(join(dir, "warm.log"));
+  const sent = () => linesOf(join(dir, "sent.log")).map((line) => JSON.parse(line).args.at(-1));
+  /** The timer due by now, as its stop registered it, or one a later stop replaced (`stale`). */
+  const fire = (sessionId: string, { stale = false } = {}) => {
+    const at = Date.now() - 1;
+    const file = stateFile(sessionId);
+    const now = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+    writeFileSync(file, JSON.stringify({ ...now, warm: { pid: null, at } }));
+    return queue(["warm", "--timer", String(stale ? at - 1000 : at), sessionId]);
+  };
+  const state = (sessionId: string) => JSON.parse(readFileSync(stateFile(sessionId), "utf8"));
+  const message = (pid: number) =>
+    `Recipient: uds:${join(socks, `${pid}.sock`)}\nText:\n${KEEP_WARM.join("\n")}`;
+  /** Its last turn `minutes` ago, on Opus 5.5. */
+  const lastTurn = (sessionId: string, minutes: number) => {
+    const folder = join(projects, dir.replace(/[^a-zA-Z0-9]/g, "-"));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(
+      join(folder, `${sessionId}.jsonl`),
+      `${JSON.stringify({
+        type: "assistant",
+        timestamp: new Date(Date.now() - minutes * MIN).toISOString(),
+        message: {
+          id: "m1",
+          model: "claude-opus-5-5",
+          usage: { cache_read_input_tokens: 100_000, output_tokens: 10 },
+        },
+      })}\n`,
+    );
+  };
+  const clean = () => {
+    for (const file of ["warm.log", "sent.log", "stops.log"])
+      rmSync(join(dir, file), { force: true });
+    rmSync(join(dir, ".claude", "executor.1.lock"), { force: true });
+    for (const [sessionId, agent] of [
+      [building, "executor"],
+      [finished, "executor"],
+      [planner, "planner"],
+      [busy, "executor"],
+      [asking, "executor"],
+      [assistant, "assistant"],
+    ]) {
+      writeFileSync(stateFile(sessionId), JSON.stringify({ agent, plans: [] }));
+      lastTurn(sessionId, 55);
+    }
+  };
+
+  beforeAll(() => {
+    mkdirSync(socks);
+    for (const pid of [201, 202, 203, 204, 205, 206]) writeFileSync(join(socks, `${pid}.sock`), "");
+    writeFileSync(
+      join(stub, "claude"),
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args[0] === "-p") {
+  fs.appendFileSync(process.env.STUB_SENT, JSON.stringify({ args }) + "\\n");
+  console.log(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: [{ type: "text", text: '{"success":true}' }] }] } }));
+}
+process.exit(0);
+`,
+    );
+    chmodSync(join(stub, "claude"), 0o755);
+    dir = mkdtempSync(join(tmpdir(), "warm-"));
+    projects = mkdtempSync(join(tmpdir(), "warm-projects-"));
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    withOrigin(dir);
+    mkdirSync(join(dir, ".claude"));
+    mkdirSync(join(dir, "plans"));
+    writeFileSync(join(dir, ".claude", "workflow.md"), "---\nname: Warm\nbranch: test\n---\n");
+    writeFileSync(join(dir, ".claude", "assistant.json"), JSON.stringify({ sessionId: assistant }));
+    for (const [name, sessionId] of [
+      ["a", building],
+      ["b", busy],
+      ["c", asking],
+    ])
+      writeFileSync(
+        join(dir, "plans", `${name}.md`),
+        `# ${name}\n\n## Building, 3 December 2026, session ${sessionId}\n\nPlan only, 3 December 2026, for Javi.\n`,
+      );
+  });
+  beforeEach(clean);
+  afterAll(() => {
+    for (const sessionId of [building, finished, planner, busy, asking, assistant])
+      rmSync(stateFile(sessionId), { force: true });
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(projects, { recursive: true, force: true });
+  });
+
+  it("an executor quiet fifty minutes with its build under way is sent the keep-warm message, and a finished one is not", () => {
+    const before = Date.now();
+    queue(["stop"], { session_id: building, agent_type: "executor" });
+    expect(armed()).toEqual([expect.stringMatching(new RegExp(`^warm ${building} at \\d+$`))]);
+    const at = Number(/ at (\d+)$/.exec(armed()[0])![1]);
+    expect(Math.abs(at - (before + 50 * MIN))).toBeLessThan(MIN);
+    expect(state(building).warm.at).toBe(at);
+    // A timer a later stop replaced sends nothing (Codex C4).
+    fire(building, { stale: true });
+    expect(sent()).toEqual([]);
+    fire(building);
+    expect(sent()).toEqual([message(201)]);
+    expect(state(building).warmed).toBe(1);
+    expect(state(building).warm).toBeUndefined();
+    expect(queue([])).toContain(
+      "Warm Executor 1 [c7a10000], idle, 100k context, cold 55 min, kept warm by the queue once since it last worked",
+    );
+    // Its turn since: nothing more until it has been quiet fifty minutes again.
+    lastTurn(building, 10);
+    fire(building);
+    expect(sent()).toHaveLength(1);
+    // A finished executor: no timer at its stop, and nothing sent were one to fire.
+    queue(["stop"], { session_id: finished, agent_type: "executor" });
+    expect(armed()).toHaveLength(1);
+    fire(finished);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("a planner, a busy chat and a chat with a question open are sent no keep-warm message", () => {
+    for (const sessionId of [planner, busy, asking]) fire(sessionId);
+    expect(sent()).toEqual([]);
+    const now = Date.now();
+    const quiet = { context: 100_000, at: now - 55 * MIN, model: "claude-opus-5-5" };
+    const idle = { kind: "background", pid: 1, state: "done", status: "idle" };
+    expect(decideWarm({ row: idle, kind: "planner", on: "plans/a.md", usage: quiet, now })).toEqual(
+      { send: false, why: "only an executor and the assistant are kept warm" },
+    );
+    expect(
+      decideWarm({
+        row: { ...idle, state: "working", status: "busy" },
+        kind: "executor",
+        on: "plans/a.md",
+        usage: quiet,
+        now,
+      }),
+    ).toEqual({ send: false, why: "it is busy" });
+    expect(
+      decideWarm({
+        row: { ...idle, status: "waiting", waitingFor: "input needed" },
+        kind: "executor",
+        on: "plans/a.md",
+        usage: quiet,
+        now,
+      }),
+    ).toEqual({ send: false, why: "it is waiting for input" });
+    expect(
+      decideWarm({
+        row: { ...idle, kind: "interactive" },
+        kind: "executor",
+        on: "plans/a.md",
+        now,
+      }),
+    ).toEqual({ send: false, why: "it is not a background chat of the queue with a process" });
+    expect(
+      decideWarm({ row: idle, kind: "executor", on: "plans/a.md", usage: quiet, now }),
+    ).toEqual({ send: true });
+    // A timer that fired after the cache's hour, or with no last turn read, sends nothing (Codex C1).
+    expect(
+      decideWarm({
+        row: idle,
+        kind: "executor",
+        on: "plans/a.md",
+        usage: { ...quiet, at: now - 75 * MIN },
+        now,
+      }),
+    ).toEqual({ send: false, why: "its cache has expired already" });
+    expect(decideWarm({ row: idle, kind: "executor", on: "plans/a.md", now })).toEqual({
+      send: false,
+      why: "its last turn could not be read",
+    });
+  });
+
+  it("the open assistant chat is kept warm while it is quiet", () => {
+    queue(["stop"], { session_id: assistant, agent_type: "assistant" });
+    expect(armed()).toEqual([expect.stringMatching(new RegExp(`^warm ${assistant} at \\d+$`))]);
+    fire(assistant);
+    expect(sent()).toEqual([message(206)]);
+    // Not the open one: closing, it is sent nothing and its stop arms nothing.
+    writeFileSync(
+      stateFile(assistant),
+      JSON.stringify({ agent: "assistant", closing: { at: Date.now() } }),
+    );
+    fire(assistant);
+    expect(sent()).toHaveLength(1);
+    rmSync(join(dir, "warm.log"));
+    writeFileSync(join(dir, ".claude", "assistant.json"), JSON.stringify({ sessionId: finished }));
+    try {
+      writeFileSync(stateFile(assistant), JSON.stringify({ agent: "assistant" }));
+      queue(["stop"], { session_id: assistant, agent_type: "assistant" });
+      expect(armed()).toEqual([]);
+      fire(assistant);
+      expect(sent()).toHaveLength(1);
+    } finally {
+      writeFileSync(
+        join(dir, ".claude", "assistant.json"),
+        JSON.stringify({ sessionId: assistant }),
+      );
+    }
+  });
+
+  it("the keep-warm message stops once its turns have cost half of the rewrite", () => {
+    // Opus 5.5 writes at $8 and reads at $0.20 a million: 40 times, halved, 20.
+    expect(warmCap("claude-opus-5-5")).toBe(20);
+    expect(warmCap("claude-fable-5-2")).toBe(40);
+    writeFileSync(stateFile(building), JSON.stringify({ agent: "executor", warmed: 19 }));
+    fire(building);
+    expect(sent()).toEqual([message(201)]);
+    expect(state(building).warmed).toBe(20);
+    fire(building);
+    expect(sent()).toHaveLength(1);
+    const quiet = { context: 100_000, at: Date.now() - 55 * MIN, model: "claude-opus-5-5" };
+    const idle = { kind: "background", pid: 1, state: "done", status: "idle" };
+    expect(
+      decideWarm({ row: idle, kind: "executor", on: "plans/a.md", usage: quiet, warmed: 20 }),
+    ).toEqual({
+      send: false,
+      why: "the 20 keep-warm turns in a row have cost half of writing its context again",
+    });
+    expect(
+      decideWarm({
+        row: idle,
+        kind: "executor",
+        on: "plans/a.md",
+        usage: { ...quiet, model: "claude-fable-5-2" },
+        warmed: 39,
+      }),
+    ).toEqual({ send: true });
+  });
+
+  it("a prompt that is not the keep-warm message starts the count again", () => {
+    const warm = `Another Claude session sent a message:\n<cross-session-message from="uds:/tmp/q.sock">\n${KEEP_WARM.join("\n")}\n</cross-session-message>`;
+    writeFileSync(stateFile(building), JSON.stringify({ agent: "executor", warmed: 20 }));
+    queue(["prompt"], { session_id: building, agent_type: "executor", prompt: warm });
+    expect(state(building).warmed).toBe(20);
+    queue(["prompt"], { session_id: building, agent_type: "executor", prompt: "Go on." });
+    expect(state(building).warmed).toBeUndefined();
+    fire(building);
+    expect(sent()).toEqual([message(201)]);
+    // The assistant's chat the same, at any prompt but the message.
+    writeFileSync(stateFile(assistant), JSON.stringify({ agent: "assistant", warmed: 20 }));
+    queue(["prompt"], { session_id: assistant, agent_type: "assistant", prompt: warm });
+    expect(state(assistant).warmed).toBe(20);
+    queue(["prompt"], { session_id: assistant, agent_type: "assistant", prompt: "Heartbeat." });
+    expect(state(assistant).warmed).toBeUndefined();
   });
 });

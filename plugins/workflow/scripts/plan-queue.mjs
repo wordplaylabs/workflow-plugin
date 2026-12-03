@@ -125,7 +125,15 @@ import {
   sessionAgent,
   slotsWritten,
 } from "./project.mjs";
-import { costWords, inputsOf, measure, measureFile, priceOf } from "./cost.mjs";
+import {
+  KEEP_WARM,
+  costWords,
+  inputsOf,
+  isKeepWarm,
+  measure,
+  measureFile,
+  priceOf,
+} from "./cost.mjs";
 import { briefPaths, noteSeen, seenIn, seenOf } from "./seen.mjs";
 import { isDay, timesOf, timesWords } from "./times.mjs";
 import { nextReview, reviewDue, tokensOf, tokensWords } from "./tokens.mjs";
@@ -1379,6 +1387,8 @@ export function sessionsOf(
           "",
         // When its end timer fires, if it is left quiet.
         endsAt: state?.end?.at || 0,
+        // The keep-warm messages sent it in a row (decisions.md#kept-warm).
+        warmed: state?.warmed || 0,
         // Why its Stop hook kept it for the work it took.
         kept: state?.kept || null,
         // What it read or wrote of each file, by its tool hook
@@ -1482,7 +1492,7 @@ function endsWords(one, now = Date.now()) {
  * usage: over the warm ceiling `ceilingFor` works out for the row's agent with
  * what it shares (`shared`, 0 when no work is in hand), said with the work it
  * shares it with (decisions.md#shared-is-what-is-held, `sharedWith`). The
- * assistant's ceiling is its `fallback`, the project's `reuse.assistant`,
+ * assistant's ceiling is its `fallback`, its window (`assistantCeiling`),
  * past which a chat with no window is replaced by a copy with one, the window
  * it is compacted at (decisions.md#one-chat).
  */
@@ -1505,6 +1515,10 @@ export function usageWords(one, now = Date.now()) {
   return [
     `${kTokens(context)} context`,
     age <= WARM ? "warm" : `cold ${Math.round(age / MINUTE)} min`,
+    // decisions.md#kept-warm.
+    one.warmed > 0
+      ? `kept warm by the queue ${one.warmed === 1 ? "once" : `${one.warmed} times`} since it last worked`
+      : "",
     one.sharedWith && one.shared >= 500
       ? `shares ${kTokens(one.shared)} with ${one.sharedWith}`
       : "",
@@ -1864,9 +1878,59 @@ export function ceilingFor({
       : `the ceiling of ${kTokens(ceiling)} worked out here (fresh start ${kTokens(start)}, ${turns} turns, ${kTokens(shared)} shared, ${price.name} prices)`,
   };
 }
+/**
+ * What Claude Code 2.1.335 was measured to compact under the auto-compact
+ * window, in all 84 compactions measured (decisions.md#compaction-window).
+ */
+export const WINDOW_RESERVE = 52_000;
+/** The compactions measured in a project before its assistant's window is worked out from them. */
+const WINDOW_HISTORY = 5;
+
+/**
+ * **The assistant chat's window, worked out from its compactions**
+ * (decisions.md#compaction-window): compacting late reads a larger context
+ * at every turn, early writes the compaction more often; the cost a turn is
+ * least where the chat compacts at `left + sqrt(2 x (write / read) x written
+ * x growth)`, `left` what a compaction leaves, `written` what it writes
+ * again, `growth` the tokens a turn adds, at `model`'s prices. The window is
+ * that point plus `WINDOW_RESERVE`, to the thousand, at least
+ * `WINDOW_LEAST`, at most `REUSE_CAP`.
+ */
+export function windowFor({ left = 0, written = 0, growth = 0, model = "" }) {
+  const { price } = priceOf(model);
+  const at = left + Math.sqrt(2 * (price.write / price.read) * written * growth);
+  return Math.min(
+    REUSE_CAP,
+    Math.max(WINDOW_LEAST, Math.round((at + WINDOW_RESERVE) / 1000) * 1000),
+  );
+}
+
+/**
+ * The assistant chat's ceiling, its window: worked out by `windowFor` once
+ * the summary holds `WINDOW_HISTORY` compactions, the project file's
+ * `reuse.assistant` until then.
+ */
+export function assistantCeiling(inputs = reuseNow(), fallback = proj().reuse.assistant) {
+  return windowMeasured(inputs) ? windowFor(inputs.assistant) : fallback;
+}
+
+/** Whether the summary holds the compactions the assistant's window is worked out from. */
+function windowMeasured(inputs = reuseNow()) {
+  const measured = inputs?.assistant;
+  return Boolean(measured?.compactions >= WINDOW_HISTORY && measured.growth > 0);
+}
+
 /** The prompt cache's life, and how long before its end a context counts as cold. */
 const CACHE_TTL = 60 * MINUTE;
 const WARM = CACHE_TTL - 5 * MINUTE;
+/**
+ * When a chat in the middle of its work is sent the keep-warm message after
+ * its last stop: the cache's hour less ten minutes for a loaded machine
+ * (decisions.md#kept-warm); a last turn under `QUIET` old is a chat that
+ * worked since.
+ */
+const KEEP_AT = CACHE_TTL - 10 * MINUTE;
+const QUIET = KEEP_AT - MINUTE;
 /** How long a planner's question holds its plan from the executor ("Asked once"). */
 export const ANSWER_WINDOW = 30 * MINUTE;
 /**
@@ -2033,7 +2097,9 @@ export function reuseInputs({
       continue;
     }
     const old = rows[id];
-    if (old && old.mtime === stat.mtimeMs && old.size === stat.size) {
+    // An assistant's row measured before its compactions were is read again.
+    const whole = !/assistant$/.test(old?.agent || "") || Array.isArray(old.compacts);
+    if (old && old.mtime === stat.mtimeMs && old.size === stat.size && whole) {
       next[id] = old;
       continue;
     }
@@ -2543,6 +2609,56 @@ export function decideEnd({
   if (!force && usage && usage.at && now - usage.at <= WARM)
     return { end: false, why: "its cache is still warm" };
   return { end: true };
+}
+
+/**
+ * **A chat waiting in the middle of its work is kept warm**
+ * (decisions.md#kept-warm), decided from facts alone when its keep-warm timer
+ * fires: a background chat with a process, idle (no turn, question or prompt
+ * open), an executor with a plan under way (`on`) or the open assistant chat
+ * (`open`), whose last turn (`usage.at`) is at least `QUIET` old and under
+ * the cache's hour, and whose
+ * keep-warm messages sent in a row (`warmed`) are under the cap: its model's
+ * write price over its read price, halved, so those turns cost at most half
+ * of writing the context again. `{ send: true }` or `{ send: false, why }`.
+ */
+export function decideWarm({
+  row,
+  kind = "",
+  on = "",
+  open = false,
+  usage = null,
+  warmed = 0,
+  model = "",
+  now = Date.now(),
+}) {
+  if (!row || row.kind !== "background" || !row.pid)
+    return { send: false, why: "it is not a background chat of the queue with a process" };
+  if (statusOf(row) !== "idle") return { send: false, why: `it is ${statusOf(row)}` };
+  if (kind === "executor" && !on) return { send: false, why: "it has no build under way" };
+  if (kind === "assistant" && !open)
+    return { send: false, why: "it is not the open assistant chat" };
+  if (kind !== "executor" && kind !== "assistant")
+    return { send: false, why: "only an executor and the assistant are kept warm" };
+  if (!usage?.at) return { send: false, why: "its last turn could not be read" };
+  if (now - usage.at < QUIET)
+    return { send: false, why: "it took a turn since its timer was armed" };
+  // A timer that fired late (a machine asleep) finds the cache gone: a turn
+  // now would pay the write it was to save (Codex C1).
+  if (now - usage.at >= CACHE_TTL) return { send: false, why: "its cache has expired already" };
+  if (warmed >= warmCap(model || usage?.model))
+    return {
+      send: false,
+      why: `the ${warmed} keep-warm turns in a row have cost half of writing its context again`,
+    };
+  return { send: true };
+}
+
+/** The keep-warm messages sent in a row before they stop: write over read price, halved. */
+export function warmCap(model) {
+  const { price } = priceOf(model);
+  // Rounded first: 8 / 0.2 is not quite 40 in floating point.
+  return Math.floor(Math.round((price.write / price.read) * 1000) / 2000);
 }
 
 /**
@@ -3768,6 +3884,120 @@ function launchTimer(sessionId, at) {
   );
 }
 
+/** The command line of `sessionId`'s keep-warm timer. */
+const warmTimer = (sessionId) =>
+  new RegExp(`plan-queue\\.mjs warm --timer .*${sessionId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+
+/**
+ * **The keep-warm timer, armed at the stop of a chat in the middle of its
+ * work** (decisions.md#kept-warm): `plan-queue.mjs warm --timer <at>
+ * <sessionId>`, `KEEP_AT` on, its pid and time in the session's state as
+ * `warm`, the one before killed, as `armEnd` arms the end timer. `keep` false,
+ * a chat that does not qualify at its stop, kills the one before and arms none.
+ */
+function armWarm(sessionId, live = null, { keep = true, at = Date.now() + KEEP_AT } = {}) {
+  const row = live?.find((r) => r.sessionId === sessionId);
+  if (row && row.kind !== "background") return;
+  const statePath = files.state(sessionId);
+  const state = readJson(statePath) || {};
+  if (!keep && !state.warm) return;
+  killTimer(state.warm?.pid, warmTimer(sessionId));
+  const { warm: _warm, ...rest } = state;
+  writeJson(statePath, keep ? { ...rest, warm: { pid: launchWarm(sessionId, at), at } } : rest);
+}
+
+/**
+ * Starts `plan-queue.mjs warm --timer <at> <sessionId>`, detached; its pid,
+ * or null in the tests, whose `WORKFLOW_WARM_LOG` records it, and which launch
+ * none with only `WORKFLOW_STOP_LOG`.
+ */
+function launchWarm(sessionId, at) {
+  if (process.env.WORKFLOW_WARM_LOG) {
+    appendFileSync(process.env.WORKFLOW_WARM_LOG, `warm ${sessionId} at ${at}\n`);
+    return null;
+  }
+  if (process.env.WORKFLOW_STOP_LOG) return null;
+  return detached(
+    process.execPath,
+    [join(here, "plan-queue.mjs"), "warm", "--timer", String(at), sessionId],
+    { ...process.env, WORKFLOW_ROOT: root },
+  );
+}
+
+/**
+ * Whether `sessionId` is the open assistant chat (decisions.md#kept-warm):
+ * the one the queue's record names, not marked to be copied nor closing.
+ */
+function openAssistant(sessionId, state = readState(sessionId)) {
+  const record = readJson(files.assistant());
+  return Boolean(
+    record?.sessionId &&
+    sameSession(record.sessionId, sessionId) &&
+    !copying(sessionId) &&
+    !state?.closing,
+  );
+}
+
+/**
+ * **The keep-warm timer fires** (decisions.md#kept-warm): `decideWarm` on the
+ * chat's live row, its state, its plan under way and its transcript; sent, the
+ * keep-warm message goes through `relay` to `addressOf`'s address and
+ * `warmed` grows by one. A timer whose `at` is not the registration's is
+ * one a later stop replaced, and does nothing; the registration is cleared
+ * either way, and no timer is armed again: the chat's next stop arms one.
+ */
+function keepWarm(sessionId, at) {
+  const state = readState(sessionId);
+  // A timer a later stop replaced or took away sends nothing (Codex C4).
+  if (state.warm?.at !== at) return;
+  const { warm: _warm, ...rest } = state;
+  writeJson(files.state(sessionId), rest);
+  const live = liveSessions({ fresh: true });
+  const row = live?.find((one) => sameSession(one.sessionId, sessionId));
+  if (!row) return;
+  const kind = state.agent || parseName(row.name || "")?.kind || "";
+  const on =
+    kind === "executor"
+      ? readPlans(join(root, "plans"), liveIds(live)).find(
+          (p) => p.state === "building" && sameSession(p.session, sessionId),
+        )?.path || ""
+      : "";
+  const usage = sessionUsage(transcriptOf(row));
+  const verdict = decideWarm({
+    row,
+    kind,
+    on,
+    open: kind === "assistant" && openAssistant(sessionId, state),
+    usage,
+    warmed: state.warmed || 0,
+    model: usage?.model,
+  });
+  if (!verdict.send) return;
+  const address = addressOf(row, liveAll || live);
+  if (!address) return;
+  // Counted before the send, so the turn it starts, whose hooks write the
+  // state they read, never writes back the count before it (/code-review).
+  const count = (by) =>
+    writeJson(files.state(sessionId), {
+      ...readState(sessionId),
+      warmed: Math.max(0, (readState(sessionId).warmed || 0) + by),
+    });
+  count(1);
+  if (!relay(address, KEEP_WARM.join("\n")).ok) count(-1);
+}
+
+/**
+ * The count of keep-warm messages in a row starts again at a prompt of
+ * another kind (decisions.md#kept-warm).
+ */
+function promptWarmed(sessionId, prompt) {
+  if (isKeepWarm(prompt)) return;
+  const state = readJson(files.state(sessionId));
+  if (!state?.warmed) return;
+  const { warmed: _warmed, ...rest } = state;
+  writeJson(files.state(sessionId), rest);
+}
+
 /**
  * **The copy's mark and timer are the queue's own**
  * (decisions.md#one-chat): `.claude/assistant.copy.json`, `{ sessionId, at,
@@ -3948,6 +4178,17 @@ function endSession(
       return {
         ended: true,
         line: `Ended ${who}: past its ceiling; ${other.name} [${String(other.sessionId).slice(0, 8)}] is the open chat.`,
+      };
+    }
+    // **A window is never lowered by a copy** (decisions.md#compaction-window):
+    // the window worked out may have changed since the mark (Codex C2); it
+    // blocks only a copy's start, not the stop beside another open chat (/code-review).
+    const had = readState(sessionId).window;
+    if (had && !(assistantWindow() > had)) {
+      dropCopy(sessionId);
+      return {
+        ended: false,
+        line: `Not ended: ${who}, its window is as large as the one worked out now, so no copy of it is started.`,
       };
     }
     // A start refused (paused, usage, an unread list) or a launch that
@@ -7187,7 +7428,7 @@ export function list({ all = false, live, related = true, readers = null } = {})
     ? sessionsOf("assistant", live, locks, {
         trees,
         plans,
-        fallback: proj().reuse.assistant,
+        fallback: assistantCeiling(),
       }).filter((one) => one.status !== "not running")
     : [];
   if (assistants.length) out.push(sessionsLine("assistant", assistants));
@@ -8646,6 +8887,7 @@ function plannerHook(mode, input, sessionId, statePath) {
       ...(taking ? { brief: named } : {}),
       ...(found?.read ? { relatedSaid: [...said, named] } : {}),
     });
+    promptWarmed(sessionId, input.prompt);
     const listing = listingFor(sessionId, readState(sessionId), live);
     const lines = listing ? [listing] : [];
     if (tired)
@@ -9113,15 +9355,15 @@ const AGAIN_BUSY = MINUTE;
 /** How soon a copy refused or failed, or the chats unread, is tried again. */
 const AGAIN_LATER = 10 * MINUTE;
 /** Claude Code's least auto-compact window, and the first version with `--autocompact`. */
-const WINDOW_LEAST = 100_000;
+export const WINDOW_LEAST = 100_000;
 const WINDOW_SINCE = [2, 1, 221];
 
 /**
  * **The assistant chat's auto-compact window** (decisions.md#one-chat): its
- * ceiling, never under Claude Code's least; 0 when the Claude Code the launch
+ * ceiling (`assistantCeiling`), never under Claude Code's least; 0 when the Claude Code the launch
  * runs reads as older than the flag. Unread, the flag is passed.
  */
-export function assistantWindow(ceiling = proj().reuse.assistant, installed = launchVersion()) {
+export function assistantWindow(ceiling = assistantCeiling(), installed = launchVersion()) {
   const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(installed || "");
   if (parts) {
     const [major, minor, patch] = parts.slice(1).map(Number);
@@ -9253,7 +9495,9 @@ function armSoon(sessionId, live) {
 /**
  * **A chat over its ceiling with no window is replaced by a copy**
  * (decisions.md#one-chat): for the open assistant chat, a background one,
- * whose context is over `reuse.assistant` and whose state has no `window`,
+ * whose context is over its ceiling (`assistantCeiling`) and whose state has
+ * no `window`, or whose `window` is under four fifths of the one worked out
+ * now (decisions.md#compaction-window), never lowered by a copy,
  * the copy's mark is written (`armCopyTimer`), over any other, with its
  * timer twenty seconds on, where `endSession` starts the copy; a timer of
  * the mark's still alive is left to fire, brought forward only by
@@ -9264,13 +9508,21 @@ function armSoon(sessionId, live) {
 function armCopy(sessionId, { live, usage, dry = false, forward = false }) {
   if (!live) return "";
   const state = readJson(files.state(sessionId)) || {};
-  if (state.window) return "";
+  const ceiling = assistantCeiling();
+  // Only a window worked out from compactions replaces one (Codex C6).
+  if (state.window && !(windowMeasured() && state.window < 0.8 * ceiling)) return "";
   const row = live.find((one) => one.sessionId === sessionId);
   if (!row || row.kind !== "background" || !isSession("assistant", row)) return "";
   if (copyTarget(live)?.sessionId !== sessionId) return "";
+  if (state.window) {
+    const window = assistantWindow();
+    if (!(window > state.window)) return "";
+    if (!dry) armCopyTimer(sessionId, Date.now() + COPY_SOON, { forward });
+    const at = (n) => kTokens(n - WINDOW_RESERVE);
+    return `${chatWords(row)} is set to be compacted (summarized and shortened) each time its context reaches ${at(state.window)} tokens. From how much each of that chat's earlier compactions kept and what each cost, the queue works out that compacting at ${at(window)} tokens would cost less over time. The queue makes the change itself: when that chat is between turns, the queue starts a copy of it and then the queue stops the chat it copied. The copy keeps the conversation as it stands, is compacted at ${at(window)} tokens from then on, and tells the owner in one line that it is the chat to write in.`;
+  }
   // The transcript is read last, `usage` a function to read it, and no copy
   // is armed without a window to start it with (Codex C2).
-  const ceiling = proj().reuse.assistant;
   const used = typeof usage === "function" ? usage() : usage;
   if (!(used?.context > ceiling) || !assistantWindow()) return "";
   if (!dry) armCopyTimer(sessionId, Date.now() + COPY_SOON, { forward });
@@ -9396,6 +9648,7 @@ function hook(mode, input) {
   // reaches it** (decisions.md#one-chat): any prompt but a heartbeat, his or
   // another chat's, gets the line naming the open chat alone.
   if (mode === "prompt" && kindOf(input) === "assistant") {
+    promptWarmed(sessionId, input.prompt);
     const heartbeat = String(input.prompt || "").trim() === HEARTBEAT;
     const record = readJson(files.assistant());
     if (!heartbeat && record?.sessionId && !sameSession(record.sessionId, sessionId)) {
@@ -9432,7 +9685,9 @@ function hook(mode, input) {
     const record = readJson(files.assistant());
     const usage = sessionUsage(input.transcript_path);
     const earlier = record && !sameSession(record.sessionId, sessionId);
-    if (earlier || usage?.context > proj().reuse.assistant) {
+    const ceiling = assistantCeiling();
+    const window = readJson(files.state(sessionId))?.window;
+    if (earlier || usage?.context > ceiling || (window < 0.8 * ceiling && windowMeasured())) {
       const live = liveSessions();
       if (earlierOf(sessionId, live, record)) {
         // Marked, so a list unread when its timer fires is tried again (Codex C5).
@@ -9441,6 +9696,8 @@ function hook(mode, input) {
         armSoon(sessionId, live);
       } else armCopy(sessionId, { live, usage, forward: true });
     }
+    // **The open chat is kept warm while it is quiet** (decisions.md#kept-warm).
+    armWarm(sessionId, null, { keep: openAssistant(sessionId) });
     // **Ready plans never wait with no executor**
     // (decisions.md#plans-reach-an-executor): its cheap gate reads no
     // sessions unless a plan is ready and the lock is free.
@@ -9584,6 +9841,7 @@ function hook(mode, input) {
   }
   const live = liveSessions();
   if (mode === "prompt") {
+    promptWarmed(sessionId, input.prompt);
     copyFromPrompt(live);
     // **The checkout is for reading** (decisions.md#executors-in-worktrees): an
     // executor's chat opened anywhere but its worktree builds nothing.
@@ -9616,7 +9874,8 @@ function hook(mode, input) {
       return;
     }
     // An executor the owner started by hand has no `Executor n` name; this marks it.
-    if (state.agent !== "executor") writeJson(statePath, { ...state, agent: "executor" });
+    if (state.agent !== "executor")
+      writeJson(statePath, { ...readState(sessionId), agent: "executor" });
     const listing = listingFor(sessionId, { ...state, agent: "executor" }, live);
     if (listing) hookOutput("UserPromptSubmit", listing);
     return;
@@ -9650,6 +9909,7 @@ function hook(mode, input) {
     // does not block arms the end timer.
     if (lockHeldByOther(lock, sessionId, () => holderAlive(lock, live))) {
       armEnd(sessionId, live);
+      armWarm(sessionId, live, { keep: false });
       return;
     }
     const plans = readPlans(join(root, "plans"), liveIds(live));
@@ -9756,8 +10016,12 @@ function hook(mode, input) {
     });
     // A plan claimed and not named goes back to the queue.
     if (waiting.length && !decision?.kept && !decision?.retire) unclaim(waiting[0].path, sessionId);
+    // **A build waiting in the middle of its work is kept warm**
+    // (decisions.md#kept-warm).
+    const warm = Boolean(current) && !state.retired;
     if (!decision) {
       armEnd(sessionId, live);
+      armWarm(sessionId, live, { keep: warm });
       // A retired session whose successor's start was refused, deferred or died
       // hands on at its next stop (decisions.md#plans-reach-an-executor).
       const net = state.retired ? startOnReady() : "";
@@ -9777,6 +10041,7 @@ function hook(mode, input) {
       state.told.push(...decision.told);
       writeJson(statePath, state);
       armEnd(sessionId, live);
+      armWarm(sessionId, live, { keep: warm });
       hookOutput("Stop", decision.context);
       return;
     }
@@ -9787,6 +10052,7 @@ function hook(mode, input) {
     const why = decision.handover ? `${decision.handover.path} was handed over` : decision.why;
     const said = start(paths, { replace: sessionId, why });
     armEnd(sessionId, live);
+    armWarm(sessionId, live, { keep: false });
     const started = /was started on/.test(said);
     hookOutput(
       "Stop",
@@ -10781,14 +11047,23 @@ export function assistantChat(
   )[0];
   if (!row) return null;
   const ran = stateOf(row.sessionId)?.agent === "assistant";
+  return { row, address: addressOf(row, all, socks), agent: ran };
+}
+
+/**
+ * The address a message reaches a chat's row at: its process's socket, or
+ * its name when no other chat with a process on the machine (`all`) has it,
+ * else "".
+ */
+export function addressOf(row, all, socks = process.env.WORKFLOW_SOCKS || "/tmp/cc-socks") {
   const sock = join(socks, `${row.pid}.sock`);
+  if (existsSync(sock)) return `uds:${sock}`;
   // A stopped row stays listed for weeks and takes no message, so it does not
   // share the name (plans/assistant-chat-counts-live-rows.md).
   const alone =
     (all || []).filter((one) => one.name === row.name && statusOf(one) !== "not running").length ===
     1;
-  const address = existsSync(sock) ? `uds:${sock}` : alone ? row.name : "";
-  return { row, address, agent: ran };
+  return alone ? row.name : "";
 }
 
 /**
@@ -12886,6 +13161,24 @@ export function main(args = process.argv.slice(2)) {
         rest.filter((a) => a !== "--now"),
         { immediate: rest.includes("--now") },
       )}\n`,
+    );
+    return;
+  }
+  // **The keep-warm timer** (decisions.md#kept-warm): its wait, then
+  // `keepWarm`, printing nothing.
+  if (mode === "warm") {
+    const at = rest.indexOf("--timer");
+    if (at < 0) return refuse("warm is the keep-warm timer's: warm --timer <at> <session id>");
+    const sessionId = rest.filter((_, i) => i !== at && i !== at + 1)[0];
+    setTimeout(
+      () => {
+        try {
+          if (sessionId) keepWarm(sessionId, Number(rest[at + 1]));
+        } catch {
+          // A timer that fails sends nothing: one miss costs one rewrite.
+        }
+      },
+      Math.max(0, Number(rest[at + 1]) - Date.now()),
     );
     return;
   }

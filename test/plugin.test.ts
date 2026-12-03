@@ -6042,7 +6042,11 @@ describe("the token review in the docs", () => {
       "**A small build runs the plan review alone.** Once a plan's work is committed, the executor runs `plans reviews <start> plans/<topic>.md`,",
     );
     expect(handbook).toContain(
-      "A small build runs every review the list names but `code-review` and `codex`: the plan review, and a plugin skill the list names, such as `writing:review`; any other build runs the whole list,",
+      "A small build runs every review the `reviews` key names but `code-review` and `codex`: the plan review, and a plugin skill the list names, such as `writing:review`; any other build runs the whole list,",
+    );
+    // plans/reviews-read-worktree-lists.md: which project file the lists come from.
+    expect(handbook).toContain(
+      "when no changed path matches a `ui` or a `sensitive` glob of the checkout's project file or of the one in the build's own worktree, so a glob the build adds in its own commits counts, and one it drops still counts;",
     );
     expect(handbook).toContain(
       "**A second model reviews a plan's diff.** Codex reads the branch in a throwaway worktree",

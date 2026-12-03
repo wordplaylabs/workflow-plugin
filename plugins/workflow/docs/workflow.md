@@ -1140,8 +1140,9 @@ response, and cuts a command's long output before it comes back.
 
 **A small build runs the plan review alone.** Once a plan's work is
 committed, the executor runs `plans reviews <start> plans/<topic>.md`,
-`<start>` being the commit the plan's branch was taken at. The command
-decides from the diff which of the reviews the project file's `reviews`
+`<start>` being the commit just before the plan's own first commit, as
+step 2 of push.md's "Before the push" gives it, resumed plans included,
+so the diff holds this plan's commits alone. The command decides from the diff which of the reviews the project file's `reviews`
 key names the build runs (`plan`, the review of the diff against the
 plan; `code-review`, Claude Code's `/code-review` skill; `codex`, the
 second model below) and prints one line, beginning `Reviews:`, that
@@ -1149,10 +1150,12 @@ names them; the executor runs those. A build is small when it changes 30
 lines or fewer, added and deleted together, `plans/`, lockfiles and
 `*.snap` files not counted; when every file it changes is text, none of
 them binary such as an image; when no changed path matches a `ui` or a
-`sensitive` glob of the project file; and when its plan's "The words"
+`sensitive` glob of the checkout's project file or of the one in the
+build's own worktree, so a glob the build adds in its own commits
+counts, and one it drops still counts; and when its plan's "The words"
 section has no table row, so the plan changes no string a person reads.
-A small build runs every review the list names but `code-review` and
-`codex`: the plan review, and a plugin skill the list names, such as
+A small build runs every review the `reviews` key names but
+`code-review` and `codex`: the plan review, and a plugin skill the list names, such as
 `writing:review`; any other build runs the whole list, as does one whose
 diff or plan cannot be read. A list without `plan`, or with neither of
 the other two, is run as it is, whatever the size. "Built" carries the

@@ -5642,7 +5642,9 @@ export function roomIn(plans = [], number, path = "") {
  * its branch was taken at, in the one line the executor follows and "Built"
  * carries. The diff is read where the command runs, the executor's worktree,
  * when that is the queue's checkout or one of its worktrees; else in the
- * checkout. `{ said, status }`; refusals are `main`'s.
+ * checkout. The `ui` and `sensitive` globs are the checkout's project file's
+ * and that worktree's together, so a build that adds a glob is sorted by it
+ * and none drops one; the `reviews` list stays the checkout's. `{ said, status }`; refusals are `main`'s.
  */
 function reviewsCommand([start, plan]) {
   const here = (() => {
@@ -5661,7 +5663,17 @@ function reviewsCommand([start, plan]) {
   } catch {
     // Unread: every review runs, and the line says why.
   }
-  const result = reviewsOf({ root: here, start, planText, project: proj() });
+  // The checkout's globs and the worktree's together: a build adds a glob to
+  // a list in its own commit and is sorted by it, and one that drops a glob,
+  // or leaves its file unreadable, loosens nothing (/code-review).
+  const own = here === root ? proj() : project(here);
+  const both = (key) => [...new Set([...proj()[key], ...own[key]])];
+  const result = reviewsOf({
+    root: here,
+    start,
+    planText,
+    project: { reviews: proj().reviews, ui: both("ui"), sensitive: both("sensitive") },
+  });
   return { said: reviewsWords(result, { start, plan: path }), status: 0 };
 }
 

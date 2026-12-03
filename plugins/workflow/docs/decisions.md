@@ -1752,8 +1752,13 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   change by what it needs. A command, not an agent, sorts the build,
   so the rule is tested and "Built" records it. The day's fixes get no
   review together: the code review gives ten findings a run at most,
-  and 29 sampled fixes got 44 fixed from their own.
-  plans/reviews-by-value.md.
+  and 29 sampled fixes got 44 fixed from their own. The `ui` and
+  `sensitive` globs are the checkout's and the build's own worktree's
+  together, so a build that adds a path to one is sorted by it and one
+  that drops a glob, or breaks its file, loosens nothing (3 December:
+  the checkout's file alone sorted such a build by the old list in a
+  project that added a sensitive folder). plans/reviews-by-value.md,
+  plans/reviews-read-worktree-lists.md.
 - `second-model` **A second model reviews a plan's diff, but a small
   build's, and never gates.** (Javi, 3 December) A model that did not
   write the code finds what the writer's reviews share a blind spot

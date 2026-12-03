@@ -22691,6 +22691,51 @@ describe("plans reviews", () => {
     );
   });
 
+  it("plans reviews in an executor's worktree adds the ui and sensitive lists of that worktree's project file to the checkout's", () => {
+    const dir = repoWith();
+    const path = plan(dir);
+    const tree = join(temp("queue-reviews-tree-"), "executor-1");
+    g(dir, "worktree", "add", "-q", "-b", "work", tree, "HEAD");
+    const inTree = (args: string[]) =>
+      spawnSync("node", [join(here, "plan-queue.mjs"), "reviews", ...args], {
+        cwd: tree,
+        input: "",
+        encoding: "utf8",
+        env: { ...process.env, CLAUDE_PROJECT_DIR: tree, WORKFLOW_ROOT: tree, WORKFLOW_LIVE: "[]" },
+      }).stdout;
+    // The build adds a folder to the sensitive list in its own commit, a list
+    // the checkout's file does not have yet.
+    const project = readFileSync(join(tree, ".claude", "workflow.md"), "utf8");
+    const listed = project.replace("---\n", '---\nsensitive:\n  - "db/**"\n');
+    const start = build(tree, { ".claude/workflow.md": listed, "db/a.sql": lines(3) });
+    expect(inTree([start, path])).toBe(
+      `${every}5 lines added or deleted in 2 files, and db/a.sql is listed as sensitive (the sensitive list in .claude/workflow.md).\n`,
+    );
+    // So is a path the worktree's file alone lists as ui.
+    const shown = readFileSync(join(tree, ".claude", "workflow.md"), "utf8");
+    const onScreen = build(tree, {
+      ".claude/workflow.md": shown.replace("---\n", '---\nui:\n  - "src/**"\n'),
+      "src/b.js": lines(3),
+    });
+    expect(inTree([onScreen, path])).toBe(
+      `${every}5 lines added or deleted in 2 files, and src/b.js is part of what a user sees on screen (the ui list in .claude/workflow.md).\n`,
+    );
+    // A glob only the checkout's file lists still counts: a build's file
+    // that drops it, breaks it or is gone loosens nothing.
+    writeFileSync(
+      join(dir, ".claude", "workflow.md"),
+      project.replace("---\n", '---\nsensitive:\n  - "lib/**"\n'),
+    );
+    const kept = build(tree, {
+      ".claude/workflow.md": "---\nui: [unclosed\n---\n",
+      "lib/c.js": lines(3),
+    });
+    const loosened = `${every}10 lines added or deleted in 2 files, and lib/c.js is listed as sensitive (the sensitive list in .claude/workflow.md).\n`;
+    expect(inTree([kept, path])).toBe(loosened);
+    rmSync(join(tree, ".claude", "workflow.md"));
+    expect(inTree([kept, path])).toBe(loosened);
+  });
+
   it("plans reviews leaves a project without the plan review as it is", () => {
     const dir = repoWith("reviews:\n  - code-review\n");
     const path = plan(dir);

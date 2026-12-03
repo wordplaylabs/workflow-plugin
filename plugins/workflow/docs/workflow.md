@@ -353,11 +353,22 @@ written.
   A later plan joins an open pull request, however many plans it
   holds: the description is written again, its screenshots attached with `gh pr edit --attach`, and nothing
   is posted. (decisions.md#joined-pull-request)
-- **A fix** (`Lands: fix.`): no decision; it goes into the day's fixes
-  pull request, with its tests and any doc line that only records how
-  the product already works, and one whose commit decides something, a
-  change to what a person sees or does that no rule settles or to a rule
-  with a person's name, lands as a topic of its own. (decisions.md#fix-landing)
+- **A fix** (`Lands: fix.`): where a plan lands when it joins no open
+  pull request and no topic `plans` lists: the day's fixes pull
+  request. Such a plan gets a topic of its own in two cases. One:
+  the owner will foreseeably want to look at it alone and give his
+  opinion, or to try it locally, before it merges. The other: it has an
+  `Issue` line, since its issue tells the people there that the plan
+  is built as a draft pull request. A decision in its "Decided" is no
+  reason for a topic of its own, and neither is a change a person sees:
+  a label's wording, a removed detail, a bug's fix and a change to
+  tests are fixes, since trying them once merged is enough. The author
+  of the `Lands` line judges and the executor follows the line. A
+  project sets another bar in place of the first case by saying, under
+  `## Pull requests` in its file, which plans get a pull request of
+  their own; a heading that says only how related plans group leaves
+  this bar standing.
+  (decisions.md#fix-landing)
 - **A fix wanted now** (`Lands: fix, now.`, on the owner's word only):
   pushed straight to the branch, its `run` read, and listed in the day's
   fixes. (decisions.md#fix-now-landing)
@@ -393,8 +404,8 @@ the queue never pushes to another's branch. To rest on a pull request is
 to use what it adds; landing in it, the plan's `Lands` is that pull
 request's topic. Without the heading, a plan resting on the queue's own
 pull request marked ready is stacked on it, and one that shares files
-with an open pull request gets a `Related` line and a pull request of
-its own. (decisions.md#stack-only-on-use,
+with an open pull request gets a `Related` line and lands by the test
+of "A fix". (decisions.md#stack-only-on-use,
 decisions.md#pull-requests-heading)
 
 **A pull request takes every related plan.** A plan that would land

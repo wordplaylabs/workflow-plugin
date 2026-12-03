@@ -336,11 +336,12 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
 - `land-by-pull-request` **With `land: pull-request`, a plan lands by its
   `Lands` line: a topic's pull request, the day's fixes or straight to
   the branch.** (Javi, 30 October) A pull request per topic, opened once
-  nothing more of the topic is queued; the fixes, with no decision, one
-  pull request a day; one wanted at once straight to the branch.
-  plans/land-by-pull-request.md, plans/pull-requests-by-topic.md,
-  plans/topic-opens-when-nothing-waits.md,
-  plans/topic-first-pull-request-five.md.
+  nothing more of the topic is queued; the fixes, what the owner need
+  not judge alone, one pull request a day; one wanted at once straight
+  to the branch. plans/land-by-pull-request.md,
+  plans/pull-requests-by-topic.md, plans/topic-opens-when-nothing-waits.md,
+  plans/topic-first-pull-request-five.md,
+  plans/decision-no-longer-makes-a-topic.md.
   - ~~One pull request per plan.~~ (Javi, 28 October; made nine in a
     day)
 - `topic-landing` **A topic's plans are built on one branch, pushed after
@@ -412,19 +413,33 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   - ~~A later plan joins an open pull request: the description is
     written again and one comment says what was added, since GitHub tells
     the people of a comment and not of a push.~~ (Javi, 28 October)
-- `fix-landing` **A fix, a short plan with no decision, goes into the
-  day's fixes pull request; only a commit that decides something lands
-  as a topic of its own.** (Javi, 28 November) A fix has nothing to
-  decide, so it asks nobody's reading. To decide is to change what a
-  person sees or does in a way no rule settles, or a rule with a
-  person's name; a fix to tests, and a doc line that only records how
-  the product already works or how a test is written, decide nothing.
-  In the project that asked, a fix to browser tests opened a pull
-  request of its own for one line saying how a test waits, and he could
-  not tell what in it needed his review. One that decides lands as a
-  topic, whose pull request opens at once, since review beats silence.
+- `fix-landing` **A plan lands in the day's fixes pull request unless a
+  pull request or a topic takes it, or the owner will foreseeably want
+  to look at it alone and give his opinion, or to try it locally,
+  before it merges; a decision in it makes it no topic.** (Javi, 1
+  December) Each pull request of its own costs him a review, and costs
+  the queue a refresh of every other open one after its merge, so one
+  opens only for what he must judge by itself. In the project that
+  asked, a short plan whose one decision was a label's wording opened a
+  pull request. A label's wording, a removed detail, a bug's fix and a
+  change to tests are fixes: trying them once merged is enough. Rust's
+  rollups batch approved changes and keep out those marked
+  `rollup=never`, the large ones and those that could break the build
+  or slow the compiler; Dependabot's groups can take the minor and
+  patch updates and leave each major one a pull request of its own. The
+  author of the `Lands` line judges, by the project's `## Pull
+  requests` heading when it says which plans get a pull request of
+  their own, and the executor follows the line: it no longer turns a
+  fix whose commit records a decision into a topic, since the owner
+  reads and merges the day's pull request too, each fix listed with its
+  picture. A plan with an `Issue` line stays a topic, its issue having
+  told the people there of a draft pull request.
   plans/pull-requests-by-topic.md, plans/topic-opens-when-nothing-waits.md,
-  plans/fewer-pull-requests-no-closes-lines.md.
+  plans/fewer-pull-requests-no-closes-lines.md,
+  plans/decision-no-longer-makes-a-topic.md.
+  - ~~A fix, a short plan with no decision, goes into the day's fixes
+    pull request; only a commit that decides something lands as a topic
+    of its own.~~ (Javi, 28 November)
   - ~~A fix, a short plan with no decision that changes no catalogue or
     doc rule, goes into the day's fixes pull request.~~ (Javi, 30
     October)

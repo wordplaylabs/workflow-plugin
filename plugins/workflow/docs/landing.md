@@ -15,8 +15,11 @@ when its author names the pull request, kept on a rewrite. A plan with
 none is `topic <the plan's file name without .md>`. A line written
 before 26 November 2026 may say `, waiting` or `, ready` after the name,
 and one before 28 November `as its fix` after `lands in #<n>`: they mean
-nothing now. Follow the line; its author judges whether a change is a
-fix.
+nothing now. Follow the line: its author judged whether the plan gets a
+topic of its own (the owner will want to look at the change alone or
+try it locally before it merges, or the plan has an `Issue` line), and
+a fix stays a fix whatever decisions its commit records
+(decisions.md#fix-landing).
 
 **A topic's pull request opens as a draft, and stays ready once the
 owner marks it** (decisions.md#draft-until-reviewed): `gh pr create`
@@ -435,15 +438,6 @@ that opens one. A day whose pull request never opens leaves it recorded
 only by its commit, which this fix's final message names. "Built" opens with
 `Pushed straight to <branch> as a fix, commit <sha>; <run> green.`
 (with no `run`, `no run to read.` in place of `<run> green.`).
-
-**A fix that is not one**, a commit that decides something, lands as
-`topic <the plan's file name without .md>`, its `Lands` line rewritten
-to it, its "Built" and the final message saying why
-(decisions.md#fix-landing): it changes what a person sees or does in a
-way no rule the project holds settles, or adds, changes or strikes a
-rule with the owner's or another person's name. A change to tests, and
-a line in the catalogue or a doc that only records how the product
-already works or how a test is written or run, leave it a fix.
 
 **The screenshots, when `--attach` fails** (decisions.md#screenshots-attach):
 through `plans gh`, a picture that did not go up means nothing was

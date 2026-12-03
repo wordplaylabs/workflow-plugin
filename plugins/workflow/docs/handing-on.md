@@ -10,13 +10,20 @@ unasked").
 
 ## A short plan
 
-With `land: pull-request`, its `Lands` line: `Lands: fix.` when its
-"Decided" records nothing a rule did not settle and it changes no rule
-with a person's name (a plan with a decision in it is a topic's; a fix
-to tests, or a doc line that only records how the product already
-works or how a test is written, is a fix); `Lands: fix, now.` only when
-the owner wants it on the site at once; else
-`Lands: topic <name>.` (a topic `plans` lists, or a new one): its pull
+With `land: pull-request`, its `Lands` line goes by the handbook's "A
+fix". A plan that belongs in a topic `plans` lists, or in an open pull
+request, lands there, whatever else holds: `Lands: topic <that topic's
+name>.`, and "Related work" and "A plan rested on" below say which plan
+belongs where and how the line then ends. A plan that belongs in none is
+`Lands: fix.`, unless it gets a pull request of its own: when it has an
+`Issue` line, by the project file's **Pull requests** heading where it
+says which plans do, else when the owner will foreseeably want to look
+at this change alone and give his opinion, or to try it locally, before
+it merges. Then `Lands: topic <name>.`, a new topic. A decision in its
+"Decided" is no reason for a topic of its own, and neither is a change a
+person sees: a plan whose only decision is a label's wording is a fix,
+as is a removed detail, a bug's fix or a change to tests. `Lands: fix,
+now.` only when the owner wants it on the site at once. A topic's pull
 request opens by itself once nothing more of the topic is queued, so
 never ask him whether a topic is ready. Asked to mark a pull request ready, give the step,
 the Ready for review button, and run nothing ("`land: pull-request`

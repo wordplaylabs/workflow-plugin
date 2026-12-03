@@ -69,7 +69,7 @@ what the line says and nothing else here.
    files the plan will name, by **Reading**: what exists, what stays,
    what is reused, changed or replaced. With `land: pull-request`, read
    the project file's **Pull requests** heading, which decides where a
-   related plan lands, and open
+   plan lands, and open
    what the brief's `Related` line and the context's `The brief looks
    related to:` lines name (`gh pr view <n> --json
    title,body,files,author,comments`, or `git log
@@ -130,9 +130,9 @@ Sources as its "Where to look".
    that draft's topic), another person's it is stacked on ("stacked on #<n>"),
    one of this queue's marked ready by the **Pull requests** heading, stacked without it.
    Then, each on its own line, as they apply:
-   - With `land: pull-request`, `Lands: topic <name>.`, optionally `; lands in #<n>.` or `; stacked on #<n>.` after the name. `<name>` is the topic's branch, lower-case
-     words joined by hyphens. A plan alone in a pull request titles it, so
-     title it for what the project does after it. A brief's `Lands` line is carried.
+   - With `land: pull-request`, `Lands: fix.` or `Lands: topic <name>.` by "A fix", optionally `; lands in #<n>.` or `; stacked on #<n>.` after the name. `<name>` is the topic's branch, lower-case
+     words joined by hyphens. A plan's title may become a pull request's:
+     what the project does after the plan. A brief's `Lands` line is carried.
    - `Related: #31.` (or `Related: #31 and branch <name>.`) for each open pull
      request or branch the brief or the context names, a different thing on
      the same files, and for an issue the plan does only part of, which stays
@@ -198,7 +198,7 @@ waits for.
 start plans/<topic>.md` and do what its line says: send the message it
 gives to the chat it names, once, or nothing. The message is `Plan ready: plans/<topic>.md. Build it when you are free, in queue order; nothing to answer.`, or
 `Plan first: plans/<topic>.md. Build it next, once the plan in hand is built; nothing to answer.` for a plan put first. Say which happened, or the
-refusal, and with `land: pull-request` the topic.
+refusal, and its `Lands` line, if any.
 One message per plan. Paused, write the plan and say so. A dropped plan
 is handed to nobody. A refusal that says `${user_config.owner} decides` goes in
 the `Planned:` message, for the assistant to put to him.

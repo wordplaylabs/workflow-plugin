@@ -2847,7 +2847,7 @@ describe("a pull request stacked only on one it cannot be built without", () => 
     );
     // Without the heading, what the queue did before: stacked on a ready one, a Related line for a shared file.
     expect(read("docs/workflow.md").replace(/\s+/g, " ")).toContain(
-      "Without the heading, a plan resting on the queue's own pull request marked ready is stacked on it, and one that shares files with an open pull request gets a `Related` line and a pull request of its own.",
+      'Without the heading, a plan resting on the queue\'s own pull request marked ready is stacked on it, and one that shares files with an open pull request gets a `Related` line and lands by the test of "A fix".',
     );
     // plans/agent-files-length.md: the assistant's rule is handing-on.md's;
     // plans/shared-docs-dont-block.md: what it changes counts too.
@@ -2880,7 +2880,7 @@ describe("a pull request stacked only on one it cannot be built without", () => 
       "then go by the project file's **Pull requests** heading",
     );
     expect(read("agents/planner.md").replace(/\s+/g, " ")).toContain(
-      "read the project file's **Pull requests** heading, which decides where a related plan lands",
+      "read the project file's **Pull requests** heading, which decides where a plan lands",
     );
     expect(read("docs/landing.md").replace(/\s+/g, " ")).toContain(
       "One of the queue's own marked ready goes by the project's **Pull requests** heading: lands in it (ready as he left it) when the heading says related plans share a pull request, else stacked on it",
@@ -3149,18 +3149,13 @@ describe("a pull request per topic", () => {
       "is a short plan for the fix, `Lands: topic <the head branch>; lands in #<n>.`",
     );
     expect(mode).toContain(
-      "A line written before 26 November 2026 may say `, waiting` or `, ready` after the name, and one before 28 November `as its fix` after `lands in #<n>`: they mean nothing now. Follow the line; its author judges whether a change is a fix.",
-    );
-    // plans/fewer-pull-requests-no-closes-lines.md, part 2: when a fix changes only tests and
-    // a line of a doc saying how a test waits, then it lands in the day's fixes.
-    expect(mode).toContain(
-      "**A fix that is not one**, a commit that decides something, lands as `topic <the plan's file name without .md>`, its `Lands` line rewritten to it, its \"Built\" and the final message saying why (decisions.md#fix-landing): it changes what a person sees or does in a way no rule the project holds settles, or adds, changes or strikes a rule with the owner's or another person's name. A change to tests, and a line in the catalogue or a doc that only records how the product already works or how a test is written or run, leave it a fix.",
+      "A line written before 26 November 2026 may say `, waiting` or `, ready` after the name, and one before 28 November `as its fix` after `lands in #<n>`: they mean nothing now. Follow the line: its author judged whether the plan gets a topic of its own (the owner will want to look at the change alone or try it locally before it merges, or the plan has an `Issue` line), and a fix stays a fix whatever decisions its commit records (decisions.md#fix-landing).",
     );
     expect(assistant).toContain(
-      "`Lands: fix.` when its \"Decided\" records nothing a rule did not settle and it changes no rule with a person's name (a plan with a decision in it is a topic's; a fix to tests, or a doc line that only records how the product already works or how a test is written, is a fix);",
+      "A plan that belongs in none is `Lands: fix.`, unless it gets a pull request of its own: when it has an `Issue` line, by the project file's **Pull requests** heading where it says which plans do, else when the owner will foreseeably want to look at this change alone and give his opinion, or to try it locally, before it merges. Then `Lands: topic <name>.`, a new topic.",
     );
     expect(handbook).toContain(
-      "- **A fix** (`Lands: fix.`): no decision; it goes into the day's fixes pull request, with its tests and any doc line that only records how the product already works, and one whose commit decides something, a change to what a person sees or does that no rule settles or to a rule with a person's name, lands as a topic of its own. (decisions.md#fix-landing)",
+      "- **A fix** (`Lands: fix.`): where a plan lands when it joins no open pull request and no topic `plans` lists: the day's fixes pull request. Such a plan gets a topic of its own in two cases. One: the owner will foreseeably want to look at it alone and give his opinion, or to try it locally, before it merges. The other: it has an `Issue` line, since its issue tells the people there that the plan is built as a draft pull request. A decision in its \"Decided\" is no reason for a topic of its own, and neither is a change a person sees: a label's wording, a removed detail, a bug's fix and a change to tests are fixes, since trying them once merged is enough. The author of the `Lands` line judges and the executor follows the line. A project sets another bar in place of the first case by saying, under `## Pull requests` in its file, which plans get a pull request of their own; a heading that says only how related plans group leaves this bar standing. (decisions.md#fix-landing)",
     );
     expect(mode).toContain(
       "**A topic left with no pull request** is opened: each topic `plans` lists under `Topics waiting for a pull request` with `so the next plan's start opens it`.",
@@ -3283,7 +3278,7 @@ describe("a pull request per topic", () => {
     // plans/docs-as-a-prompt.md: the reason and the date are the catalogue's entry.
     // plans/topic-opens-when-nothing-waits.md: nobody marks a topic ready.
     expect(read("docs/decisions.md")).toContain(
-      "A pull request per topic, opened once nothing more of the topic is queued; the fixes, with no decision, one pull request a day; one wanted at once straight to the branch.",
+      "A pull request per topic, opened once nothing more of the topic is queued; the fixes, what the owner need not judge alone, one pull request a day; one wanted at once straight to the branch.",
     );
     expect(read("docs/decisions.md")).toContain(
       "- `topic-landing` **A topic's plans are built on one branch, pushed after each, and its pull request opens by itself once a plan of it is built and no other plan of it is queued.** (Javi, 28 November)",
@@ -3313,19 +3308,19 @@ describe("a pull request per topic", () => {
       "- ~~A topic's plans are built on one branch, pushed after each, and its pull request opens with the first plan marked ready.~~ (Javi, 30 October)",
     );
     expect(read("docs/decisions.md")).toContain(
-      "- `fix-landing` **A fix, a short plan with no decision, goes into the day's fixes pull request; only a commit that decides something lands as a topic of its own.** (Javi, 28 November)",
+      "- `fix-landing` **A plan lands in the day's fixes pull request unless a pull request or a topic takes it, or the owner will foreseeably want to look at it alone and give his opinion, or to try it locally, before it merges; a decision in it makes it no topic.** (Javi, 1 December)",
     );
     expect(read("docs/decisions.md")).toContain(
-      "a fix to tests, and a doc line that only records how the product already works or how a test is written, decide nothing.",
+      "A label's wording, a removed detail, a bug's fix and a change to tests are fixes: trying them once merged is enough.",
     );
     expect(read("docs/decisions.md")).toContain(
-      "One that decides lands as a topic, whose pull request opens at once, since review beats silence.",
+      "it no longer turns a fix whose commit records a decision into a topic, since the owner reads and merges the day's pull request too, each fix listed with its picture.",
     );
     expect(read("docs/workflow.md")).toContain(
       "- **A topic** (`Lands: topic <name>.`): one branch named for the topic, a commit per plan, pushed after each; its pull request opens by itself when a plan of it is built and no other plan of it is ready, handed over or being built, and nobody marks a topic ready;",
     );
     expect(read("docs/workflow.md")).toContain(
-      "commit decides something, a change to what a person sees or does that no rule settles or to a rule with a person's name, lands as a topic of its own. (decisions.md#fix-landing)",
+      "A decision in its \"Decided\" is no reason for a topic of its own, and neither is a change a person sees: a label's wording, a removed detail, a bug's fix and a change to tests are fixes, since trying them once merged is enough.",
     );
     expect(read("skills/setup/SKILL.md")).toContain("(`Lands: topic <name>; lands in #<n>.`)");
     // No file under plugins/workflow writes a marked line.
@@ -3357,21 +3352,57 @@ describe("a pull request per topic", () => {
     // plans/agent-files-length.md: the assistant's Lands rules are handing-on.md's.
     expect(read("docs/handing-on.md")).toContain("Lands: <fix | fix, now | topic <name>>.");
     expect(read("docs/handing-on.md")).toContain(
-      "else `Lands: topic <name>.` (a topic `plans` lists, or a new one): its pull request opens by itself once nothing more of the topic is queued, so never ask him whether a topic is ready.",
+      "A topic's pull request opens by itself once nothing more of the topic is queued, so never ask him whether a topic is ready.",
     );
     for (const path of ["agents/assistant.md", "docs/handing-on.md"])
       expect(read(path), path).not.toContain("That topic is ready");
     expect(read("docs/handing-on.md")).toContain("Lands: topic <name>; lands in #<n>.");
     expect(read("docs/handing-on.md")).toContain("`Lands: fix, now.` only when");
     expect(read("agents/planner.md")).toContain(
-      "With `land: pull-request`, `Lands: topic <name>.`, optionally `; lands in #<n>.` or `; stacked on #<n>.` after the name. `<name>` is the topic's branch, lower-case words joined by hyphens. A plan alone in a pull request titles it, so title it for what the project does after it. A brief's `Lands` line is carried.",
+      "With `land: pull-request`, `Lands: fix.` or `Lands: topic <name>.` by \"A fix\", optionally `; lands in #<n>.` or `; stacked on #<n>.` after the name. `<name>` is the topic's branch, lower-case words joined by hyphens. A plan's title may become a pull request's: what the project does after the plan. A brief's `Lands` line is carried.",
     );
     expect(read("agents/planner.md")).toContain(
-      "or the refusal, and with `land: pull-request` the topic. One message per plan.",
+      "or the refusal, and its `Lands` line, if any. One message per plan.",
     );
     expect(read("skills/setup/SKILL.md")).toContain(
-      "Small fixes with no decision in them come as one pull request a day.",
+      "With pull requests chosen, everyone's small changes that the project's Claude expects nobody will want to judge one by one go into the same pull request, a new one each day, which one of you reads and merges.",
     );
+  });
+  // plans/decision-no-longer-makes-a-topic.md: a plan is a fix unless its owner will want to
+  // judge or try it alone (Javi, 1 December); the author of the Lands line is the one judge.
+  it("says a plan is a fix unless the owner will want to judge or try it alone, and nowhere that a decision makes a topic", () => {
+    // When the assistant writes a short plan whose only decision is a label's wording, then
+    // its line is `Lands: fix.`.
+    expect(read("docs/handing-on.md")).toContain(
+      "a plan whose only decision is a label's wording is a fix",
+    );
+    expect(read("docs/workflow.md")).toContain(
+      "- **A fix** (`Lands: fix.`): where a plan lands when it joins no open pull request and no topic `plans` lists: the day's fixes pull request.",
+    );
+    expect(read("docs/workflow.md")).toContain(
+      "A project sets another bar in place of the first case by saying, under `## Pull requests` in its file, which plans get a pull request of their own; a heading that says only how related plans group leaves this bar standing.",
+    );
+    // When an executor builds a `Lands: fix.` plan whose commit records a decision, then it
+    // lands in the day's fixes: no paragraph rewrites the line.
+    expect(read("docs/landing.md")).toContain(
+      "Follow the line: its author judged whether the plan gets a topic of its own (the owner will want to look at the change alone or try it locally before it merges, or the plan has an `Issue` line), and a fix stays a fix whatever decisions its commit records (decisions.md#fix-landing).",
+    );
+    expect(read("docs/landing.md")).not.toContain("A fix that is not one");
+    expect(read("docs/decisions.md")).toContain(
+      "- `fix-landing` **A plan lands in the day's fixes pull request unless a pull request or a topic takes it, or the owner will foreseeably want to look at it alone and give his opinion, or to try it locally, before it merges; a decision in it makes it no topic.** (Javi, 1 December)",
+    );
+    expect(read("docs/decisions.md")).toContain(
+      "- ~~A fix, a short plan with no decision, goes into the day's fixes pull request; only a commit that decides something lands as a topic of its own.~~ (Javi, 28 November)",
+    );
+    for (const path of [
+      "docs/workflow.md",
+      "docs/handing-on.md",
+      "docs/landing.md",
+      "agents/planner.md",
+      "skills/setup/SKILL.md",
+    ])
+      for (const gone of ["decision in it is a topic", "decides something", "with no decision"])
+        expect(read(path), `${path}: ${gone}`).not.toContain(gone);
   });
 });
 

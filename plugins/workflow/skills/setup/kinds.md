@@ -48,4 +48,7 @@ own queue.
   connector reaches other machines too (how the tools are split into
   connectors is the owner's); a personal tool whatever it manages. The
   table names roles, not connectors: the setup matches them against the
-  connectors the session has.
+  connectors the session has. For the planning and building chats, the
+  setup recommends only a web app's or a service's deploy connector; a
+  connector of the owner's own things (notes, messages, a calendar) is
+  the assistant's alone.

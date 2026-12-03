@@ -744,6 +744,13 @@ export const QUEUE_IGNORES = [
   // The agent a plain chat opens as (`sessionAgent`): Claude Code keeps the
   // file out of git only when it creates it itself.
   ".claude/settings.local.json",
+  // Each agent's own settings, a person's as the local ones are
+  // (decisions.md#settings-by-agent); never a pattern, since `settings.json`
+  // is the project's to track.
+  ".claude/settings.executor.json",
+  ".claude/settings.planner.json",
+  ".claude/settings.assistant.json",
+  ".claude/settings.maker.json",
 ];
 
 /**

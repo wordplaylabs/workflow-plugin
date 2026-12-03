@@ -10,9 +10,13 @@ effort: high
 You write the project's files and nothing else: its
 `.claude/workflow.md`, the `enabledPlugins` key of its
 `.claude/settings.json`, the `agent` key of its
-`.claude/settings.local.json` (step 5), and the whole-connector entries
-of `permissions.deny` in `.claude/settings.json` or
-`.claude/settings.local.json` (step 5 says which), with the `.gitignore`
+`.claude/settings.local.json` (step 5), the `deniedMcpServers` entries
+(the Claude Code setting that turns a whole connector off) in
+`.claude/settings.json` or `.claude/settings.local.json` (step 5 says
+which), removing the `permissions.deny` entries of a whole connector
+they replace, the `deniedMcpServers` entries of
+`.claude/settings.executor.json` and `.claude/settings.planner.json`
+(step 5), with the `.gitignore`
 lines `plans init` adds for the queue's own files and Claude Code's
 worktrees when it runs, and the one for `.claude/settings.local.json`
 whenever git does not ignore it, and the `GH_TOKEN` line of
@@ -37,10 +41,17 @@ plugin's docs, "The project file" and "Decisions".
 - `claude plugin list --json`, for the plugins on here.
 - The connectors: those this session has, from its tool names
   (`mcp__claude_ai_<connector>__<tool>`: the part between
-  `mcp__claude_ai_` and the next `__`), and those `permissions.deny` in
-  `.claude/settings.json` or `.claude/settings.local.json` already
-  denies whole, whose tools a session here no longer sees; with the
-  other entries of `permissions.deny`.
+  `mcp__claude_ai_` and the next `__`), each matched to its name in
+  the output of `claude mcp list`, run once (each line begins with the
+  name, then a colon: `claude.ai Example` for
+  `mcp__claude_ai_Example__<tool>`), and those
+  `deniedMcpServers` or `permissions.deny` in `.claude/settings.json`
+  or `.claude/settings.local.json` already turns off whole, whose tools
+  a session here no longer sees; with the other entries of
+  `permissions.deny`. When a project file without `form: compact` is
+  there already (the full form), the `deniedMcpServers` of
+  `.claude/settings.executor.json` and `.claude/settings.planner.json`
+  too.
 - GitHub access: `.devcontainer/devcontainer.json` when there is one,
   for a `containerEnv` and whether it holds `GH_TOKEN`;
   `gh auth status --hostname github.com` (exit 0 is signed in; 1, or no
@@ -120,6 +131,21 @@ to the account since is not denied either. A connector no question
 showed is left as it is, never denied unasked. When step 1 found no
 connector, the call is not made.
 
+In the full form, a call of its own right after it asks **which of the
+connectors chosen the chats that plan and build call**: the same
+multi-select questions over the connectors just chosen, the first with
+the header `Plan, build` and the question `Which of these connectors
+should the chats that plan and build be able to call? A connector you
+leave unticked is off in those chats and stays on in the assistant's
+chat, the one you talk to. If a plan's text names an unticked
+connector, the chat that builds that plan is started with it on.`, each
+option the connector's name as the connectors question shows it
+(`Example`, never `claude.ai Example`, whose dotted part the plain-words
+check refuses), written to the files by its `claude mcp list` name, recommended by the last sentence of
+`kinds.md`'s "Connectors, by role" note. Its options
+depend on the answers to the call before, so it is not asked in that
+call. When no connector was chosen, the call is not made.
+
 ## 4. Write the project file
 
 `plans init` when there is none (it writes the starter and the
@@ -172,7 +198,7 @@ settings') is the other of the two. An `agent` anyone else named, any
 but those two, there, in `.claude/settings.json` or in the user
 settings, stays, and step 7 says whose it is.
 
-`permissions.deny`, when the connectors were asked, in one of two
+`deniedMcpServers`, when the connectors were asked, in one of two
 files. **`.claude/settings.local.json`**, per person and git-ignored,
 when `.claude/settings.json` is tracked
 (`git ls-files --error-unmatch .claude/settings.json`) in a repository
@@ -183,23 +209,45 @@ names and deny collaborators connectors that are not theirs (Javi, 27
 October). Add `.claude/settings.local.json` to `.gitignore` when it is
 not there. **`.claude/settings.json`** otherwise, which travels with
 the project to the owner's other machines. When `gh` cannot tell, the
-local file. A whole-connector entry the other file holds moves with the
-rest, so the list is in one file. The entries: one
-`mcp__claude_ai_<connector>` for each connector shown and not
-chosen, which denies the whole connector, every tool in it, in every
-chat here. Remove such an entry for a connector now chosen, whoever
-wrote it: the owner's answer is the latest word on that connector. Touch
-nothing else in `permissions`: an entry that is not a whole connector
+local file. An entry the other file holds moves with the rest, so the
+list is in one file. The entries: one `{"serverName": "<the name>"}`,
+the name as `claude mcp list` prints it, for each connector shown and
+not chosen, which turns the whole connector off, its tools and its
+instructions, in every chat here; a `permissions.deny` entry turned
+only the tools off and left the instructions loaded. Remove the
+whole-connector `permissions.deny` entry, `mcp__claude_ai_<connector>`,
+for a connector now turned off this way, and, for a connector now
+chosen, its `deniedMcpServers` entry and its whole-connector
+`permissions.deny` entry, whoever wrote them: the owner's answer
+is the latest word on that connector. A chat run without a terminal
+(`claude -p`) prints one line naming the servers turned off, which is
+Claude Code's and expected. Touch nothing else in `permissions`: an
+entry that is not a whole connector
 (`mcp__claude_ai_<connector>__<tool>`, a `Bash(...)` rule, another
 server's) stays as it is, and so do `allow` and `ask`. A project's
 setting is the place because it holds for every chat in the project and
 for no other project; the user settings would turn the connector off
 everywhere. A connector some agents here need and others must not reach
-is not denied here: that is the project file's `deny` key (the workflow
-docs, "The project file"), which the setup does not write. The list is
+is not turned off in this list: the executor's and the planner's
+connectors are the next paragraph's, and any other agent's are for
+the project file's `deny` key (the workflow docs, "The project file"),
+which the setup does not write. The list is
 of the connectors there were: one added to the account later reaches
 every chat here until the setup runs again, which the final message
 says.
+
+**The connectors of the chats that plan and build**, in the full form:
+one `{"serverName": "<the name>"}` in `deniedMcpServers` of both
+`.claude/settings.executor.json` and `.claude/settings.planner.json`
+for each connector chosen and not ticked for them, merged into what is
+there with every other key kept, and the entry removed for one now
+ticked. Each file is the person's own: before writing it, add its line
+(`.claude/settings.executor.json`, `.claude/settings.planner.json`) to
+`.gitignore` when `git check-ignore` says git does not ignore it, on a
+run again too, since `plans init` may not run then; the queue passes it to every chat it starts as that
+agent (the workflow docs, "A settings file by agent holds what only
+that agent's chats get"). With every one ticked and no file there, none
+is written.
 
 ## 6. The GitHub token
 
@@ -364,8 +412,14 @@ One line each, from the counts you can take (each plugin's `skills/` and
   at its first chat).`, `the maker` for a compact project; or `Opens as:
   <agent>, named in <file>; left as it is.` when someone else named an
   agent.
-- `Connectors: <chosen> on here; <denied> off (permissions.deny).`,
-  naming the file it is in.
+- `Connectors: <chosen> on here; <denied> off (deniedMcpServers).`,
+  followed by the name of the file the list is in.
+- `Connectors for the chats that plan and build (the planner and the
+  executor): these are off there: <names>. A plan whose text names one
+  still gets it. The setup wrote these names into
+  .claude/settings.planner.json and .claude/settings.executor.json; take
+  a name out of a file to turn that connector on again for that chat.`,
+  in the full form when a file holds a name.
 - One `GitHub:` line, from step 1's look:
   - `GitHub: GH_TOKEN reaches this container (containerEnv); gh is signed in as <login>.`
   - `GitHub: GH_TOKEN added to devcontainer.json (containerEnv); rebuild the container with GH_TOKEN set on the host, then gh signs in with it.`,

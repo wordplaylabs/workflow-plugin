@@ -214,6 +214,10 @@ catalogue: docs/patterns
       ".claude/handover.*",
       ".claude/tokens.*",
       ".claude/settings.local.json",
+      ".claude/settings.executor.json",
+      ".claude/settings.planner.json",
+      ".claude/settings.assistant.json",
+      ".claude/settings.maker.json",
     ]);
     // The names plan-queue.mjs writes there: its literal files and one per kind.
     const source = readFileSync(join(scripts, "plan-queue.mjs"), "utf8");
@@ -254,7 +258,7 @@ catalogue: docs/patterns
     gitIn(root)("init", "-q");
     writeFileSync(join(root, ".gitignore"), ".claude/executor.*\n.claude/planner.*\n");
     expect(ignoreQueueFiles(root)).toBe(
-      "Added .claude/asking.*, .claude/handed.*, .claude/assistant.*, .claude/worktrees/, .claude/app-token.*, .claude/github-*, .claude/webhook.*, .claude/refreshes.*, .claude/handover.*, .claude/tokens.*, .claude/settings.local.json to .git/info/exclude.",
+      "Added .claude/asking.*, .claude/handed.*, .claude/assistant.*, .claude/worktrees/, .claude/app-token.*, .claude/github-*, .claude/webhook.*, .claude/refreshes.*, .claude/handover.*, .claude/tokens.*, .claude/settings.local.json, .claude/settings.executor.json, .claude/settings.planner.json, .claude/settings.assistant.json, .claude/settings.maker.json to .git/info/exclude.",
     );
     expect(ignoreQueueFiles(root)).toBe("");
     writeFileSync(join(root, ".gitignore"), "!.claude/**\n");
@@ -273,7 +277,7 @@ catalogue: docs/patterns
     writeFileSync(join(root, ".gitignore"), ".claude/worktrees\n");
     init(root);
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(
-      ".claude/worktrees\n.claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n",
+      ".claude/worktrees\n.claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
     );
   });
 
@@ -298,7 +302,7 @@ catalogue: docs/patterns
     expect(project(root).found).toBe(true);
     expect(init(root)).toBe(".claude/workflow.md exists already; edit it instead.");
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(
-      ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n",
+      ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
     );
     expect(text).toContain(
       "# deny:                  MCP tools an agent here may never call, by agent (regular expressions)",
@@ -2380,7 +2384,7 @@ describe("the setup interview", () => {
     const text = readFileSync(join(skills, "setup", "SKILL.md"), "utf8");
     expect(text).toContain("permissions.deny");
     expect(text).toContain("mcp__claude_ai_<connector>");
-    expect(text).toContain("Connectors: <chosen> on here; <denied> off (permissions.deny).");
+    expect(text).toContain("Connectors: <chosen> on here; <denied> off (deniedMcpServers).");
     // Javi, 27 October: the denies go to settings.local.json where settings.json is public or shared.
     expect(text).toContain(".claude/settings.local.json");
     expect(text).toContain("gh repo view --json visibility");
@@ -6016,6 +6020,64 @@ describe("the token review in the docs", () => {
     );
     expect(read("docs/workflow.md")).toContain(
       "so the executor puts the tool calls that read a file or ask git and do not depend on each other in one response, and cuts a command's long output before it comes back. (decisions.md#one-thread, decisions.md#reads-together)",
+    );
+  });
+
+  // plans/connectors-by-agent.md
+  it("the handbook, the catalogue and the setup say settings by agent and deniedMcpServers", () => {
+    const handbook = read("docs/workflow.md");
+    expect(handbook).toContain(
+      "**A settings file by agent holds what only that agent's chats get**: `.claude/settings.executor.json` and `.claude/settings.planner.json` in the checkout",
+    );
+    expect(handbook).toContain(
+      "which `plans chat` and every chat the queue starts as that agent pass with `--settings`",
+    );
+    expect(handbook).toContain(
+      "the executor started on that plan has it on, and an executor kept from its last plan is retired before such a plan, a new one starting on it with the connector on",
+    );
+    expect(handbook).toContain("(decisions.md#settings-by-agent)");
+    expect(handbook).toContain(
+      "by a `deniedMcpServers` entry with the server's name as `claude mcp list` prints it (`claude.ai Example`), in place of an `mcp__claude_ai_<connector>` entry in `permissions.deny`, which it removes",
+    );
+    expect(handbook).toContain(
+      "any of these files that changed in the checkout after its last copy is copied again whenever the queue starts an executor's chat in that worktree",
+    );
+    expect(handbook).toContain("checks eleven signals");
+    const catalogue = read("docs/decisions.md");
+    expect(catalogue).toContain(
+      "- `settings-by-agent` **A chat the queue starts gets its agent's own settings file on the command line, and a plan that names a connector the file turns off lifts it.** (Javi, 3 December)",
+    );
+    expect(catalogue).toContain(
+      "Whole, by `deniedMcpServers` and the server's name as `claude mcp list` prints it, since a `permissions.deny` entry left the connector's instructions loaded",
+    );
+    expect(catalogue).toContain(
+      "a fresh chat's first turn, which holds the tools given whole, has its own line",
+    );
+    const setup = read("skills/setup/SKILL.md");
+    expect(setup).toContain(
+      "the first with the header `Plan, build` and the question `Which of these connectors should the chats that plan and build be able to call? A connector you leave unticked is off in those chats and stays on in the assistant's chat, the one you talk to. If a plan's text names an unticked connector, the chat that builds that plan is started with it on.`",
+    );
+    expect(setup).toContain('The entries: one `{"serverName": "<the name>"}`');
+    expect(setup).toContain(
+      "`Connectors for the chats that plan and build (the planner and the executor): these are off there: <names>. A plan whose text names one still gets it. The setup wrote these names into .claude/settings.planner.json and .claude/settings.executor.json; take a name out of a file to turn that connector on again for that chat.`",
+    );
+    expect(setup).toContain("`Connectors: <chosen> on here; <denied> off (deniedMcpServers).`");
+    expect(setup).not.toContain("off (permissions.deny)");
+    expect(read("skills/setup/kinds.md")).toContain(
+      "the setup recommends only a web app's or a service's deploy connector; a connector of the owner's own things (notes, messages, a calendar) is the assistant's alone.",
+    );
+  });
+
+  // plans/connectors-by-agent.md
+  it("the executor's file disallows Workflow", () => {
+    const raw = (agent: string) =>
+      readFileSync(new URL(`../plugins/workflow/agents/${agent}.md`, import.meta.url), "utf8");
+    const disallowed = (agent: string) =>
+      /^disallowedTools: (.*)$/m.exec(raw(agent))?.[1].split(", ") || [];
+    for (const agent of ["executor", "planner", "assistant"])
+      expect(disallowed(agent)).toContain("Workflow");
+    expect(read("agents/executor.md")).toContain(
+      '- A tool your plan tells you to call that you do not have is turned off for executors in `.claude/settings.executor.json`: say so under "Needs a decision", with the tool\'s name.',
     );
   });
 });

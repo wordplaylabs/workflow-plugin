@@ -456,6 +456,29 @@ every chat the queue starts pass on the command line; `plans chat` opens
 the maker or the assistant in a project with `mcp` or `inherits`, and
 prints a config's path, never the file. (decisions.md#mcp-configs)
 
+**A settings file by agent holds what only that agent's chats get**:
+`.claude/settings.executor.json` and `.claude/settings.planner.json` in
+the checkout (`settings.assistant.json` and `settings.maker.json` are
+read the same when a person writes one), which `plans chat` and every
+chat the queue starts as that agent pass with `--settings`, Claude
+Code merging it over the project's settings. Each is the person's own
+and ignored by git, as the local settings are, so the name of a
+connector (an MCP server of the owner's claude.ai account or of a
+plugin) stays out of a repository others can read; `plans check` says
+a file that is no JSON object. A file turns a connector off whole by
+an entry of its `deniedMcpServers` key, the Claude Code setting that
+names servers a chat does not load. When a plan's text holds the name
+of a connector the executor's file turns off, the name as `claude mcp
+list` prints it or its tool prefix (`mcp__claude_ai_Example__`), the
+executor started on that plan has it on, and an executor kept from its
+last plan is retired before such a plan, a new one starting on it with
+the connector on; the planner's file has no such exception. To give
+those chats back a tool the file turns off in `permissions.deny` (the
+Claude Code setting that refuses tools), or a connector it turns off in
+`deniedMcpServers`, a person takes its entry out of the file; a chat
+started after that has it.
+(decisions.md#settings-by-agent)
+
 **`deny` keeps an agent off a tool the project gives another**: it maps a
 plugin agent to MCP tool-name patterns matched whole (a connector named
 alone means its every tool), which `scripts/tool-denials.mjs` refuses in
@@ -481,11 +504,19 @@ calls. (decisions.md#body-headings)
 once with its kind's defaults (`kinds.md`), each thing's cost said; run
 again, it keeps the answers. (decisions.md#setup-interview)
 
-**A project turns off the connectors it does not use**: the setup denies
-the claude.ai connectors no chat here needs, whole
-(`mcp__claude_ai_<connector>`), in `.claude/settings.json`, or
-`.claude/settings.local.json` when the first is tracked in a public or
-shared repository, touching no other deny. (decisions.md#connectors-off)
+**A project turns off the connectors it does not use**: the setup turns
+off the claude.ai connectors no chat here needs, whole, by a
+`deniedMcpServers` entry with the server's name as `claude mcp list`
+prints it (`claude.ai Example`), in place of an
+`mcp__claude_ai_<connector>` entry in `permissions.deny`, which it
+removes: such an entry took the connector's tools away, but the text
+the connector adds to a chat stayed loaded in every chat; in
+`.claude/settings.json`, or
+`.claude/settings.local.json` when the first is tracked in a public
+repository or one with collaborators, touching no other entry of
+`permissions.deny`. Of the connectors left on, those the owner says
+only the assistant calls are turned off in the executor's and the
+planner's settings files. (decisions.md#connectors-off)
 
 **A project with no project file is not the workflow's**: the hooks do
 nothing there, and `plans start` refuses. (decisions.md#no-project-file)
@@ -791,9 +822,18 @@ cache, new context written to it, output, each chat's first turn,
 context paid for again after a pause, compactions) and by agent, a
 subagent's cost added to the chat that started it, with the cost to
 build and to plan a plan, who paid for pauses and compactions and what
-keeping chats warm cost; and it checks ten signals, each a measure of
+keeping chats warm cost; and it checks eleven signals, each a measure of
 waste such as tool calls per turn or the share of the week spent on
-reviews, against a limit set in `scripts/tokens.mjs`. Once a week the
+reviews, against a limit set in `scripts/tokens.mjs`. In the signal of
+what a chat loads at its start, the list of tool names Claude Code
+gives a chat, and the text its connectors add, count once in each
+stretch between two compactions, so again after each compaction, at
+the length of their text as the model reads it, not of the
+transcript's JSON. Another signal checks the median first turn of the
+week's new executor chats, and of its new planner chats, against a
+limit of 40,000 tokens: that turn holds everything a chat is given at
+its start, the full definitions of the tools given to it whole
+included. Once a week the
 queue measures the same, its weekly token review, with no model call:
 `plans cost --summary`, which the queue already starts in the
 background to measure the reuse inputs again, does it when the last
@@ -899,7 +939,9 @@ starts the executor's chat in and keeps between plans; `plans/` in it
 is a link to the checkout's, a project that tracks
 `.claude/settings.local.json` in git is refused, and the git-ignored
 files it needs come by `.worktreeinclude`, the `.env` files with none,
-and an untracked project file always. Where `plans/` is kept in git
+and an untracked project file always; any of these files that changed
+in the checkout after its last copy is copied again whenever the queue
+starts an executor's chat in that worktree. Where `plans/` is kept in git
 the worktree leaves it out, the link in its place, and `plans add
 <path>` stages a plan's files from the checkout for the executor's
 commit. The queue's files stay in the checkout, which nobody builds

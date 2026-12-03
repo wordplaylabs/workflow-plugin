@@ -1,7 +1,7 @@
 // `plans tokens` measures where a week of the queue's tokens went
 // (decisions.md#token-review): every transcript of this checkout and its
 // executors' worktrees, subagents' included, priced by kind of token and by
-// agent, and ten signals against their limits. The weekly review runs the same
+// agent, and eleven signals against their limits. The weekly review runs the same
 // in the background with no model call. Read-only.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -24,7 +24,7 @@ const PICTURE = 6000;
 const SHORT = 15;
 
 /**
- * The ten signals, in the report's order, each with its limit, set from the
+ * The eleven signals, in the report's order, each with its limit, set from the
  * week of 26 November to 2 December 2026 (the number beside each is that
  * week's in the first project, then this plugin's): `atLeast` a floor, any
  * other a ceiling; `about` when the number is counted from characters;
@@ -39,7 +39,10 @@ export const SIGNALS = [
     limit: 12,
     where: "plugin",
   },
-  // About 9.8%, 9.7%.
+  // About 9.8%, 9.7%, the tool names counted as JSON at every announcement;
+  // this plugin's week measured again on 3 December, the names and the
+  // connectors' instructions counted once a stretch as read: 9.8% before, 8.4%
+  // after (plans/connectors-by-agent.md).
   {
     key: "start",
     name: "what a chat loads at its start and reads again at every turn (the list of skills, tool names, instructions, the index of the notes agents keep between chats)",
@@ -113,6 +116,16 @@ export const SIGNALS = [
     unit: "change",
     limit: 15,
     where: "plugin",
+  },
+  // Set on 3 December from a fresh executor's start here, 41,000 tokens
+  // (33,000 without `Workflow`), a planner's, 37,000, and the first project's
+  // median, 44,008 (plans/connectors-by-agent.md).
+  {
+    key: "firstTurn",
+    name: "the first turn of a new chat, which holds everything a chat is given at its start, with the full descriptions of its tools",
+    unit: "tokens",
+    limit: 40_000,
+    where: "setup",
   },
 ];
 
@@ -198,11 +211,14 @@ function readTranscript(path, meta = null) {
     results: [],
     segments: [],
     firstPrompt: "",
+    held: [],
   };
   const turnOf = new Map();
   const calls = new Map();
   const pushes = [];
   let compacted = false;
+  // The compactions so far: the stretch a turn or an announcement is in.
+  let stretch = 0;
   // The next turn is one a keep-warm message started.
   let warm = false;
   let segment = null;
@@ -218,9 +234,20 @@ function readTranscript(path, meta = null) {
     if (!meta && entry.isSidechain) continue;
     if (entry.type === "agent-setting" && !meta)
       one.role = (entry.agentSetting || "").split(":").at(-1);
-    else if (entry.type === "system" && entry.subtype === "compact_boundary") compacted = true;
-    else if (entry.type === "attachment") {
+    else if (entry.type === "system" && entry.subtype === "compact_boundary") {
+      compacted = true;
+      stretch++;
+    } else if (entry.type === "attachment") {
       const a = entry.attachment || {};
+      // The tool names and the connectors' instructions, at their length as
+      // read: the lines or blocks joined, not the entry's JSON.
+      const asRead =
+        a.type === "deferred_tools_delta"
+          ? (a.addedLines || a.addedNames || []).join("\n")
+          : a.type === "mcp_instructions_delta"
+            ? (a.addedBlocks || []).join("\n\n")
+            : null;
+      if (asRead !== null) one.held.push({ chars: asRead.length, stretch, turn: one.turns.length });
       // The prompt hook's context counts as the queue's listing only where it holds it.
       const listing = /Plans in the queue \(plans\):|Changed in the queue/;
       const key =
@@ -237,7 +264,14 @@ function readTranscript(path, meta = null) {
       if (message.model === "<synthetic>") continue;
       let turn = turnOf.get(message.id);
       if (!turn) {
-        turn = { at: Date.parse(entry.timestamp) || 0, compacted, warm, calls: [], segment };
+        turn = {
+          at: Date.parse(entry.timestamp) || 0,
+          compacted,
+          warm,
+          calls: [],
+          segment,
+          stretch,
+        };
         compacted = false;
         warm = false;
         if (message.id) turnOf.set(message.id, turn);
@@ -378,11 +412,31 @@ function priced(one, from, end) {
     const a = one.attach[key];
     return a ? a.chars / a.n / 4 : 0;
   };
+  // The tool names and the connectors' instructions are one copy held: the
+  // announcements between two compactions added together, each read at its
+  // stretch's turns from the one it arrived before (Codex C7), written once in
+  // the first stretch; a compaction's write is its own.
+  let names = 0;
+  for (const h of one.held) {
+    const tokens = h.chars / 4;
+    const turns = one.turns.filter(
+      (t, i) => i >= h.turn && t.stretch === h.stretch && t.at >= from && t.at < end,
+    ).length;
+    if (turns) names += (tokens * ((h.stretch === 0 ? price.write : 0) + turns * price.read)) / 1e6;
+  }
   // A start part counts once a session, not again after a compaction.
   row.startParts = row.turns
-    ? held(per("skill_listing") + per("instructions"), row.turns) +
-      held((one.attach.deferred_tools_delta?.chars || 0) / 4, row.turns)
+    ? held(per("skill_listing") + per("instructions"), row.turns) + names
     : 0;
+  // A fresh chat's first turn, everything it was given, the tools whose
+  // definitions are given whole included.
+  const first = one.turns[0];
+  row.firstTurn =
+    first && first.at >= from && first.at < end
+      ? (first.usage?.input_tokens || 0) +
+        (first.usage?.cache_creation_input_tokens || 0) +
+        (first.usage?.cache_read_input_tokens || 0)
+      : null;
   const listing = one.attach.listing;
   row.listing =
     row.turns && listing ? listing.n * held(listing.chars / listing.n / 4, row.turns / 2) : 0;
@@ -528,6 +582,10 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
     ),
     idle: share(sum(idle, (r) => r.cost)),
     rewrites: share(kinds.rewrite + kinds.compaction),
+    firstTurn: {
+      executor: median(mains("executor").map((r) => r.firstTurn)),
+      planner: median(mains("planner").map((r) => r.firstTurn)),
+    },
   };
   return {
     since,
@@ -547,6 +605,20 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
   };
 }
 
+/** The median of the numbers in a list, nulls left out; null for none. */
+function median(list) {
+  const sorted = list.filter((n) => typeof n === "number").sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/** The numbers a signal measures, each agent's of `firstTurn`, else its one. */
+const measured = (value) =>
+  (value && typeof value === "object" ? Object.values(value) : [value]).filter(
+    (n) => n !== null && n !== undefined,
+  );
+
 /**
  * Each signal's number and whether it is flagged: `[{ key, value, flagged }]`
  * in `SIGNALS`' order, the last against `before`'s cost to build a plan (a
@@ -557,10 +629,9 @@ export function signalsOf(numbers, before = null) {
     before?.build && numbers.build ? (100 * (numbers.build - before.build)) / before.build : null;
   return SIGNALS.map((signal) => {
     const value = signal.key === "buildChange" ? change : numbers.signals[signal.key];
-    const flagged =
-      value !== null &&
-      value !== undefined &&
-      (signal.atLeast ? value < signal.limit : value > signal.limit);
+    const flagged = measured(value).some((n) =>
+      signal.atLeast ? n < signal.limit : n > signal.limit,
+    );
     return { key: signal.key, value, flagged };
   });
 }
@@ -584,6 +655,19 @@ function signalLine(signal, { value, flagged }, before) {
         ? "the same"
         : `${value > 0 ? "up" : "down"} ${Math.abs(Math.round(value))}%`;
     return `${head}${of}: ${said} (limit: up ${signal.limit}%).${flagged ? ` ${WHERE[signal.where]}` : ""}`;
+  }
+  if (signal.unit === "tokens") {
+    const limit = `limit ${thousands(signal.limit)} for each, flagged when either is over`;
+    if (!measured(value).length) return `${head}: nothing to measure this week (${limit}).`;
+    const tokens = (n) => thousands(Math.round(n / 100) * 100);
+    const who = ["executor", "planner"];
+    const known = who.filter((agent) => measured(value[agent]).length);
+    const none = who.filter((agent) => !known.includes(agent));
+    const medians = known
+      .map((agent, i) => `${tokens(value[agent])}${i ? "" : " tokens"} for ${agent}s`)
+      .join(" and ");
+    const missing = none.length ? `, and no new ${none[0]} chat this week` : "";
+    return `${head}: a median of ${medians}${missing} (${limit}).${flagged ? ` ${WHERE[signal.where]}` : ""}`;
   }
   const limit =
     signal.unit === "share"

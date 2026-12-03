@@ -110,6 +110,7 @@ import {
   endedEdit,
   goneEdit,
   decideStop,
+  agentSettings,
   inThisRepo,
   lockHeldByOther,
   mayReuse,
@@ -2805,7 +2806,7 @@ describe("plan-queue", () => {
       g(clone, "checkout", "-q", "--detach", "origin/test");
       writeFileSync(
         join(clone, ".gitignore"),
-        ".claude/executor.*\n.claude/planner.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n",
+        ".claude/executor.*\n.claude/planner.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
       );
       g(clone, "commit", "-q", "-am", "two kinds");
       const behind = g(clone, "rev-parse", "HEAD");
@@ -2839,7 +2840,7 @@ describe("plan-queue", () => {
       g(clone, "checkout", "-q", "--detach", "origin/test");
       writeFileSync(
         join(clone, ".gitignore"),
-        ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n",
+        ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
       );
       g(clone, "commit", "-q", "-am", "three kinds");
       const behind = g(clone, "rev-parse", "HEAD");
@@ -7962,6 +7963,18 @@ describe("the cache-aware queue", () => {
     expect(canStart({ now, usage, sessions: [one("idle", 100)] as never }).why).toContain(
       "An executor is alive",
     );
+    // One with room that was started without a connector the plan names is
+    // replaced (plans/connectors-by-agent.md, Codex C2).
+    const lacking = { ...one("idle", 100), needs: ["claude.ai Example"], needsFor: "plans/x.md" };
+    expect(canStart({ now, usage, name: "Test", sessions: [lacking] as never })).toMatchObject({
+      start: true,
+      replace: [
+        {
+          sessionId: "executor-idle-100",
+          why: "it was started without the connector claude.ai Example, which plans/x.md needs. The queue starts a new executor on that plan by itself, with the connector on; there is nothing for you to do",
+        },
+      ],
+    });
     // A lock the replaced session holds does not refuse the start.
     expect(
       canStart({
@@ -17576,6 +17589,154 @@ describe("an executor builds in its own worktree", () => {
     expect(existsSync(one.tree)).toBe(false);
   });
 
+  // plans/connectors-by-agent.md
+  it("starts an executor and a planner with their own settings file on the command line, and a chat with none without it", () => {
+    const one = checkout("Agents");
+    const executorFile = join(one.dir, ".claude", "settings.executor.json");
+    const plannerFile = join(one.dir, ".claude", "settings.planner.json");
+    writeFileSync(executorFile, '{"deniedMcpServers":[{"serverName":"claude.ai Example"}]}\n');
+    writeFileSync(plannerFile, '{"deniedMcpServers":[{"serverName":"claude.ai Other"}]}\n');
+    writeFileSync(
+      join(one.dir, "plans", "y.md"),
+      "# Y\n\nBrief for the planner, 24 November 2026.\n\n## What\n\nA change.\n",
+    );
+    // After the several-value flags, before --bg, so no value is read as a prompt.
+    expect(one.queue(["start", "--dry", "plans/x.md"])).toContain(
+      `Would run: claude "--add-dir" "${join(one.dir, "plans")}" "--settings" "${executorFile}" "--bg"`,
+    );
+    expect(one.queue(["start", "--dry", "--agent", "planner", "plans/y.md"])).toContain(
+      `Would run: claude "--settings" "${plannerFile}" "--bg"`,
+    );
+    // The assistant has no file: plans chat and its start pass none.
+    const chat = one.queue(["chat", "--dry"]);
+    expect(chat).toContain('"--agent" "workflow:assistant"');
+    expect(chat).not.toContain("--settings");
+    expect(one.queue(["start", "--dry", "--agent", "assistant"])).not.toContain("--settings");
+    // Given one, plans chat passes it too.
+    const assistantFile = join(one.dir, ".claude", "settings.assistant.json");
+    writeFileSync(assistantFile, "{}\n");
+    expect(one.queue(["chat", "--dry"])).toContain(
+      `"--settings" "${assistantFile}" "--agent" "workflow:assistant"`,
+    );
+    // A file that is no JSON object gives nothing.
+    writeFileSync(executorFile, "[1]\n");
+    expect(one.queue(["start", "--dry", "plans/x.md"])).not.toContain("--settings");
+  });
+
+  it(
+    "an executor started on a plan that names a connector its settings file turns off is started with that connector on",
+    { timeout: 30_000 },
+    () => {
+      const one = checkout("Lift");
+      const calls = join(one.dir, ".claude", "calls.txt");
+      const script = fakeClaude(temp("lift-claude-"), {
+        prefix: "lift",
+        rows: one.rows,
+        calls,
+        whole: true,
+      });
+      writeFileSync(
+        join(one.dir, ".claude", "settings.executor.json"),
+        JSON.stringify({
+          deniedMcpServers: [
+            { serverName: "claude.ai Example" },
+            { serverName: "claude.ai Other" },
+          ],
+          permissions: {
+            deny: [
+              "mcp__claude_ai_Example",
+              "mcp__claude_ai_Example__write",
+              "mcp__claude_ai_Other",
+              "Bash(rm:*)",
+            ],
+          },
+          model: "sonnet",
+        }),
+      );
+      writeFileSync(
+        join(one.dir, "plans", "x.md"),
+        "# X\n\nPlan only, 24 November 2026, for Javi.\n\nRead it with `mcp__claude_ai_Example__search`.\n",
+      );
+      const lifted = {
+        deniedMcpServers: [{ serverName: "claude.ai Other" }],
+        permissions: { deny: ["mcp__claude_ai_Other", "Bash(rm:*)"] },
+        model: "sonnet",
+      };
+      const settingsOf = (text: string) => agentSettings("executor", text, one.dir, "/x.json");
+      expect(settingsOf(readFileSync(join(one.dir, "plans", "x.md"), "utf8"))).toEqual({
+        args: ["--settings", "/x.json"],
+        lifted: ["claude.ai Example"],
+        off: ["claude.ai Other"],
+        given: lifted,
+      });
+      // Named by its server name, as `claude mcp list` prints it, too; never
+      // inside a longer name or an address (Codex C4, /code-review).
+      expect(settingsOf("Ask claude.ai Example for it.").lifted).toEqual(["claude.ai Example"]);
+      expect(settingsOf("Ask claude.ai Examples, or claude.ai Example.com.").lifted).toEqual([]);
+      // A dry start names the executor's own file, never the settings themselves.
+      const own = join(one.dir, ".claude", "executor.1.settings.json");
+      const dry = one.queue(["start", "--dry", "plans/x.md"]);
+      expect(dry).toContain(`"--settings" "${own}" "--bg"`);
+      expect(dry).not.toContain("Bash(rm:*)");
+      expect(existsSync(own)).toBe(false);
+      // The start writes it, and records the connector it was started without.
+      expect(one.queue(["start", "plans/x.md"], {}, { WORKFLOW_CLAUDE: script })).toContain(
+        "was started on: plans/x.md",
+      );
+      expect(readFileSync(calls, "utf8")).toContain(`--settings ${own} --bg`);
+      expect(JSON.parse(readFileSync(own, "utf8"))).toEqual(lifted);
+      expect(statSync(own).mode & 0o777).toBe(0o600);
+      const logged = readFileSync(join(one.dir, ".claude", "starts.log"), "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(logged.at(-1).off).toEqual(["claude.ai Other"]);
+    },
+  );
+
+  it("a kept executor is retired before a plan that names a connector it was started without", () => {
+    const plan = {
+      path: "plans/b.md",
+      text: "# B\n\nPlan only, 24 November 2026.\n\nCall `mcp__claude_ai_Example__fetch`.\n",
+      shared: 0,
+    };
+    const usage = { context: 30_000, at: Date.now() };
+    // Under its ceiling, it is kept for a plan that names nothing it lacks.
+    expect(decideStop({ waiting: [plan], usage, off: ["claude.ai Other"] })).toMatchObject({
+      refuse: true,
+      kept: { paths: ["plans/b.md"] },
+    });
+    expect(decideStop({ waiting: [plan], usage, off: ["claude.ai Example"] })).toEqual({
+      retire: true,
+      paths: ["plans/b.md"],
+      why: "it was started without the connector claude.ai Example, which plans/b.md needs. The queue starts a new executor on that plan by itself, with the connector on; there is nothing for you to do",
+    });
+  });
+
+  it("plans check says a settings file by agent that is no JSON object", () => {
+    const one = checkout("Check");
+    const checked = () => {
+      try {
+        return { said: one.queue(["check"]), status: 0 };
+      } catch (error) {
+        const failed = error as { stdout?: string; status?: number };
+        return { said: String(failed.stdout || ""), status: failed.status ?? 1 };
+      }
+    };
+    const fault = (agent: string) =>
+      `.claude/settings.${agent}.json is not a JSON object: chats started as the ${agent} get nothing from this file and keep the project's other settings.`;
+    writeFileSync(join(one.dir, ".claude", "settings.executor.json"), "{}\n");
+    expect(checked()).toMatchObject({ status: 0 });
+    expect(checked().said).not.toContain("is not a JSON object");
+    writeFileSync(join(one.dir, ".claude", "settings.executor.json"), "[]\n");
+    writeFileSync(join(one.dir, ".claude", "settings.planner.json"), '{"deniedMcpServers": [\n');
+    const both = checked();
+    expect(both.said).toContain(fault("executor"));
+    expect(both.said).toContain(fault("planner"));
+    expect(both.said).not.toContain(fault("assistant"));
+    expect(both.status).toBe(1);
+  });
+
   it(
     "a start makes executor-1 at origin/test, links plans/, carries the .env files and starts the chat there",
     { timeout: 30_000 },
@@ -17601,6 +17762,39 @@ describe("an executor builds in its own worktree", () => {
       );
       expect(settings.env.WORKFLOW_EXECUTOR).toBe("1");
       expect(JSON.parse(readFileSync(one.rows, "utf8"))[0].cwd).toBe(realpathSync(one.tree));
+    },
+  );
+
+  // plans/connectors-by-agent.md: pins what ensureTree does.
+  it(
+    "a change to the checkout's local settings reaches a kept worktree at its executor's next start",
+    { timeout: 30_000 },
+    () => {
+      const one = checkout("Local", ".claude/settings.local.json\n");
+      writeFileSync(join(one.dir, ".worktreeinclude"), ".claude/settings.local.json\n");
+      const local = join(one.dir, ".claude", "settings.local.json");
+      writeFileSync(local, '{"permissions":{"deny":["mcp__claude_ai_Example"]}}\n');
+      one.queue(["start"]);
+      const copy = join(one.tree, ".claude", "settings.local.json");
+      expect(JSON.parse(readFileSync(copy, "utf8"))).toEqual({
+        permissions: { deny: ["mcp__claude_ai_Example"] },
+        env: { WORKFLOW_EXECUTOR: "1" },
+      });
+      // Edited in the checkout after the worktree's copy was written.
+      writeFileSync(local, '{"deniedMcpServers":[{"serverName":"claude.ai Example"}]}\n');
+      const later = new Date(Date.now() + 60_000);
+      utimesSync(local, later, later);
+      writeFileSync(one.rows, "[]");
+      const claimsFile = join(one.dir, ".claude", "executor.claims.json");
+      const table = JSON.parse(readFileSync(claimsFile, "utf8"));
+      for (const held of Object.values(table) as { started?: number }[])
+        if (held.started) held.started = Date.now() - 3 * 60_000;
+      writeFileSync(claimsFile, JSON.stringify(table));
+      one.queue(["start", "--owner-said", "start it again"]);
+      expect(JSON.parse(readFileSync(copy, "utf8"))).toEqual({
+        deniedMcpServers: [{ serverName: "claude.ai Example" }],
+        env: { WORKFLOW_EXECUTOR: "1" },
+      });
     },
   );
 
@@ -20942,6 +21136,121 @@ describe("several executors build at once", () => {
     expect(numbers.signals.long).toBe(1);
     // Three turns with calls: one, two and one.
     expect(numbers.signals.calls).toBeCloseTo(4 / 3, 6);
+  });
+
+  // plans/connectors-by-agent.md
+  it("plans tokens counts a chat's tool names once, at their length as read, however often it was compacted", () => {
+    const folder = temp("tokens-names-");
+    // 4,000 characters of names as read, 1,000 tokens, and 4,000 of the
+    // connectors' instructions, another 1,000; as JSON each is more.
+    const names = {
+      type: "attachment",
+      attachment: {
+        type: "deferred_tools_delta",
+        addedNames: ["x".repeat(4000)],
+        addedLines: ["x".repeat(4000)],
+        removedNames: [],
+        pendingMcpServers: ["claude.ai Example"],
+      },
+    };
+    const instructions = {
+      type: "attachment",
+      attachment: {
+        type: "mcp_instructions_delta",
+        addedNames: ["claude.ai Example"],
+        addedBlocks: ["y".repeat(2000), "z".repeat(1998)],
+        removedNames: [],
+      },
+    };
+    const compaction = { type: "system", subtype: "compact_boundary" };
+    const read = { cache_read_input_tokens: 10_000 };
+    tokensLog(join(folder, "as.jsonl"), [
+      { type: "agent-setting", agentSetting: "workflow:assistant" },
+      names,
+      instructions,
+      turnAt("a1", "2026-11-27T10:00:00Z", { cache_creation_input_tokens: 10_000 }),
+      turnAt("a2", "2026-11-27T10:01:00Z", read),
+      // Announced again after each compaction.
+      compaction,
+      names,
+      instructions,
+      turnAt("a3", "2026-11-27T10:02:00Z", read),
+      turnAt("a4", "2026-11-27T10:03:00Z", read),
+      compaction,
+      names,
+      instructions,
+      turnAt("a5", "2026-11-27T10:04:00Z", read),
+    ]);
+    const numbers = tokensOf([folder], { since: "2026-11-26", until: "2026-12-02" });
+    // 10k x $8, then four reads of 10k x $0.20: $0.088.
+    expect(numbers.total).toBeCloseTo(0.088, 6);
+    // 2,000 tokens written once and read at the first stretch's two turns,
+    // then read at the second's two and the third's one: $0.0168 + $0.0008 + $0.0004.
+    expect(numbers.signals.start).toBeCloseTo((100 * 0.018) / 0.088, 6);
+    // A connector announced late is read only at the turns after it (Codex C7):
+    // 1,000 tokens written once and read at one turn of two.
+    const late = temp("tokens-late-");
+    tokensLog(join(late, "as.jsonl"), [
+      { type: "agent-setting", agentSetting: "workflow:assistant" },
+      turnAt("b1", "2026-11-27T10:00:00Z", { cache_creation_input_tokens: 10_000 }),
+      names,
+      turnAt("b2", "2026-11-27T10:01:00Z", read),
+    ]);
+    const lateNumbers = tokensOf([late], { since: "2026-11-26", until: "2026-12-02" });
+    expect(lateNumbers.signals.start).toBeCloseTo((100 * 0.0082) / 0.082, 6);
+  });
+
+  it("plans tokens gives a fresh executor's and planner's first turn against its limit", () => {
+    const folder = temp("tokens-first-");
+    const chat = (file: string, agent: string, tokens: number, at: string) =>
+      tokensLog(join(folder, file), [
+        { type: "agent-setting", agentSetting: `workflow:${agent}` },
+        turnAt(`${file}1`, at, {
+          input_tokens: 3,
+          cache_creation_input_tokens: tokens - 1003,
+          cache_read_input_tokens: 1000,
+        }),
+        turnAt(`${file}2`, at.replace(":00Z", ":30Z"), { cache_read_input_tokens: tokens }),
+      ]);
+    chat("e1.jsonl", "executor", 41_000, "2026-11-27T10:00:00Z");
+    chat("e2.jsonl", "executor", 45_000, "2026-11-28T10:00:00Z");
+    chat("e3.jsonl", "executor", 30_000, "2026-11-29T10:00:00Z");
+    chat("p1.jsonl", "planner", 37_000, "2026-11-27T11:00:00Z");
+    // A chat that started before the week has no first turn in it.
+    tokensLog(join(folder, "e4.jsonl"), [
+      { type: "agent-setting", agentSetting: "workflow:executor" },
+      turnAt("e41", "2026-11-20T10:00:00Z", { cache_creation_input_tokens: 90_000 }),
+      turnAt("e42", "2026-11-27T10:00:00Z", { cache_read_input_tokens: 90_000 }),
+    ]);
+    const numbers = tokensOf([folder], { since: "2026-11-26", until: "2026-12-02" });
+    expect(numbers.signals.firstTurn).toEqual({ executor: 41_000, planner: 37_000 });
+    const head =
+      "the first turn of a new chat, which holds everything a chat is given at its start, with the full descriptions of its tools";
+    const limit = "(limit 40,000 for each, flagged when either is over)";
+    expect(tokensWords(numbers)).toContain(
+      `flagged  ${head}: a median of 41,000 tokens for executors and 37,000 for planners ${limit}. The fix would be in this project's setup.`,
+    );
+    const within = {
+      ...numbers,
+      signals: { ...numbers.signals, firstTurn: { executor: 33_240, planner: 37_000 } },
+    };
+    expect(tokensWords(within)).toContain(
+      `within its limit  ${head}: a median of 33,200 tokens for executors and 37,000 for planners ${limit}.`,
+    );
+    const noPlanner = {
+      ...numbers,
+      signals: { ...numbers.signals, firstTurn: { executor: 33_240, planner: null } },
+    };
+    expect(tokensWords(noPlanner)).toContain(
+      `within its limit  ${head}: a median of 33,200 tokens for executors, and no new planner chat this week ${limit}.`,
+    );
+    const none = {
+      ...numbers,
+      signals: { ...numbers.signals, firstTurn: { executor: null, planner: null } },
+    };
+    expect(tokensWords(none)).toContain(
+      `within its limit  ${head}: nothing to measure this week ${limit}.`,
+    );
   });
 
   it("plans tokens flags a signal past its limit and says where the fix would be", () => {

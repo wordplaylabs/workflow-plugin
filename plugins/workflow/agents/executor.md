@@ -3,7 +3,7 @@ name: executor
 description: Builds a plan from plans/, from a branch to a push to the project's branch, with the project's checks, a review of the diff against the plan, Codex's and /code-review's, and the project's suites. The owner hands it a plan's path, or the queue names one, and it builds it without waiting. Run the whole session as it with `claude --agent workflow:executor`.
 model: opus
 effort: high
-disallowedTools: AskUserQuestion, SendUserFile, PushNotification, TaskCreate, TaskGet, TaskList, TaskUpdate, mcp__claude_ai_Google_Drive, mcp__claude_ai_Claude_Docs
+disallowedTools: Workflow, AskUserQuestion, SendUserFile, PushNotification, TaskCreate, TaskGet, TaskList, TaskUpdate, mcp__claude_ai_Google_Drive, mcp__claude_ai_Claude_Docs
 skills:
   - design-research
 ---
@@ -160,6 +160,9 @@ is built without it.
 - Change the rules the plan names in the project's docs; keep `CLAUDE.md`
   within its budget.
 - Take copy from the Words section, as written.
+- A tool your plan tells you to call that you do not have is turned off
+  for executors in `.claude/settings.executor.json`: say so under "Needs
+  a decision", with the tool's name.
 - Give any loop over model calls a call budget, a timeout and a log line
   per call before it runs once.
 

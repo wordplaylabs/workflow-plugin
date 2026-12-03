@@ -632,6 +632,22 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   October) The tools then exist in the project's chats and nowhere else,
   and a token in a config stays where the config keeps it.
   plans/sizes-and-decisions-follow-up.md.
+- `settings-by-agent` **A chat the queue starts gets its agent's own
+  settings file on the command line, and a plan that names a connector
+  the file turns off lifts it.** (Javi, 3 December) A project's
+  settings hold for every chat alike, so what only the assistant calls
+  loaded in every executor and planner and was read again at every
+  turn. Claude Code merges `--settings` over the project's files, and
+  `deniedMcpServers` given so drops a server's tools and instructions
+  (tried, 3 December, `claude --bg` passing it on as `claude -p` does).
+  The files are a person's own, as the local settings are
+  (`connectors-off`). What a start's executor was started without is
+  kept on its line in the starts log, since a plan's claim ends with
+  its Building line. A file with a connector lifted is written to
+  `.claude/executor.<n>.settings.json`, readable by its owner alone,
+  and that path given, never the settings themselves on the command
+  line, where `ps` and a dry run would show their values (/code-review).
+  plans/connectors-by-agent.md.
 - `deny-key` **`deny` keeps an agent off a tool the project gives
   another.** (Javi, 27 October) A plugin agent's frontmatter cannot be
   extended from a project, and a settings deny holds for every agent
@@ -661,7 +677,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   not use, whole, in its own settings.** (Javi, 27 October) The account's
   connectors otherwise reach every chat in every project; a project
   setting holds there and nowhere else, and the local file keeps the
-  names out of a public repository. plans/setup-scopes-connectors.md.
+  names out of a public repository. Whole, by `deniedMcpServers` and the
+  server's name as `claude mcp list` prints it, since a
+  `permissions.deny` entry left the connector's instructions loaded
+  (the first project's trial, 3 December). plans/setup-scopes-connectors.md,
+  plans/connectors-by-agent.md.
 - `no-project-file` **A project with no project file is not the
   workflow's: the hooks do nothing there.** (Javi, 27 October) A project
   with hooks of its own keeps them until its file lands.
@@ -1204,10 +1224,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   and kept out of git status like the `plans/` link, so the executor
   and its hooks read one file at one path; and a repository with a
   separate git folder, which records nowhere where its checkout is, is
-  read by where the queue puts a worktree.
+  read by where the queue puts a worktree. A carried file changed in
+  the checkout is copied again at the executor's next start.
   plans/executors-build-in-worktrees.md,
   plans/executors-build-in-worktrees-follow-up.md,
-  plans/tracked-plans-worktrees.md.
+  plans/tracked-plans-worktrees.md, plans/connectors-by-agent.md.
   - ~~A background session works in the checkout, one executor
     holding the lock.~~ (Javi, 27 October; a worktree per session
     made the queue lose track of what was built where)
@@ -1267,7 +1288,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   spent $2,211 and this plugin's $547. A subagent is counted with the
   chat that started it, a fifth of that week. The last twelve reviews'
   numbers are kept, so a week is compared with the one before once
-  its transcripts are gone. plans/token-efficiency-review.md.
+  its transcripts are gone. Tool names are counted once between two
+  compactions and at their length as read, not as JSON at every
+  announcement, and a fresh chat's first turn, which holds the tools
+  given whole, has its own line. plans/token-efficiency-review.md,
+  plans/connectors-by-agent.md.
 - `listing-given-once` **The prompt hook gives the queue's listing
   whole once a session, then only the lines that changed.** (Javi, 3
   December) The listing, about 1,900 tokens, was 2.6 percent of the

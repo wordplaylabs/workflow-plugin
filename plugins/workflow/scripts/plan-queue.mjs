@@ -2655,6 +2655,11 @@ export function decideWarm({
   return { send: true };
 }
 
+/** Why an executor started without connector `server` is retired before plan `path`. */
+function neededWhy(server, path) {
+  return `it was started without the connector ${server}, which ${path} needs. The queue starts a new executor on that plan by itself, with the connector on; there is nothing for you to do`;
+}
+
 /** The keep-warm messages sent in a row before they stop: write over read price, halved. */
 export function warmCap(model) {
   const { price } = priceOf(model);
@@ -2685,6 +2690,7 @@ export function decideStop({
   fallback = REUSE_DEFAULT.executor,
   now = Date.now(),
   carry = [],
+  off = [],
 }) {
   if (retired) return null;
   // **A red or unfinished run refuses the first stop of every turn**; a pull
@@ -2761,8 +2767,14 @@ export function decideStop({
   // waits (Javi).
   if (!waiting.length) return null;
   const fresh = waiting.filter((plan) => !told.includes(plan.path));
-  const judge = (plan) =>
-    mayReuse({ usage, shared: plan.shared || 0, inputs, kind: "executor", fallback, now });
+  // **A plan that names a connector the session was started without** retires
+  // it as its ceiling would, and a fresh executor gets the connector
+  // (decisions.md#settings-by-agent).
+  const judge = (plan) => {
+    const needs = serversNamed(plan.text || "", off);
+    if (needs.length) return { reuse: false, why: neededWhy(needs[0], plan.path) };
+    return mayReuse({ usage, shared: plan.shared || 0, inputs, kind: "executor", fallback, now });
+  };
   const pool = (fresh.length ? fresh : waiting).map((plan) => ({ plan, verdict: judge(plan) }));
   if (!pool.some(({ verdict }) => verdict.reuse))
     return { retire: true, paths: waiting.map((plan) => plan.path), why: pool[0].verdict.why };
@@ -2960,6 +2972,9 @@ export function canStart({
       };
     if (one.status === "not running") return { reuse: false, why: "its process is not running" };
     if (kind !== "planner" && one.on) return { reuse: true };
+    // A plan that names a connector the session was started without
+    // (decisions.md#settings-by-agent; Codex C2).
+    if (one.needs?.length) return { reuse: false, why: neededWhy(one.needs[0], one.needsFor) };
     if (unwatched && idle(one))
       return {
         reuse: false,
@@ -5955,13 +5970,17 @@ function startHere(
     // brief; a timer's start, which nobody watches, starts a fresh one.
     const chat = taker.session;
     if (chat && /^idle\b/.test(chat.status || "") && !timer && !net && !pausedSince()) {
-      const room = mayReuse({
-        usage: chat.usage,
-        shared: sharedTokens(pick.text, chat.seen),
-        inputs: reuseNow(),
-        kind: "executor",
-        fallback: proj().reuse.executor,
-      });
+      // A chat started without a connector the plan names is not sent it (Codex C2).
+      const needs = serversNamed(pick.text || "", startedWithout(chat.name));
+      const room = needs.length
+        ? { reuse: false, why: neededWhy(needs[0], pick.path) }
+        : mayReuse({
+            usage: chat.usage,
+            shared: sharedTokens(pick.text, chat.seen),
+            inputs: reuseNow(),
+            kind: "executor",
+            fallback: proj().reuse.executor,
+          });
       if (room.reuse) {
         const who = `${chat.name} [${String(chat.sessionId).slice(0, 8)}]`;
         const line = pick.first
@@ -6097,6 +6116,13 @@ function startHere(
                 kind === "planner"
                   ? sharedTokens(briefText, one.seen)
                   : Math.max(0, ...paths.map((path) => sharedTokens(planText(path), one.seen))),
+              // The connectors the plan names that the chat was started without.
+              ...(kind === "executor" && paths.length
+                ? {
+                    needs: serversNamed(planText(paths[0]), startedWithout(one.name)),
+                    needsFor: paths[0],
+                  }
+                : {}),
             })),
     brief: kind === "executor" ? "" : paths[0] || "",
     elsewhere:
@@ -6214,6 +6240,30 @@ function startHere(
   // **The assistant is started with its auto-compact window**
   // (decisions.md#one-chat), so Claude Code compacts it where it is.
   const window = kind === "assistant" ? assistantWindow() : 0;
+  // **A settings file by agent** (decisions.md#settings-by-agent): given
+  // after the MCP configs, a flag of one value; an executor's plan lifts a
+  // connector it names, a planner's brief nothing.
+  const startText =
+    kind === "executor"
+      ? paths
+          .map((path) => {
+            try {
+              return readFileSync(join(root, path), "utf8");
+            } catch {
+              return "";
+            }
+          })
+          .join("\n")
+      : "";
+  // A lifted file's settings are written to the executor's own file, never
+  // on the command line, where `ps` and a dry run would show its values
+  // (/code-review); `.claude/executor.*` keeps it out of git.
+  const settings = agentSettings(
+    agent,
+    startText,
+    root,
+    join(root, ".claude", `executor.${number}.settings.json`),
+  );
   // **Only the assistant's chat is a Remote Control chat**
   // (decisions.md#session-names): a planner or an executor is a background
   // chat on the machine, in no list of the owner's, so its start alerts no
@@ -6222,6 +6272,7 @@ function startHere(
   const argsFor = (name) => [
     ...mcp,
     ...(tree ? ["--add-dir", join(root, "plans")] : []),
+    ...settings.args,
     "--bg",
     ...(kind === "assistant" && replace ? ["--resume", replace] : []),
     ...(kind === "assistant" ? ["--remote-control", name] : []),
@@ -6250,6 +6301,10 @@ function startHere(
   if (tree) {
     const made = ensureTree(number);
     if (made !== tree) return made;
+    if (settings.given) {
+      const [, file] = settings.args;
+      writeFileSync(file, `${JSON.stringify(settings.given, null, 2)}\n`, { mode: 0o600 });
+    }
     // The one lock of before the numbers goes with the first start.
     rmSync(join(root, ".claude", "executor.lock"), { force: true });
   }
@@ -6574,7 +6629,7 @@ function startHere(
   ].join(" ");
   appendFileSync(
     files.starts(),
-    `${JSON.stringify({ at: Date.now(), name, paths, five: usage?.five_hour?.used_percentage ?? null, seven: usage?.seven_day?.used_percentage ?? null, ...(because ? { why: because } : {}), ...(said ? { said } : {}) })}\n`,
+    `${JSON.stringify({ at: Date.now(), name, paths, five: usage?.five_hour?.used_percentage ?? null, seven: usage?.seven_day?.used_percentage ?? null, ...(because ? { why: because } : {}), ...(said ? { said } : {}), ...(kind === "executor" && settings.off.length ? { off: settings.off } : {}) })}\n`,
   );
   // Logged, the name is counted from the log: the held one goes.
   dropName(name);
@@ -10043,6 +10098,7 @@ function hook(mode, input) {
       usage: sessionUsage(input.transcript_path),
       inputs: reuseNow(),
       fallback: proj().reuse.executor,
+      off: startedWithout(name),
     });
     // A plan claimed and not named goes back to the queue.
     if (waiting.length && !decision?.kept && !decision?.retire) unclaim(waiting[0].path, sessionId);
@@ -10216,11 +10272,106 @@ function chatCommand(args = [], project = proj(), dir = root) {
   return [
     ...project.mcp.flatMap((p) => ["--mcp-config", at(p)]),
     ...project.inherits.flatMap((p) => ["--add-dir", at(p)]),
+    ...agentSettings(agent, "", dir).args,
     "--agent",
     `workflow:${agent}`,
     ...(effort ? ["--effort", effort] : []),
     ...args,
   ];
+}
+
+/** Whether a parsed JSON value is an object, not an array nor null. */
+const jsonObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+/** A server's tool prefix: `mcp__claude_ai_Example__` for `claude.ai Example`. */
+export const toolPrefix = (server) => `mcp__${String(server).replace(/[^A-Za-z0-9_-]/g, "_")}__`;
+
+/**
+ * **A settings file by agent holds what only that agent's chats get**
+ * (decisions.md#settings-by-agent): `.claude/settings.<agent>.json` in the
+ * checkout `dir`, given with `--settings` to a chat started as `agent`,
+ * which Claude Code merges over the project's settings. A file absent, or no
+ * JSON object, gives nothing. A server of its `deniedMcpServers` that `text`,
+ * the plan a start is on, names by its server name or its tool prefix is
+ * lifted: its entry and the `permissions.deny` entries of its prefix are left
+ * out, and what is left, `given`, is for the caller to write to `liftedFile`,
+ * which the argument names. `{ args, lifted, off, given }`, `off` the
+ * servers the file turns off and nothing lifted.
+ */
+export function agentSettings(agent, text = "", dir = root, liftedFile = "") {
+  const file = join(dir, ".claude", `settings.${agent}.json`);
+  const settings = existsSync(file) ? readJson(file) : null;
+  if (!jsonObject(settings)) return { args: [], lifted: [], off: [] };
+  const denied = Array.isArray(settings.deniedMcpServers) ? settings.deniedMcpServers : [];
+  const servers = [
+    ...new Set(
+      denied.map((one) => one?.serverName).filter((s) => typeof s === "string" && s.trim()),
+    ),
+  ];
+  const lifted = serversNamed(text, servers);
+  const off = servers.filter((s) => !lifted.includes(s));
+  if (!lifted.length) return { args: ["--settings", file], lifted, off };
+  const prefixes = lifted.map(toolPrefix);
+  const lifts = (entry) =>
+    typeof entry === "string" &&
+    prefixes.some((p) => entry.startsWith(p) || entry === p.slice(0, -2));
+  const given = {
+    ...settings,
+    deniedMcpServers: denied.filter((one) => !lifted.includes(one?.serverName)),
+    ...(jsonObject(settings.permissions) && Array.isArray(settings.permissions.deny)
+      ? {
+          permissions: {
+            ...settings.permissions,
+            deny: settings.permissions.deny.filter((entry) => !lifts(entry)),
+          },
+        }
+      : {}),
+  };
+  return { args: ["--settings", liftedFile], lifted, off, given };
+}
+
+/** The agents a settings file is read for, in `plans check`'s order. */
+const SETTINGS_AGENTS = ["executor", "planner", "assistant", "maker"];
+
+/** `plans check`'s fault for each agent's settings file there that is no JSON object. */
+function agentSettingsFaults(dir = root) {
+  return SETTINGS_AGENTS.filter((agent) => {
+    const file = join(dir, ".claude", `settings.${agent}.json`);
+    return existsSync(file) && !jsonObject(readJson(file));
+  }).map(
+    (agent) =>
+      `.claude/settings.${agent}.json is not a JSON object: chats started as the ${agent} get nothing from this file and keep the project's other settings.`,
+  );
+}
+
+/**
+ * The servers the session named `name` was started without, from its start's
+ * line in the starts log: a claim ends with the plan's Building line, the
+ * log's line stays.
+ */
+function startedWithout(name) {
+  if (!name) return [];
+  const line = readLog().findLast((one) => one?.name === name);
+  return Array.isArray(line?.off) ? line.off : [];
+}
+
+/**
+ * The servers of `servers` that a plan's text names: by its tool prefix, or
+ * by its name as a whole, not inside a longer word or address (`github` is
+ * not named by `github.com`), the longest names read first so that `claude.ai
+ * Deploy Backup` does not also name `claude.ai Deploy` (Codex C4, /code-review).
+ */
+export function serversNamed(text = "", servers = []) {
+  let rest = String(text || "");
+  const named = new Set();
+  for (const server of [...servers].sort((a, b) => b.length - a.length)) {
+    if (rest.includes(toolPrefix(server))) named.add(server);
+    const escaped = server.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const whole = new RegExp(`(?<![\\w.:/-])${escaped}(?![\\w-]|[.:/]\\w)`, "g");
+    if (whole.test(rest)) named.add(server);
+    rest = rest.replace(whole, " ");
+  }
+  return servers.filter((server) => named.has(server));
 }
 
 // **What people write on GitHub reaches the queue on its own**
@@ -13097,6 +13248,7 @@ export function main(args = process.argv.slice(2)) {
           : [`resources: ${slotsWritten(slots)} is no map of names to whole numbers.`]),
       ...dailyFaults(proj().written.daily),
       ...labelFaults(proj().written.labels, proj().written.unread),
+      ...agentSettingsFaults(),
     ];
     // Said, and no fault: the line changes nothing (decisions.md#machine-slot).
     const machineLine =

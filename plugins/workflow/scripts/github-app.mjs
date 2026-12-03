@@ -5,10 +5,11 @@
 // `WORKFLOW_SECRETS_FILE` names, which the queue's `secret()` reads; an
 // installation token is minted from them here, for an hour, and kept in
 // `.claude/app-token.json` until five minutes before it ends. `node:` modules
-// only; `fetch` is Node's own.
+// and the webhook's own list of events only; `fetch` is Node's own.
 import { createSign } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { WEBHOOK_EVENTS } from "./github-webhook.mjs";
 
 const API = "https://api.github.com";
 /** The REST API's version every call names (GitHub's "API versions"). */
@@ -172,31 +173,56 @@ export async function appStanding({
   };
 }
 
+/** GitHub's name of a webhook event, as the app's settings give it: `the <label> event`. */
+const eventWords = (event) =>
+  `the ${WEBHOOK_EVENTS.find((one) => one.event === event)?.label || event} event`;
+
+/** Each event the queue reads, what it sends, and whether it is asked only with issues on. */
+const EVENTS_SENDING = [
+  ["workflow_run", "failed run", false],
+  ["pull_request", "merge", false],
+  ["issues", "issue", true],
+  ["issue_comment", "comment", true],
+  ["pull_request_review", "review", true],
+  ["pull_request_review_comment", "review", true],
+];
+
 /**
- * **What a failed run needs that a grant lacks**: Actions read or write, and
- * the Workflow run event. An app with Actions read is sent every run; only its
- * rerun is refused, which the assistant already turns into a short plan.
+ * **What the queue reads that a grant does not send**, as `{ what, sends }`,
+ * in this order, each word once: Actions read or write and the Workflow run
+ * event for a failed run, the Pull request event for a merge, and with issues
+ * on the Issues event for an issue, the Issue comment event for a comment and
+ * the two review events for a review. An app with Actions read is sent every
+ * run; only its rerun is refused, which the assistant already turns into a
+ * short plan.
  */
-function runsLack({ permissions = {}, events = [] } = {}) {
+function grantLacks({ permissions = {}, events = [] } = {}, { issues = false } = {}) {
   const lacks = [];
-  if (!["read", "write"].includes(permissions.actions)) lacks.push("Actions read and write");
-  if (!events.includes("workflow_run")) lacks.push("the Workflow run event");
-  return lacks;
+  if (!["read", "write"].includes(permissions.actions))
+    lacks.push(["Actions read and write", "failed run"]);
+  for (const [event, sent, onIssues] of EVENTS_SENDING)
+    if ((issues || !onIssues) && !events.includes(event)) lacks.push([eventWords(event), sent]);
+  return {
+    what: lacks.map(([what]) => what),
+    sends: [...new Set(lacks.map(([, sent]) => sent))],
+  };
 }
 
 /**
- * **Where the app cannot send a failed run**: its registration, else its
- * installation, whose new permissions wait on the account's owner; null when
- * both have what it takes.
+ * **Where the app is not sent an event the queue reads**: its registration,
+ * else its installation, whose new permissions wait on the account's owner,
+ * as `{ where, what, sends, slug, url }`; null when both have every one.
+ * `issues` is whether the project file turns issues on (`hasIssues`): the
+ * Issues, Issue comment and review events are asked only then.
  */
-export function appLacks(standing) {
-  const registered = runsLack(standing.app);
-  if (registered.length) return { where: "app", what: registered, slug: standing.slug };
-  const installed = runsLack(standing.installation);
-  if (installed.length)
+export function appLacks(standing, { issues = false } = {}) {
+  const registered = grantLacks(standing.app, { issues });
+  if (registered.what.length) return { where: "app", ...registered, slug: standing.slug };
+  const installed = grantLacks(standing.installation, { issues });
+  if (installed.what.length)
     return {
       where: "installation",
-      what: installed,
+      ...installed,
       slug: standing.slug,
       url: standing.installation.url,
     };

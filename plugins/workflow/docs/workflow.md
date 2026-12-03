@@ -236,7 +236,10 @@ and does nothing else with them; the assistant puts them to him once
 and writes the short plan, brief or follow-up. A change he asks the
 assistant for, to a plan a live planner holds, goes to that planner as
 `Change from <owner>: plans/<x>.md.` with his words, and is his word:
-it goes in "Decided" with no second question. A message that only
+it goes in "Decided" with no second question. A person's comment on a
+plan's issue reaches its planner the same way, as `Change from
+<name>: plans/<x>.md.` under the commenter's name, and goes in
+"Decided" too (decisions.md#comment-answered). A message that only
 informs is information; one that asks anything else is reported and
 not acted on. (decisions.md#chat-that-heard-it)
 
@@ -663,12 +666,15 @@ does not explain the failure, and writes the fix's short plan,
 landing in that pull request, when it does or the rerun fails too.
 A failure the diff does not explain on a pull request behind its base
 is refreshed, not rerun.
-An app that cannot send a failed run, with no Actions permission or
-no Workflow run event on its registration, or with them not yet
-accepted on its installation, is said once at the start of the
-owner's own chat and in `plans`' webhook line while it holds, and
-its listener reads failed runs itself every five minutes until it
-can. What CI does that the local checks cannot (a deploy, a check that
+An app that is not sent an event the queue reads, with no
+Actions permission or without one of the webhook's events on its
+registration (the Issues, the Issue comment, the Pull request review
+and the Pull request review comment events are asked of it only where
+issues are on), or with the permission and events not yet accepted on
+its installation, is said at the start of the owner's own chat, once
+until what it lacks changes, and in `plans`' webhook line for as long
+as it lacks it; meanwhile, every five minutes, its listener reads what
+GitHub does not send, until GitHub sends all of it. What CI does that the local checks cannot (a deploy, a check that
 needs the hosted machine or a secret) is the project file's `run`,
 read after a push straight to the branch, and nothing else is. The
 executor's Stop hook names a failed check the webhook does not bring,
@@ -915,7 +921,7 @@ names in a `Closes` line or its plans carry; a close that fails, and
 links it could not read, are noted for the assistant, as a failed run
 is; a comment from a person **People** names by login
 is an event on any issue or pull request, another writer's only where it
-mentions the app, on an issue a plan carries or on one of the queue's own
+mentions the app, where it is on an issue a plan carries or names `Related`, or where it is on one of the queue's own
 pull requests; a failed run and a merge arrive the same way in
 any project with `land: pull-request`; a delivery the queue takes nothing from is answered and
 not kept; `plans github` reads what was missed, says any list GitHub would not give it,
@@ -925,7 +931,13 @@ GitHub and when none listened; a listener an older copy of the
 plugin started is replaced by the first start that finds it; the assistant
 answers as the app, writes the brief, or writes Ready and starts the
 build, and acts on a clear task from a person **People** names without
-the owner, asking him only what is plainly his.
+the owner, asking him only what is plainly his. A comment on an
+issue a brief or a plan carries or names goes where the plan is, to
+the planner that holds it or into a follow-up once it is being
+built, and its writer is answered once as the app; once the plan is
+written, the planner answers again, as the app too, when the plan
+changed on their word or differs from what they asked
+(decisions.md#comment-answered).
 (decisions.md#github-webhook, decisions.md#note-sent-to-open-chat,
 decisions.md#people-act-on-github)
 

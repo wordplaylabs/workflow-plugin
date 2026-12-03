@@ -180,7 +180,7 @@ const QUEUE_SINCE = Date.UTC(2026, 9, 24);
 const FIVE_HOUR_MAX = 80;
 const SEVEN_DAY_MAX = 95;
 const MINUTE = 60_000;
-/** How often a listener whose app sends no failed run reads them itself. */
+/** How often a listener whose app is not sent an event the queue reads reads what is unsent itself. */
 const APP_RECHECK = 5 * MINUTE;
 const QUICK_DEATH = 10 * MINUTE;
 const USAGE_STALE = 30 * MINUTE;
@@ -228,7 +228,7 @@ const files = {
   webhookLast: () => join(root, ".claude", "webhook.last.json"),
   // The notes an open assistant chat was sent (decisions.md#note-sent-to-open-chat).
   githubTold: () => join(root, ".claude", "github-told.json"),
-  // What the owner was told of an app that sends no failed run.
+  // What the owner was told of an app that is not sent an event the queue reads.
   webhookTold: () => join(root, ".claude", "webhook.told.json"),
   // The refresh plans the owner's own assistant chat was told of
   // (decisions.md#merge-refreshes-the-rest).
@@ -1577,9 +1577,11 @@ export function lastFreshLines(log, project) {
   });
 }
 
-/** "a", "a and b", "a, b and c". */
-function andList(items) {
-  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+/** "a", "a and b", "a, b and c"; with `word` "or", "a, b or c". */
+function andList(items, word = "and") {
+  return items.length < 2
+    ? items.join("")
+    : `${items.slice(0, -1).join(", ")} ${word} ${items.at(-1)}`;
 }
 
 /** The line for a kind: "The executor: ...", "The executors: ...", or "none alive". */
@@ -8779,19 +8781,25 @@ function sayAgent(input) {
 }
 
 /**
- * The line that tells the owner his app sends no failed run: what it lacks
- * and where to add it, or, the registration having it, where to accept it.
+ * What a lacking app is not sent, as `appLacks` gives it; a record an older
+ * listener wrote has no `sends`, and lacked only what a failed run needs.
+ */
+const sendsOf = (lacks) => (lacks?.sends?.length ? lacks.sends : ["failed run"]);
+
+/**
+ * The line that tells the owner his app is not sent an event the queue
+ * reads: what goes unsent first, then what the app lacks and where to add
+ * it, or, the registration having it, where to accept it.
  */
 export function appLine(lacks) {
-  const opening = "The project's Claude is sent no failed run by GitHub: ";
-  const until = "Until then failed runs are read every five minutes.";
+  const opening = `The project's Claude is sent no ${andList(sendsOf(lacks), "or")} by GitHub when one is written, and looks for them itself, every five minutes. The project's GitHub App ${lacks.slug} `;
   if (lacks.where === "installation")
-    return `${opening}its app's new permissions are not accepted on ${lacks.repo} yet. Accept them at ${lacks.url}. ${until}`;
-  return `${opening}its app lacks ${lacks.what.join(" and ")}. Add ${lacks.what.length > 1 ? "them" : "it"} on GitHub (Settings, Developer settings, GitHub Apps, ${lacks.slug}, Permissions & events) and accept the new permissions if GitHub asks. ${until}`;
+    return `${opening}has new permissions that are not accepted on the repository ${lacks.repo} yet: accept them at ${lacks.url}.`;
+  return `${opening}lacks ${andList(lacks.what)}: add ${lacks.what.length > 1 ? "them" : "it"} in the app's settings on GitHub (Settings, Developer settings, GitHub Apps, ${lacks.slug}, Permissions & events), and accept the app's new permissions if GitHub then asks.`;
 }
 
 /**
- * **An app that cannot send a failed run is said once** in a chat the owner
+ * **An app that is not sent an event the queue reads is said once** in a chat the owner
  * reads (`ownerReads`: not a planner's, an executor's or the reviewer's),
  * while the listener's record says it lacks something; said again only when
  * what it lacks changes. As `sayAgent` says its line; any failure says
@@ -9971,15 +9979,15 @@ export function webhookLine(record = webhookAlive(), last = readJson(files.webho
       ? `; none listened from ${whenWords(record.down.from, now)} to ${whenWords(record.down.to, now)}`
       : "";
   const delivered = record.lastAt ? `, last delivery ${whenWords(record.lastAt, now)}` : "";
-  // **An app that cannot send a failed run is said while it holds**.
+  // **An app that is not sent an event the queue reads is said while it holds**.
   const lacks = record.lacks;
   const why = !lacks?.what?.length
     ? ""
     : lacks.where === "installation"
-      ? "its new permissions are not accepted"
-      : `it lacks ${lacks.what.join(" and ")}`;
+      ? "the app's new permissions are not accepted"
+      : `the app lacks ${andList(lacks.what)}`;
   const reads = why
-    ? `; the app sends no failed run (${why}), so they are read every five minutes`
+    ? `; the project's GitHub App is sent no ${andList(sendsOf(lacks), "or")} (${why}), so the project's Claude looks for them itself every five minutes`
     : "";
   return `The webhook: listening on ${record.port} since ${hhmm(record.at)}${delivered}${down}${reads}.`;
 }
@@ -10002,13 +10010,18 @@ async function armWebhook(env = process.env) {
 
 /**
  * What the checkout's plans hold for `githubEvents`: carried, planned and
- * own; with them `people`, the logins the project file's **People** gives.
+ * own; `related`, the `#<n>` items of the `Related` line of every brief and
+ * plan not built, dropped, gone or old (decisions.md#comment-answered); with
+ * them `people`, the logins the project file's **People** gives.
  */
 function githubContext(plans = readPlans(join(root, "plans"))) {
   const own = ownOf(plans);
   return {
     carried: plans.filter((p) => p.issue && p.state !== "dropped").map((p) => p.issue),
     planned: plans.filter((p) => p.state === "planned").map((p) => p.issue),
+    related: plans
+      .filter((p) => !["built", "dropped", "gone", "old"].includes(p.state))
+      .flatMap((p) => (p.relatedTo || []).filter((r) => r.kind === "pull").map((r) => r.number)),
     own: [...own.keys()],
     people: proj().people,
   };
@@ -11113,14 +11126,28 @@ function inboxItems(seen) {
 }
 
 /**
- * **`plans github`, one at a time** (decisions.md#github-webhook): a read
- * runs behind `files.githubGuard()`, the pid-owned guard `plans hold` uses,
- * waiting up to a minute for another to end, so two never judge the same
- * delivery; one that cannot take it reads nothing and its inbox waits for
- * the next. A dry run changes nothing and takes no guard.
+ * **`plans github` judges one at a time** (decisions.md#github-webhook): a
+ * read judges and writes behind `files.githubGuard()`, the pid-owned guard
+ * `plans hold` uses, waiting up to a minute for another's judging to end, so
+ * two never judge the same delivery; one that cannot take it judges nothing
+ * and its inbox waits for the next. A whole read fetches GitHub's lists
+ * before it, unguarded. A dry run changes nothing and takes no guard.
  */
 async function githubCommand(options = {}) {
-  if (options.dry) return githubRead(options);
+  if (options.dry) return githubRead({ ...options, guarded: (judge) => judge() });
+  return githubRead({ ...options, guarded: judgedAlone });
+}
+
+/** What a read says when another holds the guard past its wait. */
+const ANOTHER_READ = "GitHub: another read is running here, so this one read nothing.";
+
+/**
+ * **A read judges alone**: `judge` runs behind `files.githubGuard()`, waiting
+ * up to a minute for another read's judging to end; null when it cannot take
+ * it. Only the judging and the seen file's write are guarded, so a whole
+ * read's fetching never holds up a delivery's handling.
+ */
+async function judgedAlone(judge) {
   const guard = files.githubGuard();
   let held = false;
   try {
@@ -11129,13 +11156,13 @@ async function githubCommand(options = {}) {
   } catch {
     // A folder it cannot write: the read runs unguarded, and its own write
     // of the seen file says what is wrong.
-    return githubRead(options);
+    return judge();
   }
-  if (!held) return ["GitHub: another read is running here, so this one read nothing."];
+  if (!held) return null;
   const release = () => dropGuard(guard);
   process.on("exit", release);
   try {
-    return await githubRead(options);
+    return await judge();
   } finally {
     release();
     process.off("exit", release);
@@ -11151,16 +11178,34 @@ function dropGuard(guard) {
   }
 }
 
+/** The whole read's time, four minutes: nobody waits on it, and the listener's next is five on. */
+export const READ_BUDGET = 4 * MINUTE;
+
+/**
+ * **The time a read has**, in ms (decisions.md#github-webhook): 25 seconds for
+ * the inbox's handling, which a delivery's note waits on, and `READ_BUDGET`
+ * for the whole read, which on a loaded machine makes twenty to thirty calls
+ * of two to six seconds each.
+ */
+export function readBudget({ inbox = false } = {}) {
+  return inbox ? 25_000 : READ_BUDGET;
+}
+
 /**
  * **`plans github`'s read**: what the inbox may have missed since the last
- * read, from `gh`, under `relatedReaders`'s budget: the open issues updated
+ * read, from `gh`, under `readBudget`'s time: the open issues updated
  * since, with their comments and labels, every open pull request's inline
  * comments, the queue's own open pull requests' comments and reviews, and
  * the pull requests merged since; then the inbox's own deliveries; all
  * through `githubEvents`.
  */
-async function githubRead({ budget = 25_000, dry = false, inbox = false } = {}) {
-  const deadline = Date.now() + budget;
+async function githubRead({
+  budget,
+  dry = false,
+  inbox = false,
+  guarded = (judge) => judge(),
+} = {}) {
+  const deadline = Date.now() + (budget ?? readBudget({ inbox }));
   // The read's own start is the next one's line, so nothing made while it runs
   // is lost.
   const began = new Date().toISOString();
@@ -11173,7 +11218,9 @@ async function githubRead({ budget = 25_000, dry = false, inbox = false } = {}) 
   // (decisions.md#github-webhook).
   if (inbox && proj().land !== "pull-request") return ["GitHub: nothing new."];
   if (inbox) {
-    const { said, unread } = await act(inboxItems(seen), { deadline, dry });
+    const acted = await guarded(() => act(inboxItems(readSeen()), { deadline, dry }));
+    if (!acted) return [ANOTHER_READ];
+    const { said, unread } = acted;
     const all = [...said, ...unreadSaid(unread).map((group) => `GitHub: could not read ${group}.`)];
     return all.length ? all : ["GitHub: nothing new."];
   }
@@ -11267,6 +11314,12 @@ async function githubRead({ budget = 25_000, dry = false, inbox = false } = {}) 
     let labelEvents;
     for (const label of ["status: planning", "status: ready"]) {
       if (!base.labels.includes(label)) continue;
+      // **A label that could make no event is not asked about**: planning on
+      // an issue a plan carries, ready on one no planned plan carries, as
+      // `githubEvents` judges them; asked, they were never told, and so asked
+      // again at every read.
+      if (label === "status: planning" && context.carried.includes(issue.number)) continue;
+      if (label === "status: ready" && !context.planned.includes(issue.number)) continue;
       const key = `${issue.number}:${label}`;
       const told = (seen.labeled || []).includes(key);
       const toldAt = seen.labeledAt?.[key];
@@ -11415,7 +11468,8 @@ async function githubRead({ budget = 25_000, dry = false, inbox = false } = {}) 
           ["api", `repos/{owner}/{repo}/pulls/${pull.number}/comments`, "--paginate"],
           5000,
         );
-    for (const note of since ? inline && inlineSaid : (notes || []).map(restItem))
+    // An unread list of inline comments gives none, said as unread, and the rest is read on.
+    for (const note of since ? inlineSaid : (notes || []).map(restItem))
       if (newer(note.at))
         items.push({ ...base, kind: "review", ...note, url: note.url || pull.url });
   }
@@ -11457,37 +11511,41 @@ async function githubRead({ budget = 25_000, dry = false, inbox = false } = {}) 
         text: pull.body || "",
       });
   items.sort((a, b) => String(a.at).localeCompare(String(b.at)));
-  const acted = await act([...items, ...inboxItems(seen)], { deadline, dry });
-  const said = acted.said;
-  unread.push(...acted.unread);
-  // Unmoved, `runsReadAt` keeps the line it read from, so a `readAt` that
-  // moves does not carry the runs past what they missed.
-  const readOk = !unread.some((one) => one.line !== "runs");
-  const runsOk = !unread.some((one) => one.line !== "read");
-  const groups = unreadSaid(unread);
-  if (!dry) {
-    const next = {
-      ...readSeen(),
-      readAt: readOk ? began : seen.readAt,
-      runsReadAt: runsOk ? began : runsSince,
-      unread: { at: began, said: groups },
-    };
-    if (!groups.length) delete next.unread;
-    // A label told before its time was kept is read again only when put on
-    // after this read.
-    next.labeledAt = { ...next.labeledAt };
-    // To the second, as GitHub writes its times.
-    for (const key of next.labeled || []) next.labeledAt[key] ||= `${began.slice(0, 19)}Z`;
-    // Past a read whose line moved, the times an older seen file kept hide
-    // nothing more.
-    if (readOk) {
-      delete next.issues;
-      delete next.pulls;
+  // Fetched unguarded; judged and written alone (`judgedAlone`).
+  const judged = await guarded(async () => {
+    const acted = await act([...items, ...inboxItems(readSeen())], { deadline, dry });
+    const said = acted.said;
+    unread.push(...acted.unread);
+    // Unmoved, `runsReadAt` keeps the line it read from, so a `readAt` that
+    // moves does not carry the runs past what they missed.
+    const readOk = !unread.some((one) => one.line !== "runs");
+    const runsOk = !unread.some((one) => one.line !== "read");
+    const groups = unreadSaid(unread);
+    if (!dry) {
+      const next = {
+        ...readSeen(),
+        readAt: readOk ? began : seen.readAt,
+        runsReadAt: runsOk ? began : runsSince,
+        unread: { at: began, said: groups },
+      };
+      if (!groups.length) delete next.unread;
+      // A label told before its time was kept is read again only when put on
+      // after this read.
+      next.labeledAt = { ...next.labeledAt };
+      // To the second, as GitHub writes its times.
+      for (const key of next.labeled || []) next.labeledAt[key] ||= `${began.slice(0, 19)}Z`;
+      // Past a read whose line moved, the times an older seen file kept hide
+      // nothing more.
+      if (readOk) {
+        delete next.issues;
+        delete next.pulls;
+      }
+      writeSeen(next);
     }
-    writeSeen(next);
-  }
-  const all = [...said, ...groups.map((group) => `GitHub: could not read ${group}.`)];
-  return all.length ? all : ["GitHub: nothing new."];
+    return [...said, ...groups.map((group) => `GitHub: could not read ${group}.`)];
+  });
+  if (!judged) return [ANOTHER_READ];
+  return judged.length ? judged : ["GitHub: nothing new."];
 }
 
 /** A list `gh` embeds (an issue's comments, a pull request's reviews) holds its first hundred, the oldest. */
@@ -11608,8 +11666,8 @@ function labeller(events, label) {
  * **`plans webhook`**: with `--serve`, the listener itself; with `--stop`,
  * the listener ended; else a listener started when none is alive. With no
  * secret, one line and nothing runs. The listener asks GitHub what its app
- * has and, while the app cannot send a failed run, reads them itself every
- * `every` milliseconds.
+ * has and, while the app is not sent an event the queue reads, reads what
+ * is unsent itself every `every` milliseconds.
  */
 export async function webhookCommand(
   args = [],
@@ -11652,28 +11710,29 @@ export async function webhookCommand(
   if (since && record.at - since > LISTENER_GAP) record.down = { from: since, to: record.at };
   const markAlive = () =>
     writeJson(files.webhookLast(), { lastAt: record.lastAt, aliveAt: Date.now() });
-  // **The handling runs in a child**, one at a time, so a start's wait never
-  // keeps the server from answering GitHub within its ten seconds.
-  let child = null;
-  // What waits on the child: null, the inbox, or a whole read, which reads the
-  // inbox too, so a timer's read that finds the child busy is not lost to it.
-  let again = null;
+  // **The handling runs in a child**, so a start's wait never keeps the
+  // server from answering GitHub within its ten seconds: one inbox's handling
+  // and one whole read at a time, side by side, so a delivery never waits on
+  // a whole read's minutes of fetching; the two judge one after the other,
+  // behind `plans github`'s guard. A run asked while its kind runs is run
+  // once more after it, so a timer's read or a delivery is not lost to it.
+  const lanes = { whole: { child: null, again: false }, inbox: { child: null, again: false } };
   const run = (args) => {
-    if (child) {
-      again = args.length === 0 || again?.length === 0 ? [] : ["--inbox"];
+    const lane = lanes[args.length ? "inbox" : "whole"];
+    if (lane.child) {
+      lane.again = true;
       return;
     }
-    child = spawn(process.execPath, [fileURLToPath(import.meta.url), "github", ...args], {
+    lane.child = spawn(process.execPath, [fileURLToPath(import.meta.url), "github", ...args], {
       cwd: root,
       stdio: "ignore",
       env: { ...env, WORKFLOW_ROOT: root },
     });
-    child.on("exit", () => {
-      child = null;
-      if (again) {
-        const next = again;
-        again = null;
-        run(next);
+    lane.child.on("exit", () => {
+      lane.child = null;
+      if (lane.again) {
+        lane.again = false;
+        run(args);
       }
     });
   };
@@ -11697,7 +11756,10 @@ export async function webhookCommand(
   // **What the app has**, asked of GitHub: "has", "lacks" (set on the record),
   // "unknown" when GitHub's answer or the record's write failed, the record's
   // `lacks` left as it was, and "none" with no app's id, key or repository
-  // here. Never throws: the listener outlives a failed check.
+  // here. Never throws: the listener outlives a failed check. `asked` is
+  // whether issues were on at the last check, so turning them on or off is
+  // checked again.
+  let asked = null;
   const check = async () => {
     try {
       const id = secret("WORKFLOW_APP_ID", env);
@@ -11705,7 +11767,12 @@ export async function webhookCommand(
       const repo = repoHere(spawnSync, env, false);
       if (!id || !key || !repo) return "none";
       const [owner, name] = repo.split("/");
-      const lacks = appLacks(await appStanding({ owner, repo: name, id, key, fetch }));
+      // Issues read afresh, as the timer reads `land`: their events are asked only where they are on.
+      const now = project(root);
+      asked = hasIssues(now.body, now.land);
+      const lacks = appLacks(await appStanding({ owner, repo: name, id, key, fetch }), {
+        issues: asked,
+      });
       if (lacks) record.lacks = { ...lacks, repo };
       else {
         delete record.lacks;
@@ -11729,13 +11796,60 @@ export async function webhookCommand(
     // The sessions are read only while a note waits, and without blocking the
     // server; a child runs only when there is a chat to send it to.
     let reading = false;
+    // **While the app is not sent an event the queue reads, the listener
+    // reads what is unsent itself**, asking GitHub again each time, so the
+    // read ends once it is sent: also while what the app has is unknown, or
+    // its id, key or repository cannot be read for a moment; one read more
+    // when it gains them, for what was written since the last; and none once pull requests are off,
+    // the project file read afresh.
+    let timer = null;
+    let checking = false;
+    // A check still under way when the server closes starts no timer after it.
+    let closed = false;
+    const reads = () => {
+      if (timer || closed) return;
+      timer = setInterval(async () => {
+        if (checking) return;
+        if (project(root).land !== "pull-request") {
+          clearInterval(timer);
+          timer = null;
+          return;
+        }
+        checking = true;
+        const standing = await check();
+        checking = false;
+        if (closed) return;
+        if (standing !== "has") return run([]);
+        clearInterval(timer);
+        timer = null;
+        run([]);
+      }, every);
+    };
     const minute = setInterval(async () => {
       try {
         markAlive();
       } catch {
         // A folder that cannot be written loses this minute's mark.
       }
-      if (reading || child || !notesWaitingNow().length) return;
+      // **Issues turned on or off while it listens**: the app is asked again,
+      // since their events are asked of it only while issues are on.
+      const here = project(root);
+      if (
+        !timer &&
+        !checking &&
+        asked !== null &&
+        here.land === "pull-request" &&
+        hasIssues(here.body, here.land) !== asked
+      ) {
+        checking = true;
+        const standing = await check();
+        checking = false;
+        if (!closed && (standing === "lacks" || standing === "unknown")) {
+          run([]);
+          reads();
+        }
+      }
+      if (reading || lanes.inbox.child || !notesWaitingNow().length) return;
       const now = project(root);
       if (now.land !== "pull-request" || now.form === "compact") return;
       reading = true;
@@ -11743,29 +11857,16 @@ export async function webhookCommand(
       reading = false;
       if (chat && notesUntold(chat.row.sessionId).length) run(["--inbox"]);
     }, tell);
-    server.on("close", () => clearInterval(minute));
+    server.on("close", () => {
+      closed = true;
+      clearInterval(minute);
+      if (timer) clearInterval(timer);
+    });
     // What a container that was down missed, once, as `plans github` reads it.
     run([]);
     const first = await check();
-    if (first === "has" || first === "none") return;
-    // **While the app cannot send a failed run, the listener reads them
-    // itself**, asking GitHub again each time, so the read ends once it can:
-    // also while what the app has is unknown, or its id, key or repository
-    // cannot be read for a moment; one read more when it gains them, for a
-    // run that failed since the last; and none once pull requests are off,
-    // the project file read afresh.
-    let checking = false;
-    const timer = setInterval(async () => {
-      if (checking) return;
-      if (project(root).land !== "pull-request") return clearInterval(timer);
-      checking = true;
-      const standing = await check();
-      checking = false;
-      if (standing !== "has") return run([]);
-      clearInterval(timer);
-      run([]);
-    }, every);
-    server.on("close", () => clearInterval(timer));
+    if (first === "has" || first === "none" || closed) return;
+    reads();
   });
   server.on("error", () => process.exit(1));
   return { said: "", status: 0, server };

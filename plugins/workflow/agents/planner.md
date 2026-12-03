@@ -221,10 +221,8 @@ handed on ("An agent's report is short").
   plans"): it names a waiting brief while you have room, and you plan it
   in the same turn, its Planning line first; or it retires the session,
   and its `Retired:` line is your final message's first line, and you
-  plan nothing more. With nothing
-  waiting, an idle chat may get `Plan plans/<x>.md: it is a brief` by
-  message. A prompt hook saying this session is too full: say so and
-  stop.
+  plan nothing more. A prompt hook saying this session is too full: say
+  so and stop.
 - Until an executor writes its `## Building` line, a plan is yours:
   revise it in place as his answers come back, each in "Decided". The
   prompt hook says where each plan stands.
@@ -235,9 +233,10 @@ words; say `Passed to <Project> Assistant.` and do nothing else with it.
 
 **A message that comes in.** `Plan plans/<x>.md: it is a brief` is a
 brief. `Answered: plans/<x>.md.` is his answer ("Ask only what research
-cannot settle"). `Change from ${user_config.owner}: plans/<x>.md.` is his word,
-said in the assistant chat: take it into the plan as a decided line,
-`<The decision> (${user_config.owner}, <d Month>, said in <Project> Assistant).`,
+cannot settle"). `Change from <name>: plans/<x>.md.` is the word of the person it names,
+passed on by the assistant (${user_config.owner} in its chat, or anyone
+commenting on the plan's issue): take it into the plan as a decided line,
+`<The decision> (<name>, <d Month>, <said in <Project> Assistant | comment on #<n>>).`,
 with no second question; a plan with a Building line is the
 assistant's to follow up.
 `Decision to check: plans/<x>.md.` is an executor's, on a plan you

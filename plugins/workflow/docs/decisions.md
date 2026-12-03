@@ -281,8 +281,10 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   on from a worker's chat are put to him once in the assistant's. A
   change he asks the assistant for, to a plan a planner holds, is his
   word in the one chat he speaks in, and the planner writes it with no
-  second question. plans/agents-pass-messages-directly.md,
-  plans/one-assistant-chat.md.
+  second question. A person's comment on a plan's issue goes to its
+  planner by the same message, under the commenter's name
+  (`comment-answered`). plans/agents-pass-messages-directly.md,
+  plans/one-assistant-chat.md, plans/issue-comments-reach-assistant.md.
   - ~~The chat he said it in writes it, and a change relayed to a planner
     is confirmed in the planner's chat.~~ (Javi, 24 November) He speaks
     in one chat (`one-chat`).
@@ -1395,7 +1397,21 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   found. An item whose author's permission could not be read is left
   unseen and said as a list not read. A label is read again when it was
   put on after it was last told. One read runs at a time, behind a guard
-  its process owns, so two never judge the same delivery.
+  its process owns, so two never judge the same delivery. The listener
+  asks whether its app is sent every event the queue reads, not the
+  failed run's alone: an app subscribed to pull requests and runs only
+  sent no comment for seventeen days and nothing said so. What is
+  unsent is said once and read every five minutes. The whole read has
+  four minutes, nobody waiting on it: at 25 seconds, on a loaded
+  machine where one call took two to six seconds, it ran out of time on
+  every run, its line stood still for six days and each read began from
+  further back. A label's events are asked only where they could make
+  an event. A comment on an issue a plan names `Related` is an event as
+  on one it carries. A whole read fetches its lists unguarded and takes
+  the guard only to judge and write, and the listener handles a delivery
+  beside a whole read, so a delivery never waits on four minutes of
+  fetching (the executor, checked with the assistant, 3 December: the
+  note is promised within a minute).
   plans/github-watched.md, plans/webhook-stale-record.md,
   plans/executor-never-watches-ci.md,
   plans/failed-runs-the-webhook-misses.md,
@@ -1403,7 +1419,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/merged-pr-refreshes-the-rest.md,
   plans/open-assistant-reads-github-notes.md,
   plans/catch-up-read-misses-no-comment.md,
-  plans/catch-up-read-complete.md.
+  plans/catch-up-read-complete.md,
+  plans/issue-comments-reach-assistant.md.
 - `people-act-on-github` **A clear task from a person the project
   names, in an issue or a pull request, is acted on without the
   owner.** (Javi, 25 November) They have write access and the webhook
@@ -1419,6 +1436,20 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   what is no task there gets no reply, so the app stays out of talk
   between people. plans/owner-requests-nov-25.md and
   plans/people-comments-reach-the-queue.md.
+- `comment-answered` **Whoever comments on an issue the queue is
+  planning or building is answered once as the app, and the comment
+  goes where the plan is: to the planner that holds it, else into
+  the plan or a follow-up.** (Javi, 2 December) A named person's
+  comment on an issue being planned reached nobody, and the owner
+  found it himself; he wants people told what the plan does with
+  what they said, and the planner told while the plan can still
+  change. Copilot's agent marks each comment it takes up, so its
+  writer knows it was read. The planner answers again once the plan
+  is written, when it changed on their word or differs from what
+  they asked. Nothing is posted under a person's name
+  (`project-app`), and talk between people that bears on nothing in
+  the plan still gets no reply (`people-act-on-github`).
+  plans/issue-comments-reach-assistant.md.
 - `note-sent-to-open-chat` **A note from GitHub reaches an open
   assistant chat by a message the queue sends itself, within a
   minute.** (Javi, 24 November) A failed run sat forty minutes in a

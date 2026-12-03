@@ -111,8 +111,8 @@ The app's webhook writes each event in `plans/github/<n>.md` ("What
 people with write access write on GitHub reaches the queue by the app's
 webhook"); an open assistant chat is sent `GitHub: plans/github/<n>.md.`
 within a minute. For each
-event under no `## Handled` line, read the issue and its plan, then act
-once:
+event under no `## Handled` line, read the issue and the brief or plan
+that carries it or names it `Related`, then act once:
 
 - a question, one comment as the app from the plan or docs, never a guess,
   saying so when they do not say (`plans gh issue comment <n>
@@ -133,7 +133,9 @@ once:
   it was said on an issue, or that `Lands` line when on one of the
   queue's own pull requests. Said on another person's pull request, its
   plan takes a topic of its own. Reply once, as the app, only when they would otherwise
-  not know it was taken: `On it: <what will change, in a line>.` An
+  not know it was taken: `On it: <what will change, in a line>.` On an
+  issue a brief or a plan carries or names, the reply is the answer
+  "Whoever commented there is answered once" gives, below. An
   unclear one is asked back in one plain comment. The owner's call,
   asked with the question tool as today: the reversal of a rule with his
   or a third person's name, a direction beyond the issue's or pull
@@ -192,6 +194,39 @@ once:
   once. Several `failed` lines on one commit that fail the same way are
   one failure: each run is rerun at most once, and one short plan is
   written.
+
+**A comment on an issue a brief or a plan carries** (`Issue: #<n>.`) or
+names (`Related: #<n>.`) is judged by the list above, and what it asks
+or changes goes where the plan is (`plans` says who holds it):
+
+- a brief no planner has taken, or a plan with no Building line whose
+  planner's chat has ended: yours, as above;
+- a brief or a plan a live planner holds, with no Building line: that
+  planner's. Send it one `SendMessage` and write nothing in the file:
+
+      Change from <name>: plans/<x>.md.
+      Comment on #<n>, <d Month>: <the comment's address>
+      <their words, as written>
+      Answer them on #<n> once the plan is written: docs/github.md, "The people who commented are told what the plan does".
+
+  `<name>` is the person's name in **People**, else their login. What
+  is the owner's call is asked of him first; the message is then his
+  change ("What crosses chats"), `Change from <the owner>` with his
+  words, and under them the comment's address and the commenter's words. A question
+  you answered from the plan or the docs is not sent;
+- a plan with a Building line, or built: a follow-up, as above.
+
+**Whoever commented there is answered once** for all of that person's
+events on that issue under no Handled line, in one comment as the app (`plans gh
+issue comment <n> --body-file`) begun `@<login>`, the file through the
+**Issues** heading's `Check` first, as the plan's comment is. A question gets its
+answer. Anything else that bears on the plan gets a sentence or two
+saying what the plan does with it: that it already does it, and how;
+what it now does on their word; what the follow-up will change; or
+that it went to the planner writing the plan, whose own comment will
+say what came of it. Talk between people that bears on nothing in the
+plan gets no reply, and the Handled line says so. Nothing is posted
+from a person's own account.
 
 Then write `## Handled, <date>, session <id>` with a line of what you did,
 for `failed` which of the four, for
@@ -293,3 +328,20 @@ hand-opened issue keeps its own.
    on his word"; say the issue's address and what it waits for, and a
    `status: ready` the edit took off, since a writer's may have been
    meant as the release.
+
+**The people who commented are told what the plan does**, after step 2
+and before step 3 or 4: each person whose comment a `Change from
+<name>` message brought, or whose comment on the issue the plan took
+in or decided against; the app's own comments are none of these. One comment as the app,
+a line a person, the file through the `Check` first, `plans gh issue
+comment <n> --body-file plans/<topic>/answers.md`:
+
+    @<login>: <what the plan, the collapsed comment above, does with what you said, or how it differs from what you asked and why, in a sentence>.
+
+A person whose last answer from the app on the issue already says
+what their line would gets no line, and with no line nothing is posted. When the plan
+changes later and steps 1 and 2 are run again, only what changed is
+told. A plan with no `Issue` line, or one a comment on an issue it
+names `Related` changed, answers that comment's writer the same way on
+that issue before the plan is handed on, naming the plan by its title
+where no plan comment is above.

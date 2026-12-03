@@ -457,14 +457,16 @@ const ITEMS_KEPT = 5000;
  * pure: `{ events, seen, unjudged }`, each event `{ kind, number, by, at, text, url,
  * title, permission, pull }`, in the items' order. `context` says what the
  * checkout's plans hold: `carried` (the issues a plan or a brief carries),
- * `planned` (a planned plan's issues), `own` (the queue's own pull requests),
+ * `planned` (a planned plan's issues), `related` (the issues a brief or a
+ * plan still to build names on its `Related` line), `own` (the queue's own pull requests),
  * `slug` (the app's), `people` (the logins the project file's **People**
  * gives, lower-cased) and `issuesOff` (every delivery is marked seen, and only
  * failed runs and merges are events). A comment from a person `people` names
  * is an event on any issue and any pull request, a review or an inline
  * comment of theirs when it has words; another writer's only where it
- * mentions the app, on an issue a plan carries or on the queue's own pull
- * request (decisions.md#people-act-on-github). Kinds: `issue` (an issue opened,
+ * mentions the app, on an issue a plan carries or names `Related`
+ * (decisions.md#comment-answered) or on the queue's own pull request
+ * (decisions.md#people-act-on-github). Kinds: `issue` (an issue opened,
  * unlabelled), `plan` (`status: planning` set on an issue nothing carries),
  * `mention` (`@<slug>` in a comment), `comment` (on an issue), `review` (on a
  * pull request), `ready` (`status: ready` on a planned plan's issue), `merged` (a
@@ -487,6 +489,7 @@ const ITEMS_KEPT = 5000;
 export function githubEvents(seen = NOTHING_SEEN, items = [], context = {}) {
   const carried = new Set(context.carried || []);
   const planned = new Set(context.planned || []);
+  const related = new Set(context.related || []);
   const own = new Set(context.own || []);
   const people = new Set((context.people || []).map((login) => login.toLowerCase()));
   const slug = context.slug || "";
@@ -620,7 +623,8 @@ export function githubEvents(seen = NOTHING_SEEN, items = [], context = {}) {
       }
     } else if (item.kind === "comment") {
       if (mentions) event("mention");
-      else if (named || (item.pull ? ours : carried.has(item.number)))
+      // A label reads `carried` alone; a comment counts on a `Related` issue too.
+      else if (named || (item.pull ? ours : carried.has(item.number) || related.has(item.number)))
         event(item.pull ? "review" : "comment");
     } else if (item.kind === "review") {
       // A review with no words on another person's pull request asks nothing.

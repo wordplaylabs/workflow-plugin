@@ -4733,7 +4733,7 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
       "**People** (whose calls are theirs, what each decides, and each one's GitHub login in backticks, whose clear tasks on GitHub the queue acts on wherever they write them)",
     );
     expect(docs).toContain(
-      "a comment from a person **People** names by login is an event on any issue or pull request, another writer's only where it mentions the app, on an issue a plan carries or on one of the queue's own pull requests; a failed run and a merge arrive the same way",
+      "a comment from a person **People** names by login is an event on any issue or pull request, another writer's only where it mentions the app, where it is on an issue a plan carries or names `Related`, or where it is on one of the queue's own pull requests; a failed run and a merge arrive the same way",
     );
     expect(docs).toContain("decisions.md#people-act-on-github)");
     const decisions = flat("docs/decisions.md");
@@ -4742,6 +4742,97 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
     );
     expect(decisions).toContain(
       "Their comments are events wherever they are written, an issue no plan carries and another person's pull request too, by the login **People** gives in backticks, as Prow reads its people from the repository's OWNERS file and acts on their comments on any pull request; no mention is asked of them, since his ask was the task and not a way of writing it; write access is still required, and what is no task there gets no reply, so the app stays out of talk between people. plans/owner-requests-nov-25.md and plans/people-comments-reach-the-queue.md.",
+    );
+  });
+
+  // plans/issue-comments-reach-assistant.md, part 4: when the assistant gets a comment on a plan's
+  // issue while a planner holds the plan, then it sends the planner the change and answers the
+  // writer on the issue.
+  it("github.md says where a comment on a plan's issue goes and that its writer is answered once", () => {
+    const github = flat("docs/github.md");
+    expect(github).toContain(
+      "read the issue and the brief or plan that carries it or names it `Related`, then act once:",
+    );
+    expect(github).toContain(
+      'On an issue a brief or a plan carries or names, the reply is the answer "Whoever commented there is answered once" gives, below.',
+    );
+    expect(github).toContain(
+      "**A comment on an issue a brief or a plan carries** (`Issue: #<n>.`) or names (`Related: #<n>.`) is judged by the list above, and what it asks or changes goes where the plan is (`plans` says who holds it):",
+    );
+    expect(github).toContain(
+      "- a brief or a plan a live planner holds, with no Building line: that planner's. Send it one `SendMessage` and write nothing in the file: Change from <name>: plans/<x>.md. Comment on #<n>, <d Month>: <the comment's address> <their words, as written> Answer them on #<n> once the plan is written: docs/github.md, \"The people who commented are told what the plan does\".",
+    );
+    expect(github).toContain("- a plan with a Building line, or built: a follow-up, as above.");
+    expect(github).toContain(
+      "**Whoever commented there is answered once** for all of that person's events on that issue under no Handled line, in one comment as the app (`plans gh issue comment <n> --body-file`) begun `@<login>`,",
+    );
+    expect(github).toContain(
+      "Talk between people that bears on nothing in the plan gets no reply, and the Handled line says so. Nothing is posted from a person's own account.",
+    );
+    expect(github).toContain(
+      "**The people who commented are told what the plan does**, after step 2 and before step 3 or 4:",
+    );
+    expect(github).toContain(
+      "@<login>: <what the plan, the collapsed comment above, does with what you said, or how it differs from what you asked and why, in a sentence>.",
+    );
+    // Codex C6 and C4: the reply passes the Check, and a plan naming the issue Related answers too.
+    expect(github).toContain(
+      "begun `@<login>`, the file through the **Issues** heading's `Check` first, as the plan's comment is.",
+    );
+    expect(github).toContain(
+      "A plan with no `Issue` line, or one a comment on an issue it names `Related` changed, answers that comment's writer the same way on that issue before the plan is handed on, naming the plan by its title where no plan comment is above.",
+    );
+    // The answers come after the plan's comment, in the plan's section.
+    const raw = read("docs/github.md");
+    expect(raw.indexOf("**The people who commented are told")).toBeGreaterThan(
+      raw.indexOf("## A plan with an `Issue` line"),
+    );
+    expect(raw.indexOf("**Whoever commented there is answered once**")).toBeLessThan(
+      raw.indexOf("Then write `## Handled"),
+    );
+  });
+
+  it("the planner takes a change under the commenter's name", () => {
+    const planner = flat("agents/planner.md");
+    expect(planner).toContain(
+      "`Change from <name>: plans/<x>.md.` is the word of the person it names, passed on by the assistant (${user_config.owner} in its chat, or anyone commenting on the plan's issue): take it into the plan as a decided line, `<The decision> (<name>, <d Month>, <said in <Project> Assistant | comment on #<n>>).`, with no second question;",
+    );
+    expect(planner).not.toContain("With nothing waiting, an idle chat may get");
+    expect(planner).not.toContain("`Change from ${user_config.owner}: plans/<x>.md.` is his word");
+  });
+
+  it("the handbook and the catalogue say an app's missing events are said and read, and a comment answered", () => {
+    const docs = flat("docs/workflow.md");
+    expect(docs).toContain(
+      "An app that is not sent an event the queue reads, with no Actions permission or without one of the webhook's events on its registration (the Issues, the Issue comment, the Pull request review and the Pull request review comment events are asked of it only where issues are on), or with the permission and events not yet accepted on its installation, is said at the start of the owner's own chat, once until what it lacks changes, and in `plans`' webhook line for as long as it lacks it; meanwhile, every five minutes, its listener reads what GitHub does not send, until GitHub sends all of it.",
+    );
+    expect(docs).not.toContain("An app that cannot send a failed run");
+    expect(docs).toContain(
+      "A comment on an issue a brief or a plan carries or names goes where the plan is, to the planner that holds it or into a follow-up once it is being built, and its writer is answered once as the app; once the plan is written, the planner answers again, as the app too, when the plan changed on their word or differs from what they asked (decisions.md#comment-answered).",
+    );
+    expect(docs).toContain(
+      "A person's comment on a plan's issue reaches its planner the same way, as `Change from <name>: plans/<x>.md.` under the commenter's name, and goes in \"Decided\" too (decisions.md#comment-answered).",
+    );
+    const decisions = flat("docs/decisions.md");
+    expect(decisions).toContain(
+      "- `comment-answered` **Whoever comments on an issue the queue is planning or building is answered once as the app, and the comment goes where the plan is: to the planner that holds it, else into the plan or a follow-up.** (Javi, 2 December)",
+    );
+    expect(decisions).toContain(
+      "The listener asks whether its app is sent every event the queue reads, not the failed run's alone: an app subscribed to pull requests and runs only sent no comment for seventeen days and nothing said so. What is unsent is said once and read every five minutes. The whole read has four minutes, nobody waiting on it:",
+    );
+    expect(decisions).toContain(
+      "A comment on an issue a plan names `Related` is an event as on one it carries. A whole read fetches its lists unguarded and takes the guard only to judge and write, and the listener handles a delivery beside a whole read, so a delivery never waits on four minutes of fetching",
+    );
+    expect(decisions).toContain(
+      "A person's comment on a plan's issue goes to its planner by the same message, under the commenter's name (`comment-answered`).",
+    );
+    // The entry follows people-act-on-github, under the queue's entries.
+    const raw = read("docs/decisions.md");
+    expect(raw.indexOf("- `comment-answered`")).toBeGreaterThan(
+      raw.indexOf("- `people-act-on-github`"),
+    );
+    expect(flat("skills/setup/SKILL.md")).toContain(
+      "say any line it prints about what the app is not sent (`the project's GitHub App is sent no …`) with the step that line gives:",
     );
   });
 

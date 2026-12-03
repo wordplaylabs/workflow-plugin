@@ -60,29 +60,64 @@ say what it says.
 - **In part**: a brief or plan that does only part of an issue names it
   `Related: #<n>.`; the one that finishes it carries `Issue: #<n>.`, since
   the pull request closes what its plans' `Issue` lines name.
-- **Review findings left for later**: the **rare** items of a built
-  plan's "Needs a decision" (handing-on.md, "After a build"), one issue
-  for each pull request. Look first, by listing and not by search, which
-  GitHub indexes late: `plans gh issue list --state open --limit 500
-  --json number,title`, for the one titled exactly `Review findings left
-  for later, #<m>`, `<m>` the pull request of the plan's "Built". With
-  none, write
-  `plans/<topic>/review-findings.md`, run the `Check` on it, and `plans
-  gh issue create --title "Review findings left for later, #<m>"
-  --body-file plans/<topic>/review-findings.md`, an issue alone, with no
-  label:
+- **Rare cases the reviews left for later**: the **rare** items of
+  every built plan's "Needs a decision" (handing-on.md, "After a
+  build"), in one standing open issue of the project, a heading for each
+  pull request and a task-list line for each item; never a comment, and
+  never a second issue. It is the one issue whose body an agent edits
+  after it is made, whoever opened it. `<m>` below is the pull request
+  the plan's "Built" names, and `<topic>` the built plan's. Look first,
+  by listing and not by search, which GitHub indexes late: `plans gh
+  issue list --state open --limit 500 --json number,title`, for the one
+  titled exactly
+  `Rare cases the reviews left for later`, `<n>` its number. When no
+  open issue has that title, write `plans/<topic>/review-findings.md`,
+  run the `Check` on it, and `plans gh issue create --title "Rare cases
+  the reviews left for later" --body-file
+  plans/<topic>/review-findings.md`, an issue alone, with no label:
 
   ```
-  The reviews of #<m> found these and they were left for later: each is a rare case, and none loses anyone's work or breaks what people ordinarily do. They are the reviewers' claims, not checked.
+  The reviews found these and they were left for later: each is a rare case, and none loses anyone's work or breaks what people ordinarily do. They are the reviewers' claims, not checked.
 
-  - `<file>:<line>`: <what goes wrong and when, in a sentence>. (<Codex | /code-review | the plan review>, <the plan's title>)
+  ## #<m>, <the pull request's title>
+
+  - [ ] `<file>:<line>`: <what goes wrong and when, in a sentence>. (<Codex | /code-review | the plan review>, <the plan's title>)
   ```
 
-  With one open, the file holds the list alone, the `Check` run on it,
-  and goes up as a comment,
-  `plans gh issue comment <n> --body-file
-  plans/<topic>/review-findings.md`. Paths are named here, since the
-  finding is the place; names and backstory still are not.
+  With one open, the body is changed by these steps, one writer at a
+  time:
+
+  1. `plans gh issue view <n> --json body --jq .body >
+     plans/<topic>/review-findings.was`, run again until it gives a
+     body, never empty here, so a failed read is never taken for it,
+     five reads at most.
+  2. `plans/<topic>/review-findings.md` written from that copy: at its
+     end the heading `## #<m>, <the pull request's title>` with the
+     build's lines under it, or, when an earlier plan of the pull
+     request put a heading starting `## #<m>,` there, the lines alone
+     at the end of its list, wherever it stands, its title kept; the
+     `Check` run on it.
+  3. `plans/<topic>/review-findings.sh`, two lines:
+
+     ```
+     plans gh issue view <n> --json body --jq .body | cmp -s - plans/<topic>/review-findings.was || exit 9
+     plans gh issue edit <n> --body-file plans/<topic>/review-findings.md
+     ```
+
+  4. `plans hold rare-cases-issue --wait 10 -- sh
+     plans/<topic>/review-findings.sh`.
+
+  Exit 9: the body changed since step 1 (a person ticked a box, or
+  another chat wrote it); steps 1 to 4 again, five times at most, then
+  the lines stay in "Built" and the summary says so, as they do on exit
+  75 (no slot came free in 10 minutes), after five reads that gave no
+  body, and on any other exit, the edit's own, with what GitHub said
+  (a body past its 65,536 characters among them). A plan that fixes one of them
+  carries `Related: #<n>.` in its header and a last step, which its
+  executor runs, ticking that line's box (`- [x]`) by the same four
+  steps, step 2 ticking the box in place of adding lines; a tick not
+  made is said in its "Built". Paths are named in this issue, since the
+  finding is the place; people's names and backstory still are not.
 - **The labels**, created when missing, one at a time: `status: planning` with the brief, added (`plans gh issue edit
   <n> --add-label "status: planning"`) when a brief takes the number of
   an issue that has no label; `status: planned` the planner's, on a held plan; `status: ready` the planner's on the owner's standing word, a writer's, or yours on his word; `status: building` the executor's.

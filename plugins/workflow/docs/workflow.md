@@ -1056,7 +1056,8 @@ already agreed is written in "Decided". (decisions.md#group-message)
 
 **A topic the people discuss is a GitHub issue**: one sentence of what
 should be true, the decisions under it, its body written once, when it
-is made, and never edited by an agent after; the plan behind it is one
+is made, and never edited by an agent after, but the one standing issue
+of the reviews' rare cases (decisions.md#findings-by-impact); the plan behind it is one
 collapsed comment, the planner's, found again by its hidden first line
 and edited in place on a change, or the project's Detail address in that
 comment; anyone opens one, the assistant writes them on the owner's
@@ -1188,8 +1189,8 @@ of Codex's that cannot be refuted. (decisions.md#review-reads-the-plan)
 from a review says whether it **loses work**, breaks a **main path** or
 is **rare**, with the scenario that shows it, and one with no scenario
 is rare. The assistant writes a follow-up plan for the first two; the
-rare ones of a pull request are one issue for later, or a line of the
-summary in a project without issues, and become a plan only on the
+rare ones go into the project's one standing issue for later, or a
+line of the summary in a project without issues, and become a plan only on the
 owner's word. (decisions.md#findings-by-impact)
 
 **The turn audit** (`scripts/turn-audit.mjs`): once per turn, a session

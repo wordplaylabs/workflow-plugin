@@ -1441,7 +1441,9 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   again by a hidden first line, as sticky comment bots do
   (marocchino/sticky-pull-request-comment). An issue is never made with
   a picture that did not go up (`screenshots-attach`), so its body is set
-  once and no more.
+  once and no more. The one exception is the standing issue of the
+  reviews' rare cases, whoever opened it, whose body each build adds to
+  (`findings-by-impact`).
   plans/plans-as-github-issues.md, plans/owner-requests-nov-25.md,
   plans/issue-body-set-once-on-refused-upload.md,
   plans/screenshots-by-owners-login.md.
@@ -1781,15 +1783,25 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/review-findings-by-impact.md.
 - `findings-by-impact` **A review's finding left to decide carries its
   impact, and only one that loses work or breaks a main path becomes a
-  plan; the rare ones of a pull request are one issue.** (Javi, 29
-  November) Each follow-up costs a build, the suites and the reviews,
+  plan; the rare ones are one standing issue.** (Javi, 3 December) Each follow-up costs a build, the suites and the reviews,
   and a week of rare corners kept two pull requests from merging.
   Mozilla's severity scale draws the same line, data loss and broken
   main function above what has a workaround or is cosmetic; GitLab moves
   a merge request's open threads into one new issue so it can merge. An
   impact rests on a scenario, as Codex's `How it fails` and
   `/code-review`'s `failure_scenario` give one, so an unsure finding is
-  not marked up. plans/review-findings-by-impact.md.
+  not marked up. One issue a pull request made nearly a quarter of one
+  project's open issues, ten of 42, each titled by a number, hiding the
+  issues people opened; a comment under the work's own issue closes
+  with it, a file off GitHub is not seen by the other people, and
+  GitHub's list shows sub-issues unless filtered. So one standing issue
+  holds them, a heading a pull request and a box a finding, one writer
+  at a time, ticked by the plan that fixes it; its body passes GitHub's
+  65,536 characters only after some hundreds of findings, a known limit.
+  plans/review-findings-by-impact.md, plans/findings-one-issue.md.
+  - ~~A review's finding left to decide carries its impact, and only one
+    that loses work or breaks a main path becomes a plan; the rare ones
+    of a pull request are one issue.~~ (Javi, 29 November)
 - `turn-audit` **The turn audit asks once per turn why each file was
   needed and where the decision went.** (Javi, 27 October) A turn that
   changed what a person sees and recorded nothing is how a catalogue

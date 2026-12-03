@@ -4656,7 +4656,16 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
 
   it("an issue's description is written once and its plan is one collapsed comment, edited in place", () => {
     const github = flat("docs/github.md");
-    expect(github).not.toContain("issue edit <n> --body-file");
+    // plans/findings-one-issue.md: the standing issue of rare cases is the one body edited.
+    const rare = github.indexOf("- **Rare cases the reviews left for later**:");
+    const rest = github.indexOf("- **The labels**", rare);
+    expect(github.slice(rare, rest)).toContain(
+      "It is the one issue whose body an agent edits after it is made, whoever opened it.",
+    );
+    expect(github.slice(rare, rest)).toContain(
+      "plans gh issue edit <n> --body-file plans/<topic>/review-findings.md",
+    );
+    expect(github.slice(0, rare) + github.slice(rest)).not.toContain("issue edit <n> --body-file");
     expect(github).not.toContain("--edit-last");
     const issues = section("docs/github.md", "GitHub issues");
     expect(issues).toContain(
@@ -4682,7 +4691,7 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
       "For every agent: a plan or a brief quoted anywhere on GitHub, in an issue, a comment or a pull request, is inside `<details>` under a one-line summary, never open.",
     );
     expect(flat("docs/workflow.md")).toContain(
-      "its body written once, when it is made, and never edited by an agent after; the plan behind it is one collapsed comment, the planner's, found again by its hidden first line and edited in place on a change",
+      "its body written once, when it is made, and never edited by an agent after, but the one standing issue of the reviews' rare cases (decisions.md#findings-by-impact); the plan behind it is one collapsed comment, the planner's, found again by its hidden first line and edited in place on a change",
     );
     expect(flat("docs/decisions.md")).toContain(
       "written once; the plan behind it is one collapsed comment, edited in place.** (Javi, 25 November)",
@@ -5328,29 +5337,55 @@ describe("a review reads the plan's own commits, and a finding is followed up by
     expect(bullet).toContain("`Not this plan's: <n> findings in code it did not change, left.`");
   });
 
-  it("the assistant files a rare item in the pull request's one issue, never a plan", () => {
+  it("the assistant files a rare item in the project's one standing issue, never a plan", () => {
     const after = part("docs/handing-on.md", "## After a build", "## Decisions taken");
     expect(after).toContain("a review's item marked **rare** is never a plan");
-    expect(after).toContain("`plans gh issue comment`");
+    expect(after).toContain(
+      "a build's rare items go into the project's one standing issue of them, under the pull request's heading,",
+    );
+    expect(after).toContain("`plans gh issue edit --body-file`");
+    expect(after).not.toContain("`plans gh issue comment`");
     // Codex C4: a plan built before its pull request opens has no issue to file in.
     expect(after).toContain(
       'elsewhere, or while that "Built" names no pull request, they stay in "Built"',
     );
     expect(after).toContain('`<the plan\'s title>: <n> rare review findings left in its "Built".`');
     const issues = part("docs/github.md", "## GitHub issues", "## What reaches you from GitHub");
-    expect(issues).toContain("- **Review findings left for later**:");
-    expect(issues).toContain('--title "Review findings left for later, #<m>"');
+    expect(issues).toContain("- **Rare cases the reviews left for later**:");
+    expect(issues).toContain('--title "Rare cases the reviews left for later"');
+    expect(issues).toContain("never a comment, and never a second issue");
+    expect(issues).not.toContain("Review findings left for later");
     // /code-review: an issue made minutes before is not in the search index yet.
     expect(issues).toContain(
       "Look first, by listing and not by search, which GitHub indexes late:",
     );
     expect(issues).not.toContain('in:title"');
-    // Codex C2: the comment is checked as the body is.
+    // Codex C2: what is added is checked as a new body is.
     expect(issues).toContain(
-      "With one open, the file holds the list alone, the `Check` run on it, and goes up as a comment,",
+      "`plans/<topic>/review-findings.md` written from that copy: at its end the heading `## #<m>, <the pull request's title>` with the build's lines under it,",
+    );
+    // Codex C2, C4: one writer at a time, and a body changed or unread since the first read is never overwritten.
+    expect(issues).toContain(
+      "plans gh issue view <n> --json body --jq .body | cmp -s - plans/<topic>/review-findings.was || exit 9 plans gh issue edit <n> --body-file plans/<topic>/review-findings.md",
     );
     expect(issues).toContain(
-      "The reviews of #<m> found these and they were left for later: each is a rare case, and none loses anyone's work or breaks what people ordinarily do. They are the reviewers' claims, not checked.",
+      "`plans hold rare-cases-issue --wait 10 -- sh plans/<topic>/review-findings.sh`.",
+    );
+    // /code-review: a read that never gives a body ends, a heading is found by its number, any failed edit is said.
+    expect(issues).toContain(
+      "run again until it gives a body, never empty here, so a failed read is never taken for it, five reads at most.",
+    );
+    expect(issues).toContain("put a heading starting `## #<m>,` there");
+    expect(issues).toContain("and on any other exit, the edit's own, with what GitHub said");
+    expect(issues).toContain(
+      "A plan that fixes one of them carries `Related: #<n>.` in its header and a last step, which its executor runs, ticking that line's box (`- [x]`) by the same four steps,",
+    );
+    expect(issues).toContain(
+      "The reviews found these and they were left for later: each is a rare case, and none loses anyone's work or breaks what people ordinarily do. They are the reviewers' claims, not checked.",
+    );
+    expect(issues).toContain("## #<m>, <the pull request's title>");
+    expect(issues).toContain(
+      "- [ ] `<file>:<line>`: <what goes wrong and when, in a sentence>. (<Codex | /code-review | the plan review>, <the plan's title>)",
     );
   });
 
@@ -5375,7 +5410,18 @@ describe("a review reads the plan's own commits, and a finding is followed up by
       "- `review-reads-the-plan` **Each review reads the plan's own commits, and a finding in code they did not change is left.** (Javi, 29 November)",
     );
     expect(catalogue).toContain(
-      "- `findings-by-impact` **A review's finding left to decide carries its impact, and only one that loses work or breaks a main path becomes a plan; the rare ones of a pull request are one issue.** (Javi, 29 November)",
+      "- `findings-by-impact` **A review's finding left to decide carries its impact, and only one that loses work or breaks a main path becomes a plan; the rare ones are one standing issue.** (Javi, 3 December)",
+    );
+    expect(catalogue).toContain("plans/review-findings-by-impact.md, plans/findings-one-issue.md.");
+    const rule = paragraphs.find((text) =>
+      text.startsWith("**A finding is followed up by its impact.**"),
+    );
+    expect(rule).toContain("the rare ones go into the project's one standing issue for later");
+    expect(catalogue).toContain(
+      "~~A review's finding left to decide carries its impact, and only one that loses work or breaks a main path becomes a plan; the rare ones of a pull request are one issue.~~ (Javi, 29 November)",
+    );
+    expect(catalogue).toContain(
+      "The one exception is the standing issue of the reviews' rare cases, whoever opened it, whose body each build adds to (`findings-by-impact`).",
     );
   });
 });

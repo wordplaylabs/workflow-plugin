@@ -308,6 +308,8 @@ resources:                # heavy steps only so many executors run at once; a st
   browser: 1
 reuse: 200000             # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts
 daily: /file-reports      # a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
+labels:                   # for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file
+  tests-failed: /plan-failures
 reviews:                  # the reviews before a push; omit for all three (none when compact)
   - code-review
 note: \JaviAI             # the writing plugin's note command; omit for notes in the report
@@ -795,6 +797,22 @@ next chat's start, `plans` or start, however many days went by. `plans`
 says when it was last given, and `plans daily` gives it when it is due.
 A scheduled prompt a chat keeps ends with that chat, so nothing that
 must run every day is one. (decisions.md#daily-prompt)
+
+**An issue from a GitHub Actions workflow gives the assistant a prompt
+of the project's.** The project file's `labels` key names a prompt for
+a label, `<label>: <prompt>` a line. When one of the repository's own
+GitHub Actions workflows, writing as `github-actions[bot]`, opens an
+issue that carries the label, or comments on an open issue that
+carries it, the queue notes it as it notes any event from GitHub: it
+writes a line beginning `prompt` and naming the label in
+`plans/github/<n>.md`, the file it keeps for that issue's events. The
+assistant then does what the label's prompt says, in the way it does
+the daily one, and once for each label, however many of that label's
+`prompt` lines the file holds that it has not handled yet. A comment
+on a closed issue or on a pull request gives nothing, and neither does
+any other bot's writing. The key needs what brings an issue's events to the queue, both `land:
+pull-request` and an **Issues** heading; `plans check` says so when
+either is missing. (decisions.md#label-prompt)
 
 **Only the assistant's chat is a Remote Control chat**, of one name,
 `<Project> Assistant`. A planner or an executor is a background chat

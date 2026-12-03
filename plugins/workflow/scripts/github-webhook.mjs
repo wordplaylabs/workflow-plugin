@@ -46,8 +46,10 @@ export const WEBHOOK_EVENTS = Object.freeze([
 
 /**
  * **A delivery as the queue's items**, one shape for a delivery and for
- * `plans github`'s read: `{ deliveryId, kind, number, title, labels,
- * author, at, text, url, merged, pull, label, head, id }`, `id` GitHub's
+ * `plans github`'s read: `{ deliveryId, kind, number, title, labels, state,
+ * author, at, text, url, merged, pull, label, head, id }`, `state` the issue's
+ * or pull request's as GitHub sends it (`open`, `closed`; a read's items
+ * carry none, being of open issues), `id` GitHub's
  * `node_id` of a comment, a review or an inline comment, `kind` one of `opened`
  * (an issue), `labeled`, `comment`, `review`, `closed` (a pull request) and
  * `failed` (a run that failed on a pull request, with `workflow`, `run` and
@@ -62,6 +64,7 @@ export function itemsOfDelivery(event, payload = {}, deliveryId = "") {
     number: thing?.number || 0,
     title: thing?.title || "",
     labels: labelsOf(thing),
+    state: thing?.state || "",
     url: thing?.html_url || "",
     pull,
   });
@@ -442,6 +445,13 @@ export const NOTHING_SEEN = Object.freeze({
   readAt: "",
 });
 
+/**
+ * **The name a repository's own GitHub Actions workflow writes under**, its
+ * `GITHUB_TOKEN`'s, which GitHub limits to the repository that holds the
+ * workflow (decisions.md#label-prompt).
+ */
+export const ACTIONS_BOT = "github-actions[bot]";
+
 /** Deliveries kept to tell a redelivery, newest last. */
 const DELIVERIES_KEPT = 500;
 
@@ -460,7 +470,8 @@ const ITEMS_KEPT = 5000;
  * `planned` (a planned plan's issues), `related` (the issues a brief or a
  * plan still to build names on its `Related` line), `own` (the queue's own pull requests),
  * `slug` (the app's), `people` (the logins the project file's **People**
- * gives, lower-cased) and `issuesOff` (every delivery is marked seen, and only
+ * gives, lower-cased), `labels` (the labels the project file's `labels` key
+ * names, lower-cased) and `issuesOff` (every delivery is marked seen, and only
  * failed runs and merges are events). A comment from a person `people` names
  * is an event on any issue and any pull request, a review or an inline
  * comment of theirs when it has words; another writer's only where it
@@ -474,7 +485,11 @@ const ITEMS_KEPT = 5000;
  * description closes, by `closesOf`, whoever wrote it, or `[]` with issues
  * off, with `base` and `head`; nobody is gated, since only a person with write access merges),
  * `failed` (a run that failed on the queue's
- * own pull request, `by` its workflow, with `run` and `sha`). A reader's item,
+ * own pull request, `by` its workflow, with `run` and `sha`), `prompt` (the
+ * repository's own workflow, `ACTIONS_BOT`, opened an issue or commented on an
+ * open one, not a pull request, carrying a label of `labels`: `label` the
+ * first of them in the file's order, no text and no permission;
+ * decisions.md#label-prompt). A reader's item,
  * one whose author's permission is not write or admin in `seen.permissions`,
  * and the app's own are never events, but a failed run is nobody's writing and
  * is judged by its pull request alone; a delivery seen is skipped, and so is a
@@ -492,6 +507,7 @@ export function githubEvents(seen = NOTHING_SEEN, items = [], context = {}) {
   const related = new Set(context.related || []);
   const own = new Set(context.own || []);
   const people = new Set((context.people || []).map((login) => login.toLowerCase()));
+  const prompted = (context.labels || []).map((label) => label.toLowerCase());
   const slug = context.slug || "";
   const next = {
     ...NOTHING_SEEN,
@@ -567,6 +583,33 @@ export function githubEvents(seen = NOTHING_SEEN, items = [], context = {}) {
     const key = item.kind === "opened" ? `opened:${item.number}` : item.id || "";
     if (key && known.has(key)) continue;
     const author = item.author || "";
+    // **The repository's own workflow writing on a labelled issue is a
+    // prompt** (decisions.md#label-prompt): the one writing of a bot that is
+    // an event, judged before any permission, with none of its words.
+    const label =
+      author === ACTIONS_BOT &&
+      (item.kind === "opened" || item.kind === "comment") &&
+      !item.pull &&
+      item.state !== "closed"
+        ? prompted.find((one) => (item.labels || []).some((on) => on.toLowerCase() === one))
+        : undefined;
+    if (label) {
+      if (key) {
+        known.add(key);
+        next.items.push(key);
+      }
+      events.push({
+        kind: "prompt",
+        number: item.number,
+        label,
+        by: author,
+        at: item.at || "",
+        url: item.url || "",
+        title: item.title || "",
+        text: "",
+      });
+      continue;
+    }
     // **An author whose permission is unknown is not judged**
     // (decisions.md#github-webhook): the item stays unseen, its delivery
     // too, for the next read; a bot is no person and is judged as a reader.
@@ -654,16 +697,26 @@ function noteTime(at) {
 
 /**
  * **An event as its note** (decisions.md#github-webhook): the heading
- * when the note is new (`first`), then a line of the event and its text
+ * when the note is new (`first`), the number alone for a `prompt`, then a line of the event and its text
  * as written, indented four spaces.
  */
 export function noteFor(event, { first = false } = {}) {
-  const head = first ? `# GitHub #${event.number}: ${event.title}\n\n` : "";
+  // A workflow's issue title is its words too: a prompt's note is headed by
+  // the number alone (decisions.md#label-prompt).
+  const head = !first
+    ? ""
+    : event.kind === "prompt"
+      ? `# GitHub #${event.number}\n\n`
+      : `# GitHub #${event.number}: ${event.title}\n\n`;
   const text = (event.text || "")
     .split(/\r\n?|\n/)
     .map((line) => (line.trim() ? `    ${line}` : ""))
     .join("\n")
     .replace(/\n+$/, "");
+  // A workflow's writing on a labelled issue: the label, never its words
+  // (decisions.md#label-prompt).
+  if (event.kind === "prompt")
+    return `${head}prompt, ${noteTime(event.at)}, ${event.by} wrote on an issue labelled "${event.label}": ${event.url}\n\n`;
   // A failed run's line names its workflow, run and commit; nobody wrote it.
   if (event.kind === "failed")
     return `${head}failed, ${noteTime(event.at)}, ${event.by} run ${event.run} on ${event.sha}: ${event.url}\n\n`;

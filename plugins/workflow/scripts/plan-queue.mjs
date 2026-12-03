@@ -10229,7 +10229,8 @@ async function armWebhook(env = process.env) {
  * What the checkout's plans hold for `githubEvents`: carried, planned and
  * own; `related`, the `#<n>` items of the `Related` line of every brief and
  * plan not built, dropped, gone or old (decisions.md#comment-answered); with
- * them `people`, the logins the project file's **People** gives.
+ * them `people`, the logins the project file's **People** gives, and
+ * `labels`, the labels its `labels` key gives a prompt.
  */
 function githubContext(plans = readPlans(join(root, "plans"))) {
   const own = ownOf(plans);
@@ -10241,6 +10242,7 @@ function githubContext(plans = readPlans(join(root, "plans"))) {
       .flatMap((p) => (p.relatedTo || []).filter((r) => r.kind === "pull").map((r) => r.number)),
     own: [...own.keys()],
     people: proj().people,
+    labels: proj().labels.map((one) => one.label),
   };
 }
 
@@ -10660,9 +10662,10 @@ export function notesWaiting(dir = join(root, "plans", "github")) {
  * A note's event line, as `noteFor` writes it: what `noteState` reads for
  * `notesWaiting` and `writtenAt`. `unclosed`, an issue a merge did not close
  * or the links it could not read, waits as any event
- * (decisions.md#closes-its-issues).
+ * (decisions.md#closes-its-issues), and so does `prompt`
+ * (decisions.md#label-prompt).
  */
-const NOTE_EVENT = /^(?:plan|mention|comment|review|ready|failed|merged|unclosed), /;
+const NOTE_EVENT = /^(?:plan|mention|comment|review|ready|failed|merged|unclosed|prompt), /;
 
 /**
  * "waiting" when a note's last event line comes after its last `## Handled`
@@ -11227,6 +11230,34 @@ function dailyFaults(written) {
   return [`daily: at: ${value} is no time of day (hh:mm, 00:00 to 23:59); ${DAILY_AT} is used.`];
 }
 
+/**
+ * `plans check`'s lines for the `labels` key as written
+ * (decisions.md#label-prompt): a value or a list with no label over it, a
+ * label with no prompt, a line under the key the parser could not read.
+ */
+function labelFaults(written, unread = []) {
+  const lines = [];
+  if ((Array.isArray(written) && written.length) || (typeof written === "string" && written))
+    lines.push(
+      'labels: names no label; each label goes on a line of its own under labels, as "<label>: <prompt>", the prompt the assistant chat is given for it',
+    );
+  else if (written && typeof written === "object" && !Array.isArray(written))
+    for (const [label, items] of Object.entries(written))
+      if (
+        !(Array.isArray(items) ? items.join(" ") : String(items ?? "")).trim() &&
+        // A prompt the parser could not read is said once, as its line.
+        !unread.some((at) => at.under === "labels" && at.text.startsWith(`${label}:`))
+      )
+        lines.push(
+          `labels: ${label}: no prompt after the label, so the assistant chat is given nothing for it`,
+        );
+  for (const at of unread.filter((one) => one.under === "labels"))
+    lines.push(
+      `labels: line ${at.line} of .claude/workflow.md is not read ("${at.text}"): write "<label>: <prompt>" on one line; a label whose name has a space cannot be given a prompt`,
+    );
+  return lines;
+}
+
 /** The seen file, with its defaults. */
 function readSeen() {
   return { ...NOTHING_SEEN, ...readJson(files.githubSeen()) };
@@ -11516,11 +11547,15 @@ async function githubRead({
       url: issue.url,
       pull: false,
     };
+    // **A read names a bot as a delivery does** (decisions.md#label-prompt):
+    // `gh` lists an app that opened an issue as `app/<slug>`, whose permission
+    // GitHub answers Not Found for; its deliveries say `<slug>[bot]`.
+    const login = issue.author?.login || "";
     if (newer(issue.createdAt))
       items.push({
         ...base,
         kind: "opened",
-        author: issue.author?.login || "",
+        author: issue.author?.is_bot && login.startsWith("app/") ? `${login.slice(4)}[bot]` : login,
         at: issue.createdAt,
         text: issue.body || "",
       });
@@ -11563,9 +11598,12 @@ async function githubRead({
       });
     }
     // A list `gh` embeds is its first hundred, the oldest: a full one is read
-    // again whole.
+    // again whole. So is a labelled issue's: `gh` embeds a workflow's comment
+    // under its bare slug, which says nothing of a bot, and REST names it
+    // `github-actions[bot]` (decisions.md#label-prompt).
     const comments =
-      (issue.comments || []).length < EMBEDDED
+      (issue.comments || []).length < EMBEDDED &&
+      !base.labels.some((label) => context.labels.includes(label.toLowerCase()))
         ? (issue.comments || []).map(embeddedItem)
         : threadComments(issue.number);
     for (const comment of comments || [])
@@ -12741,6 +12779,7 @@ export function main(args = process.argv.slice(2)) {
               )
           : [`resources: ${slotsWritten(slots)} is no map of names to whole numbers.`]),
       ...dailyFaults(proj().written.daily),
+      ...labelFaults(proj().written.labels, proj().written.unread),
     ];
     // Said, and no fault: the line changes nothing (decisions.md#machine-slot).
     const machineLine =
@@ -12749,8 +12788,16 @@ export function main(args = process.argv.slice(2)) {
             `The line ${MACHINE}: ${slotsWritten(slots[MACHINE])} under resources in .claude/workflow.md has no effect: this computer has one machine slot, shared by every project on it, whatever a project's file says.`,
           ]
         : [];
+    // Said, and no fault: without issues no issue's event reaches the queue
+    // (decisions.md#label-prompt).
+    const labelsLine =
+      proj().labels.length && !hasIssues()
+        ? [
+            'The labels key in .claude/workflow.md has no effect in this project: the assistant chat is given no prompt for a label unless the same file has both land: pull-request and a "## Issues" heading.',
+          ]
+        : [];
     const { text, faults } = checkCatalogues(proj(), treeHere());
-    process.stdout.write(`${[...denied, ...machineLine, text].join("\n")}\n`);
+    process.stdout.write(`${[...denied, ...machineLine, ...labelsLine, text].join("\n")}\n`);
     if (faults || denied.length) process.exitCode = 1;
     return;
   }

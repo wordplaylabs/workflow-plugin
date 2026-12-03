@@ -399,7 +399,7 @@ export function checkoutOf(dir) {
 
 /**
  * `{ name, branch, run, land, ui, catalogue, inherits, tools, mcp, deny, executors, capped, resources,
- * written, form, reuse, reviews, body, pullRequests, people, found }` for the project
+ * written, form, reuse, daily, labels, reviews, body, pullRequests, people, found }` for the project
  * at `root`: the name defaults to the directory's, the branch to the
  * remote's default (else main; `plans init` writes the branch checked out
  * in a repository with no remote), `run`, `ui` and `catalogue` to none, `land` to
@@ -463,6 +463,7 @@ export function project(root) {
       executors: front.executors,
       resources: front.resources,
       daily: front.daily,
+      labels: front.labels,
       unread,
     },
     // How many executors build at once, each in its own worktree: a whole
@@ -480,6 +481,10 @@ export function project(root) {
     // The prompt the queue gives the assistant chat once a day
     // (decisions.md#daily-prompt): `{ prompt, at, minutes }`, or null.
     daily: dailyOf(front.daily),
+    // The prompt the assistant chat is given for each label, when the
+    // repository's own workflow writes on an issue carrying it
+    // (decisions.md#label-prompt): `[{ label, prompt }]`.
+    labels: labelPromptsOf(front.labels),
     // The reviews before a push: all three in the full form, none in the
     // compact form, unless the project names its own.
     reviews: front.reviews
@@ -619,6 +624,22 @@ export function dailyOf(value) {
   };
 }
 
+/**
+ * The `labels` key as `[{ label, prompt }]`, in the file's order
+ * (decisions.md#label-prompt): from a map of a label to its prompt, `label`
+ * the name lower-cased, as GitHub tells labels apart by more than case,
+ * `prompt` the name's items joined by a space and trimmed; a label with no
+ * prompt is left out, which `plans check` says. `[]` for anything that is no
+ * map.
+ */
+export function labelPromptsOf(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  return Object.entries(value).flatMap(([label, items]) => {
+    const prompt = (Array.isArray(items) ? items.join(" ") : String(items ?? "")).trim();
+    return prompt ? [{ label: label.toLowerCase(), prompt }] : [];
+  });
+}
+
 /** The starter file `plans init` writes, for a project with none. */
 export function starter(root) {
   return `---
@@ -644,6 +665,8 @@ branch: ${defaultBranch(root, { checkedOut: true })}
 #   browser: 1
 # reuse: 200000 # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts; a map's assistant (150000) is where the assistant chat is compacted
 # daily: /file-reports   a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
+# labels:                for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file
+#   tests-failed: /plan-failures
 # reviews:               the reviews before a push: plan, code-review, codex, or a plugin skill; omit for all three
 #   - code-review
 ---

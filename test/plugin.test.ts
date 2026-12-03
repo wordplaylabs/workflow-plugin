@@ -40,6 +40,7 @@ import {
   ignoreQueueFiles,
   init,
   kindOf,
+  labelPromptsOf,
   peopleOf,
   matches,
   project,
@@ -5400,6 +5401,26 @@ describe("the daily prompt's key and time", () => {
     );
   });
 
+  // plans/bot-issue-prompts-assistant.md, part 1: the labels key, a map of a label to its prompt.
+  it("reads the labels key as labels and prompts, in the file's order", () => {
+    const root = withFront(
+      "labels:\n  suites: /plan-failures\n  Nightly-Red:   /triage   now \n  empty:\n  listed:\n    - /plan\n    - failures\n",
+    );
+    expect(project(root).labels).toEqual([
+      { label: "suites", prompt: "/plan-failures" },
+      { label: "nightly-red", prompt: "/triage   now" },
+      { label: "listed", prompt: "/plan failures" },
+    ]);
+    expect(project(withFront("")).labels).toEqual([]);
+    expect(labelPromptsOf(undefined)).toEqual([]);
+    expect(labelPromptsOf("/plan-failures")).toEqual([]);
+    expect(labelPromptsOf(["/plan-failures"])).toEqual([]);
+    expect(project(root).written.labels).toMatchObject({ suites: ["/plan-failures"], empty: [] });
+    expect(starter(dir("labels-starter-"))).toContain(
+      '# labels:                for each label named under it, a prompt the assistant chat is given when one of the repository\'s own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file\n#   tests-failed: /plan-failures\n',
+    );
+  });
+
   it("a daily prompt is due once its time has passed with nothing given since", () => {
     const at = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m).getTime();
     const due = (now: number, given = 0) => dailyDue({ now, given, minutes: 420 });
@@ -5886,6 +5907,26 @@ describe("the token review in the docs", () => {
     );
     expect(read("docs/push.md")).toContain(
       'each index line under 150 characters. Nothing the commit message or the plan\'s "Built" already says is a note.',
+    );
+  });
+
+  // plans/bot-issue-prompts-assistant.md, part 5.
+  it("the handbook, the catalogue and the assistant's steps say a label's prompt", () => {
+    const flat = (path: string) => read(path).replace(/\s+/g, " ");
+    expect(flat("docs/workflow.md")).toContain(
+      "**An issue from a GitHub Actions workflow gives the assistant a prompt of the project's.** The project file's `labels` key names a prompt for a label, `<label>: <prompt>` a line.",
+    );
+    expect(flat("docs/decisions.md")).toContain(
+      "- `label-prompt` **When one of the repository's own GitHub Actions workflows opens an issue carrying a label the project file names, or comments on an open one, the assistant is given the prompt named for that label.** (Javi, 3 December)",
+    );
+    expect(flat("docs/decisions.md")).toContain(
+      "The one writing of a bot that is an event is `label-prompt`'s.",
+    );
+    expect(flat("docs/github.md")).toContain(
+      "- `prompt`, one of the repository's own GitHub Actions workflows opened an issue carrying a label the project file's `labels` key names,",
+    );
+    expect(flat("docs/handing-on.md")).toContain(
+      "is the project file's `labels` key in place of the `daily` key",
     );
   });
 

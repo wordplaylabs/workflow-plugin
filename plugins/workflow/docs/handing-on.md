@@ -215,7 +215,11 @@ this chat for the daily prompt, and what it did.
 A thing he asks to have done every day is this key, one prompt a
 project (a second thing joins the first in one skill), added to the
 project file by a short plan; never a `CronCreate` job of this chat,
-which ends with the chat.
+which ends with the chat. A thing to be done when one of the
+repository's GitHub Actions workflows reports in an issue, such as a
+nightly run listing its failures, is the project file's `labels` key
+in place of the `daily` key, a prompt per label, added to the file by a
+short plan as the `daily` key is.
 
 ## The token review
 

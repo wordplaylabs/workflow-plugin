@@ -1055,6 +1055,36 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   day's time; a refused or deferred start makes no call and is not
   counted (/code-review, checked with Workflow Planner 70, which
   agreed). plans/daily-prompt-for-the-assistant.md.
+- `label-prompt` **When one of the repository's own GitHub Actions
+  workflows opens an issue carrying a label the project file names, or
+  comments on an open one, the assistant is given the prompt named for
+  that label.** (Javi,
+  3 December) A project's daily test run lists its failures in an issue
+  at whatever hour GitHub starts the schedule, 06:27 to 21:52 UTC over
+  two weeks, so a daily prompt at a set hour met the list a day late on
+  most days; the issue's event and not the run's end, since a run with
+  only flaky tests ends as success. Only `github-actions[bot]`, the
+  name a workflow's own token writes under, which GitHub limits to the
+  repository that holds the workflow; claude-code-action lets no bot
+  start it unless its `allowed_bots` names it, and takes a label as a
+  trigger. The event is a note as any other from GitHub, so it is told
+  once by GitHub's id and sent within a minute; the note names the
+  label and holds none of the bot's words, and the prompt is read from
+  the project file, as the daily one is. A comment on a closed issue
+  gives nothing, so a run that closes its issue and then comments wakes
+  nobody. A read names a bot as a delivery does: `gh` lists a bot that
+  opened an issue as `app/<slug>`, whose permission GitHub answers Not
+  Found for, and one project's read stood still for a week on it. Known
+  limits: a label whose name holds anything but letters, digits, `_`,
+  `-` and `:` (a space, a full stop) cannot be named, as the project
+  file's parser reads a key under another key; a comment on a closed
+  issue reopened before a read finds it is told; with two named labels
+  on one issue, only the first in the file's order is prompted; a
+  workflow of the project's that answers the app's comments on such an
+  issue, writing as `github-actions[bot]`, prompts the assistant again
+  each time it answers. The note's heading holds the issue's number
+  alone, the title being the workflow's words too (/code-review, Codex).
+  plans/bot-issue-prompts-assistant.md.
 - `session-names` **Only the assistant's chat is a Remote Control
   chat, of one name, `<Project> Assistant`; a planner or an executor
   is a background chat named after the project and the machine, and
@@ -1465,7 +1495,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   container, seen in Remote Control, not on a hosted runner, and at
   once rather than by a poll; the lab already fronts services with its
   proxy; GitHub signs each delivery, and Copilot and claude-code-action
-  answer only people with write access. The listener counts as alive
+  answer only people with write access. The one writing of a bot that
+  is an event is `label-prompt`'s. The listener counts as alive
   only when its record's pid is alive and its port takes a connection
   (Javi), since the record outlives a container's reboot, where its pid
   can name another process. A failed run, whatever set it off, and a

@@ -790,10 +790,10 @@ export function stateOf(text, { mtime = 0, live = null } = {}) {
   ].map((m) => m[1]);
   const stuck =
     resumed.length >= MAX_HANDOVERS || (resumed.length >= 2 && resumed.at(-1) === resumed.at(-2));
-  const building = /^## Building, ([^,\n]+), session ([^\s,]+)/m.exec(text);
-  const id = building && liveId(building[2], live);
-  if (id) return { ...plan, state: "building", session: id, since: building[1], resumed, stuck };
-  const stale = Boolean(building);
+  const taking = takingLine(text, live);
+  const id = taking?.id;
+  if (id) return { ...plan, state: "building", session: id, since: taking.since, resumed, stuck };
+  const stale = /^## Building, [^,\n]+, session [^\s,]+/m.test(text);
   const handed = /^## Handing over/m.test(text);
   if (handed) {
     const section = sectionAfter(text, /^## Handing over/m);
@@ -830,6 +830,39 @@ export function stateOf(text, { mtime = 0, live = null } = {}) {
   const first = firstOf(text);
   if (plan.issue && !readyOf(text)) return { ...plan, state: "planned", stale, asks, first };
   return { ...plan, state: "ready", stale, asks, first };
+}
+
+/**
+ * **The lines that may take a plan for a session**, `{ since, id }` each, as
+ * written: its Building line, then, with no Handing over section standing,
+ * every `## Resumed, <date>, session <id>, at step <n>` heading, which the
+ * executor resuming a plan writes in place of its hand-over's heading. Old
+ * Resumed headings stay in the file and a hand-over may be written above or
+ * below them, so no one of them is the newest by its place
+ * (plans/resumed-plan-is-taken.md). A fenced example takes nothing.
+ */
+function takingLines(text = "") {
+  const lines = [];
+  const building = /^## Building, ([^,\n]+), session ([^\s,]+)/m.exec(text);
+  if (building) lines.push({ since: building[1], id: building[2] });
+  const bare = withoutFences(text);
+  if (/^## Handing over/m.test(bare)) return lines;
+  for (const m of bare.matchAll(/^## Resumed, ([^,\n]+), session ([^\s,]+), at step /gm))
+    lines.push({ since: m[1], id: m[2] });
+  return lines;
+}
+
+/**
+ * **The line that takes a plan**: the first of `takingLines` whose session
+ * is live, its id made whole (`liveId`), so a gone builder's Building line
+ * hides no live resumer; null with none.
+ */
+function takingLine(text = "", live = null) {
+  for (const line of takingLines(text)) {
+    const id = liveId(line.id, live);
+    if (id) return { since: line.since, id };
+  }
+  return null;
 }
 
 /** The repository paths a plan names, once each. */
@@ -958,7 +991,7 @@ export function ownRows(rows, { paths = [], lockIds = [], named = [] } = {}) {
   );
 }
 
-/** The sessions the plans name in their `Building` and `Planning` lines, read from the files. */
+/** The sessions the plans name in their `Building`, `Resumed` and `Planning` lines, read from the files. */
 function namedSessions(dir = join(root, "plans")) {
   const ids = [];
   let names = [];
@@ -977,7 +1010,9 @@ function namedSessions(dir = join(root, "plans")) {
     } catch {
       continue;
     }
-    for (const m of text.matchAll(/^## (?:Building|Planning), [^,\n]+, session ([^\s,]+)/gm))
+    for (const m of text.matchAll(
+      /^## (?:Building|Resumed|Planning), [^,\n]+, session ([^\s,]+)/gm,
+    ))
       ids.push(m[1]);
   }
   return ids;
@@ -2999,8 +3034,8 @@ export function endedEdit(text, { sessionId, branch = "", tree = "", day = today
     "m",
   );
   if (planning.test(text)) return text.replace(planning, "");
-  if (!new RegExp(`^## Building, [^\\n]*session ${sessionIdSource(sessionId)}`, "m").test(text))
-    return text;
+  // A plan this session resumed is handed over as one it was building.
+  if (!takingLines(text).some((line) => sameSession(line.id, sessionId))) return text;
   const where = branch ? ` on branch \`${branch}\`${treeWords(tree)}` : "";
   return handOverEdit(
     text,
@@ -5384,11 +5419,8 @@ function withoutFirstLine(text) {
   return kept.join("\n");
 }
 
-/** The session a text's Building line names, the first, as `stateOf` reads it: in a list. */
-const buildingIds = (text = "") => {
-  const id = /^## Building, [^,\n]+, session ([^\s,]+)/m.exec(text)?.[1];
-  return id ? [id] : [];
-};
+/** The sessions a text's Building line and Resumed headings name, as written, those `stateOf` reads as taking it (`takingLines`). */
+const buildingIds = (text = "") => takingLines(text).map((line) => line.id);
 
 /**
  * The live sessions' ids for a start's read, with those `lately` holds: the
@@ -5986,7 +6018,8 @@ function startHere(
   const handed = Object.entries(gone).filter(([path, one]) => {
     if (!replaced.some(({ old }) => old.sessionId === one.sessionId)) return false;
     const now = onDisk(path);
-    if (now === null || buildingIds(now)[0] !== one.sessionId) return false;
+    if (now === null || !buildingIds(now).some((id) => sameSession(id, one.sessionId)))
+      return false;
     if (now !== one.before) Object.assign(one, { before: now, text: goneEdit(now, one.where) });
     writeFileSync(join(root, path), one.text);
     return true;

@@ -774,9 +774,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   Building or Planning line may name its session by a unique start of
   eight characters or more, as git reads a short hash, since `plans`
   prints ids at eight and a line written so started a second executor
-  on a plan being built.
+  on a plan being built. A Resumed heading holds its plan as a Building
+  line does, since a plan whose resuming executor was live was read as
+  ready and handed to a second executor (3 December).
   plans/handed-plan-stays-in-queue.md, plans/dropped-plan-state.md,
-  plans/short-session-id-is-live.md.
+  plans/short-session-id-is-live.md, plans/resumed-plan-is-taken.md.
 - `plan-put-first` **A plan or a brief the owner puts first is taken
   next, at the point between two plans, and the mark is a line in its
   file, above its first `## ` section.** (Javi, 13 November) In a

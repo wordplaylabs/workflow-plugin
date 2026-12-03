@@ -594,7 +594,11 @@ written by the plan's author on the owner's word with one line of why, is
 dropped: never ready, never started, refused by path, out of the asking
 deferral; `## Building, <date>, session <id>`, the executor's while that
 session lives, named by its id or a unique start of it, eight characters
-or more; `## Handing over`, resumed first; an `Issue: #<n>.` line
+or more; `## Handing over`, resumed first; `## Resumed, <date>, session
+<id>, at step <n>`, which an executor resuming the plan writes as the
+`## Handing over` heading's replacement, so that no Handing over section
+is left, takes the plan for that session while it lives, as a Building
+line does, in a plan with no Building line and no Handing over section; an `Issue: #<n>.` line
 with no `## Ready, <date>` is planned, waiting on GitHub; else a `Plan
 only` or `Short plan` header dated 24 October 2026 or later is ready. In pull
 request mode `plans` names what each brief and plan looks related to, and

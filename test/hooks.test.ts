@@ -1166,6 +1166,52 @@ describe("plan-queue", () => {
       });
     });
 
+    // plans/resumed-plan-is-taken.md: a plan resumed by a live executor was
+    // read as ready and handed to a second executor.
+    it("reads a plan resumed by a live session as building and offers it to no other executor", () => {
+      const id = "5bc16e0d-1111-2222-3333-444444444444";
+      const text = `# A plan\n\n## Resumed, 3 December 2026, session ${id}, at step before the push\n\nStep in hand: before the push\n\n${short}`;
+      const read = (live: string[]) => ({ path: "plans/a.md", text, ...stateOf(text, { live }) });
+      expect(read([id])).toMatchObject({
+        state: "building",
+        session: id,
+        since: "3 December 2026",
+      });
+      expect(freePlans([read([id])])).toEqual([]);
+      // Named by a unique start of eight, as a Building line is.
+      const short8 = text.replace(id, id.slice(0, 8));
+      expect(stateOf(short8, { live: ["other", id] })).toMatchObject({
+        state: "building",
+        session: id,
+      });
+      // The session ended: offered as before.
+      expect(read(["other"])).toMatchObject({ state: "ready" });
+      expect(freePlans([read(["other"])]).map((p) => p.path)).toEqual(["plans/a.md"]);
+      // Handed over again, its old Resumed heading takes nothing, live or not.
+      const again = text.replace("## Resumed", `${handOver}## Resumed`);
+      expect(stateOf(again, { live: [id] })).toMatchObject({ state: "handed" });
+      // A gone builder's Building line hides no live resumer (Codex C1).
+      const built = `# A plan\n\n## Building, 2 December 2026, session gone1234\n\n${text.slice("# A plan\n\n".length)}`;
+      expect(stateOf(built, { live: [id] })).toMatchObject({ state: "building", session: id });
+      // Resumed twice, the newer below the older: the live one takes it (Codex C2).
+      const twice = text.replace(
+        "Step in hand",
+        "## Resumed, 3 December 2026, session later5678, at step 3\n\nStep in hand",
+      );
+      expect(stateOf(twice, { live: ["later5678"] })).toMatchObject({
+        state: "building",
+        session: "later5678",
+        resumed: ["before", "3"],
+      });
+      // A fenced example takes nothing (Codex C5).
+      const fenced = `${header("24 October 2026")}\n\`\`\`\n## Resumed, 3 December 2026, session ${id}, at step 2\n\`\`\`\n`;
+      expect(stateOf(fenced, { live: null })).toMatchObject({ state: "ready" });
+      // Ended with plans end --now, a resumed plan is handed over (Codex C3).
+      const ended = endedEdit(text, { sessionId: id, day: "3 December 2026" });
+      expect(ended).toContain("## Handing over, 3 December 2026, ended with plans end --now");
+      expect(stateOf(ended, { live: [id] })).toMatchObject({ state: "handed" });
+    });
+
     it("reads a brief with a Planning line still as a brief, and keeps a plan's Building it", () => {
       const brief =
         "# B\n\n## Planning, 28 October 2026, session p1\n\nBrief for the planner, 28 October 2026.\n";
@@ -2312,6 +2358,22 @@ describe("plan-queue", () => {
       execFileSync("git", ["branch", "-D", "-q", "nine-work"], { cwd: repo });
       rmSync(join(repo, ".claude", "executor.1.lock"), { force: true });
       rmSync(join(repo, "plans", "busy.md"), { force: true });
+    }
+  });
+
+  it("lists a plan resumed by a live executor under Building with its executor", () => {
+    const session = "66666666-2222-3333-4444-555555555555";
+    mkdirSync(join(repo, "plans"), { recursive: true });
+    writeFileSync(
+      join(repo, "plans", "resumed.md"),
+      `# Resumed\n\n## Resumed, 3 December 2026, session ${session}, at step 2\n\nStep in hand: 2\n\nPlan only, 26 October 2026.\n`,
+    );
+    try {
+      const out = listWith([{ sessionId: session, name: "Executor 9", status: "busy", cwd: repo }]);
+      expect(out).toMatch(/\nBuilding\n  plans\/resumed\.md +Executor 9, since 3 December 2026/);
+      expect(out).not.toMatch(/\nReady[^]*resumed\.md/);
+    } finally {
+      rmSync(join(repo, "plans", "resumed.md"), { force: true });
     }
   });
 

@@ -450,6 +450,26 @@ export function reasonFor(
   return reasons.join("\n\n");
 }
 
+/**
+ * **A turn a background task's notification starts is judged against the
+ * owner's last request** (decisions.md#turn-audit): a prompt the system wrote,
+ * a `<task-notification>` block after leading whitespace, is not a request.
+ */
+export function isSystemPrompt(text) {
+  return String(text || "")
+    .trimStart()
+    .startsWith("<task-notification>");
+}
+
+/** The request the state file at `path` holds, or "" with none. */
+function lastRequest(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")).prompt || "";
+  } catch {
+    return "";
+  }
+}
+
 function main() {
   const mode = process.argv[2];
   // A project with no project file is not the workflow's (as the queue's hooks).
@@ -471,10 +491,13 @@ function main() {
       files = {};
     }
     const entries = catalogueEntries();
+    // The snapshot and the turn's writes start afresh; a notification's turn
+    // keeps the owner's last request.
+    const prompt = isSystemPrompt(input.prompt) ? lastRequest(path) : input.prompt || "";
     writeFileSync(
       path,
       JSON.stringify({
-        prompt: input.prompt || "",
+        prompt,
         agent: kindOf(input),
         files,
         audited: false,

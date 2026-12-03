@@ -31,6 +31,7 @@ import {
   recordTool,
   shellWrites,
   agentsChoice,
+  isSystemPrompt,
   reasonFor,
   treeFiles,
   untiered,
@@ -448,6 +449,63 @@ describe("turn-audit", () => {
     });
     expect(JSON.parse(out).reason).toContain("changed 2 files");
     expect(JSON.parse(out).reason).not.toContain("nothing under docs/patterns");
+  });
+
+  /**
+   * **A turn a background task's notification starts is judged against the
+   * owner's last request** (plans/turn-audit-skips-task-notifications.md).
+   */
+  const twoFiles = (id: string) => {
+    for (const path of ["packages/player/src/components/Keypad.tsx", "docs/patterns/chat.md"]) {
+      writeFileSync(join(repo, path), `// ${id} ${Date.now()}\n`);
+      wrote(id, path);
+    }
+    const out = run(audit, ["stop"], {
+      session_id: id,
+      stop_hook_active: false,
+      last_assistant_message: "Done.",
+    });
+    return JSON.parse(out).reason as string;
+  };
+
+  /** The two files `twoFiles` writes, as they were, to put back after. */
+  const restorable = () =>
+    ["docs/patterns/chat.md", "packages/player/src/components/Keypad.tsx"].map((path) =>
+      existsSync(join(repo, path)) ? readFileSync(join(repo, path), "utf8") : "",
+    );
+
+  it("a task notification keeps the owner's request", () => {
+    const [chat, keypad] = restorable();
+    try {
+      run(audit, ["prompt"], { session_id: "n1", prompt: "fix the button" });
+      run(audit, ["prompt"], {
+        session_id: "n1",
+        prompt:
+          "\n<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>",
+      });
+      const reason = twoFiles("n1");
+      expect(reason).toContain('The request was: "fix the button"');
+      expect(reason).not.toContain("task-notification");
+      expect(isSystemPrompt("  <task-notification>x")).toBe(true);
+      expect(isSystemPrompt("fix the <task-notification> parser")).toBe(false);
+    } finally {
+      writeFileSync(join(repo, "docs/patterns/chat.md"), chat);
+      writeFileSync(join(repo, "packages/player/src/components/Keypad.tsx"), keypad);
+    }
+  });
+
+  it("an owner's prompt replaces the request", () => {
+    const [chat, keypad] = restorable();
+    try {
+      run(audit, ["prompt"], { session_id: "n2", prompt: "fix the button" });
+      run(audit, ["prompt"], { session_id: "n2", prompt: "now widen the keypad" });
+      const reason = twoFiles("n2");
+      expect(reason).toContain('The request was: "now widen the keypad"');
+      expect(reason).not.toContain("fix the button");
+    } finally {
+      writeFileSync(join(repo, "docs/patterns/chat.md"), chat);
+      writeFileSync(join(repo, "packages/player/src/components/Keypad.tsx"), keypad);
+    }
   });
 
   it("refuses once when a UI file changed and the catalogue did not, then lets the second stop pass", () => {

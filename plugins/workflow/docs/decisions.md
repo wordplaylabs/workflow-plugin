@@ -1628,7 +1628,10 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
 - `turn-audit` **The turn audit asks once per turn why each file was
   needed and where the decision went.** (Javi, 27 October) A turn that
   changed what a person sees and recorded nothing is how a catalogue
-  falls behind. plans/sizes-and-decisions.md.
+  falls behind. A turn a background task's notification starts is judged
+  against the owner's last request, not the notification (Javi, 3
+  December). plans/sizes-and-decisions.md,
+  plans/turn-audit-skips-task-notifications.md.
 
 ## Changing the workflow
 

@@ -1363,7 +1363,8 @@ describe("the handbook holds every rule the plugin cites", () => {
     "A change one person started is anyone's to go on with",
     "A change the plugin leaves for the project it came from goes back as a brief",
     "A decision has a name; a part has none",
-    "A second model reviews every plan's diff",
+    "A second model reviews a plan's diff",
+    "A small build runs the plan review alone",
     "A string rests on what produced it",
     "A topic's pull request opens as a draft and stays one until its owner has reviewed it himself",
     "After the push",
@@ -2205,7 +2206,7 @@ describe("the setup interview", () => {
     const fresh = dir("reviews-init-");
     init(fresh);
     expect(readFileSync(join(fresh, ".claude", "workflow.md"), "utf8")).toContain(
-      "# reviews:               the reviews before a push: plan, code-review, codex, or a plugin skill; omit for all three",
+      "# reviews:               the reviews before a push: plan, code-review, codex, or a plugin skill; omit for all three, of which a small build runs plan alone",
     );
   });
 
@@ -5294,7 +5295,7 @@ describe("a review reads the plan's own commits, and a finding is followed up by
     expect(step).toContain("invoked on the files of `git diff --name-only <start>...HEAD`");
     // Codex C1: each review reads commits only, so the work is committed before them.
     expect(step).toContain(
-      "Each reads commits only, so commit the plan's work first, its files by path, the commit squashed at step 4:",
+      "Each reads commits only, so commit the plan's work first, its files by path, the commit squashed at step 4. Then run `plans reviews <start> plans/<topic>.md`:",
     );
     expect(step).toContain("**not this plan's**");
     expect(step).toContain(
@@ -5959,6 +5960,54 @@ describe("the token review in the docs", () => {
     expect(flat("docs/handing-on.md")).toContain(
       "is the project file's `labels` key in place of the `daily` key",
     );
+  });
+
+  // plans/reviews-by-value.md, parts 2 to 4.
+  it("the handbook, the catalogue and the push steps say a small build runs the plan review alone", () => {
+    const flat = (path: string) => read(path).replace(/\s+/g, " ");
+    const handbook = flat("docs/workflow.md");
+    expect(handbook).toContain(
+      "**A small build runs the plan review alone.** Once a plan's work is committed, the executor runs `plans reviews <start> plans/<topic>.md`,",
+    );
+    expect(handbook).toContain(
+      "A small build runs every review the list names but `code-review` and `codex`: the plan review, and a plugin skill the list names, such as `writing:review`; any other build runs the whole list,",
+    );
+    expect(handbook).toContain(
+      "**A second model reviews a plan's diff.** Codex reads the branch in a throwaway worktree",
+    );
+    expect(handbook).toContain(
+      'a small build whose list names the plan review runs no Codex ("A small build runs the plan review alone")',
+    );
+    expect(handbook).not.toContain("three reviews");
+    expect(handbook).toContain(
+      "sensitive: # path globs where a change of any size gets every review, such as a schema or the code that reads or writes people's data",
+    );
+    const catalogue = flat("docs/decisions.md");
+    expect(catalogue).toContain(
+      "- `reviews-by-size` **A build of 30 changed lines or fewer, outside the paths a person sees and the sensitive ones, under a plan that changes no string, runs the plan review alone; `plans reviews` decides it from the diff.** (Javi, 3 December)",
+    );
+    expect(catalogue).toContain(
+      "- `second-model` **A second model reviews a plan's diff, but a small build's, and never gates.** (Javi, 3 December)",
+    );
+    expect(catalogue).toContain(
+      "- ~~A second model reviews every plan's diff, and never gates.~~ (Javi, 27 October)",
+    );
+    const push = flat("docs/push.md");
+    expect(push).toContain(
+      "Then run `plans reviews <start> plans/<topic>.md`: its one line, beginning `Reviews:`, names the reviews this build runs,",
+    );
+    expect(push).not.toContain("all three when the key is absent");
+    expect(push).toContain(
+      "then the line `plans reviews` printed, as it printed it; then `Codex review:",
+    );
+    expect(push).toContain(
+      "`Codex review: not run (a small build; the Reviews line in this section says why).`",
+    );
+    const setup = flat("skills/setup/SKILL.md");
+    expect(setup).toContain(
+      "in the same call, whenever the reviews chosen are all three, the `sensitive` globs:",
+    );
+    expect(setup).toContain("`tools`, `mcp`, `reviews`, `sensitive`), the commented lines");
   });
 
   it("the executor's file says reads go together and long output is cut", () => {

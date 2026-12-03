@@ -22062,3 +22062,147 @@ process.exit(0);
     expect(state(assistant).warmed).toBeUndefined();
   });
 });
+
+/** plans/reviews-by-value.md: `plans reviews <start> <plan>` names the reviews a build runs. */
+describe("plans reviews", () => {
+  /** A repository with a project file (`front` in its frontmatter) and one commit. */
+  const repoWith = (front = "") => {
+    const dir = fixture("Reviews", front);
+    writeFileSync(join(dir, "README.md"), "a\n");
+    g(dir, "add", ".");
+    g(dir, "commit", "-q", "-m", "one");
+    return dir;
+  };
+  /** `n` lines of text. */
+  const lines = (n: number, word = "line") =>
+    Array.from({ length: n }, (_, i) => `${word} ${i}`).join("\n") + "\n";
+  /** Writes `files` (path to text or bytes) and commits them; the commit before, the build's start. */
+  const build = (dir: string, files: Record<string, string | Buffer>) => {
+    const start = g(dir, "rev-parse", "HEAD");
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    g(dir, "add", "-f", ".");
+    g(dir, "commit", "-q", "-m", "build");
+    return start;
+  };
+  const plan = (dir: string, words = "No string a person reads changes.\n") => {
+    writeFileSync(
+      join(dir, "plans", "x.md"),
+      `${header("3 December 2026")}## The words\n\n${words}\n## Building it\n\n1. Build it.\n`,
+    );
+    return "plans/x.md";
+  };
+  const reviews = (dir: string, args: string[]) =>
+    spawnSync("node", [join(here, "plan-queue.mjs"), "reviews", ...args], {
+      cwd: dir,
+      input: "",
+      encoding: "utf8",
+      env: { ...process.env, CLAUDE_PROJECT_DIR: dir, WORKFLOW_ROOT: dir, WORKFLOW_LIVE: "[]" },
+    });
+  const every = "Reviews: plan, code-review, codex. Every review runs: ";
+
+  it("plans reviews names the plan review alone for a small build", () => {
+    const dir = repoWith();
+    const path = plan(dir);
+    // 30 lines in two files; a lockfile's and a plans/ file's lines are not counted.
+    const start = build(dir, {
+      "src/a.js": lines(20),
+      "src/b.js": lines(10),
+      "package-lock.json": lines(200),
+      "plans/x/notes.md": lines(50),
+    });
+    const done = reviews(dir, [start, path]);
+    expect(done.status).toBe(0);
+    expect(done.stdout).toBe(
+      "Reviews: plan. Only the review of the build against its plan runs. This build is small: 30 lines added or deleted in 2 files, no changed file is part of what a user sees on screen or listed as sensitive (the ui and sensitive lists in .claude/workflow.md), and the plan asks for no change to wording a user reads. code-review and codex are left out.\n",
+    );
+  });
+
+  it("plans reviews names every review past 30 lines, in a ui path, in a sensitive path, for a plan that changes words and for a file that is not text", () => {
+    // A brace never closed is read as a character, not looped on.
+    const dir = repoWith(
+      'ui:\n  - "src/components/**"\nsensitive:\n  - "db/{schema"\n  - "prisma/**"\n',
+    );
+    const path = plan(dir);
+    const said = (files: Record<string, string | Buffer>) =>
+      reviews(dir, [build(dir, files), path]).stdout;
+    expect(said({ "src/a.js": lines(31) })).toBe(
+      `${every}31 lines added or deleted in 1 file, and a small build changes 30 lines at most.\n`,
+    );
+    expect(said({ "src/components/Bar.tsx": lines(12) })).toBe(
+      `${every}12 lines added or deleted in 1 file, and src/components/Bar.tsx is part of what a user sees on screen (the ui list in .claude/workflow.md).\n`,
+    );
+    expect(said({ "prisma/schema.prisma": lines(12) })).toBe(
+      `${every}12 lines added or deleted in 1 file, and prisma/schema.prisma is listed as sensitive (the sensitive list in .claude/workflow.md).\n`,
+    );
+    // A snapshot of a screen is not counted, and still gets every review.
+    expect(said({ "src/d.js": lines(2), "src/components/Bar.snap": lines(5) })).toBe(
+      `${every}2 lines added or deleted in 1 file, and src/components/Bar.snap is part of what a user sees on screen (the ui list in .claude/workflow.md).\n`,
+    );
+    expect(said({ "docs/logo.png": Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 1, 2, 0, 3]) })).toBe(
+      `${every}docs/logo.png is not text, so the lines changed cannot be counted.\n`,
+    );
+    // A plan saved with CRLF line endings is read as one with LF.
+    writeFileSync(
+      join(dir, path),
+      readFileSync(join(dir, path), "utf8")
+        .replace(
+          "No string a person reads changes.\n",
+          "| String | Where |\n|---|---|\n| `Saved.` | the toast |\n",
+        )
+        .replace(/\n/g, "\r\n"),
+    );
+    expect(said({ "src/c.js": lines(12) })).toBe(
+      `${every}12 lines added or deleted in 1 file, and the plan asks for a change to wording a user reads.\n`,
+    );
+  });
+
+  it("plans reviews leaves a project without the plan review as it is", () => {
+    const dir = repoWith("reviews:\n  - code-review\n");
+    const path = plan(dir);
+    expect(reviews(dir, [build(dir, { "src/a.js": lines(3) }), path]).stdout).toBe(
+      "Reviews: code-review. Every review .claude/workflow.md names runs, whatever the build's size.\n",
+    );
+    const none = repoWith("reviews:\n");
+    plan(none);
+    expect(reviews(none, [build(none, { "src/a.js": lines(3) }), path]).stdout).toBe(
+      "Reviews: none. .claude/workflow.md names no review.\n",
+    );
+  });
+
+  it("plans reviews names every review when the diff cannot be read", () => {
+    const dir = repoWith();
+    const path = plan(dir);
+    build(dir, { "src/a.js": lines(3) });
+    // Nothing committed since the start is no small build.
+    const head = g(dir, "rev-parse", "HEAD");
+    expect(reviews(dir, [head, path]).stdout).toBe(
+      `${every}nothing has changed since commit ${head.slice(0, 7)}, where this build began; commit the build's work before running plans reviews.\n`,
+    );
+    const done = reviews(dir, ["nosuchcommit", path]);
+    expect(done.status).toBe(0);
+    expect(done.stdout).toMatch(
+      new RegExp(
+        `^${every.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}the changes since commit nosuchcommit, where this build began, could not be read\\. Git said: \\S.*\\n$`,
+      ),
+    );
+  });
+
+  it("plans reviews without a start and a plan is refused with exit 2", () => {
+    const dir = repoWith();
+    const path = plan(dir);
+    const refusal =
+      "plans: plans reviews takes the commit the build began from and the plan's path: plans reviews <start> plans/<topic>.md";
+    for (const args of [[], ["HEAD"], ["HEAD", path, "more"], ["", path]]) {
+      const done = reviews(dir, args);
+      expect(done.status).toBe(2);
+      expect(done.stdout).toBe("");
+      expect(done.stderr.split("\n")[0]).toBe(refusal);
+    }
+    const flag = reviews(dir, ["HEAD", path, "--dry"]);
+    expect(flag.status).toBe(2);
+    expect(flag.stderr.split("\n")[0]).toBe('plans: unknown option "--dry"');
+  });
+});

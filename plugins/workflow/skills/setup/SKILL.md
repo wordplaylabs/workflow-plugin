@@ -78,8 +78,12 @@ recommended option from the kind step 1 found.
 One more call at most: the catalogue's place (a directory or a file)
 and a catalogue it inherits; the MCP config a chat here needs and the
 pattern of its writing calls; the `ui` globs when screens were chosen
-and step 1 found no obvious ones; the branch when none was detected. A
-question the table answers is not asked.
+and step 1 found no obvious ones; in the same call, whenever the
+reviews chosen are all three, the `sensitive` globs: a schema's paths
+and those of the code that reads or writes people's data, where a change of any size
+gets every review, since a small build elsewhere runs the plan review
+alone; the branch when none was detected. A question the table answers
+is not asked.
 
 That call gains **the landing**, asked whenever step 1 found a
 repository and the answer was the full queue (the maker has no pull
@@ -121,7 +125,7 @@ connector, the call is not made.
 `plans init` when there is none (it writes the starter and the
 `.gitignore` lines). Then the frontmatter keys from the answers
 (`form`, `branch`, `run`, `land`, `ui`, `catalogue`, `inherits`,
-`tools`, `mcp`, `reviews`), the commented lines of keys not used left in place,
+`tools`, `mcp`, `reviews`, `sensitive`), the commented lines of keys not used left in place,
 and only the body's empty or missing headings filled with what step 1
 found: **While working** from `package.json` scripts or a Makefile,
 **Reading** from the tools on (the kinds table's reading tools, none

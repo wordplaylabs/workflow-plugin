@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # **Codex reviews a plan's diff for bugs, once, bounded** (docs/workflow.md, "A second
-# model reviews every plan's diff").
+# model reviews a plan's diff").
 #
 #   ${CLAUDE_PLUGIN_ROOT}/scripts/codex-review.sh <base-ref> <out-file> [<title>]
 #

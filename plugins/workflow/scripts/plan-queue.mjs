@@ -137,6 +137,7 @@ import {
 import { briefPaths, noteSeen, seenIn, seenOf } from "./seen.mjs";
 import { isDay, timesOf, timesWords } from "./times.mjs";
 import { nextReview, reviewDue, tokensOf, tokensWords } from "./tokens.mjs";
+import { reviewsOf, reviewsWords } from "./reviews.mjs";
 
 export { machine, owner };
 
@@ -5520,6 +5521,35 @@ export function roomIn(plans = [], number, path = "") {
     asking?.lands?.name ||
     basename(path, ".md");
   return { ...result, lands: { kind: "in", name: own } };
+}
+
+/**
+ * **`plans reviews <start> <plan>`** (decisions.md#reviews-by-size): which
+ * of the project's reviews the build of `plan` runs, from the commit `start`
+ * its branch was taken at, in the one line the executor follows and "Built"
+ * carries. The diff is read where the command runs, the executor's worktree,
+ * when that is the queue's checkout or one of its worktrees; else in the
+ * checkout. `{ said, status }`; refusals are `main`'s.
+ */
+function reviewsCommand([start, plan]) {
+  const here = (() => {
+    const top = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd: process.cwd(),
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    const dir = top.status === 0 ? top.stdout.trim() : "";
+    return dir && checkoutOf(dir) === root ? dir : root;
+  })();
+  const path = queuePath(plan);
+  let planText = null;
+  try {
+    planText = readFileSync(resolve(root, path), "utf8");
+  } catch {
+    // Unread: every review runs, and the line says why.
+  }
+  const result = reviewsOf({ root: here, start, planText, project: proj() });
+  return { said: reviewsWords(result, { start, plan: path }), status: 0 };
 }
 
 /**
@@ -12936,6 +12966,7 @@ plans check           lint the catalogues and the deny key the project file name
 plans hold <name> [--wait <minutes>] -- <command>   run a heavy step when a slot of <name> is free
 plans cost [--since yyyy-mm-dd] [<folder>]  what this queue's sessions cost, by agent, from their transcripts
 plans times [--since yyyy-mm-dd] [--until yyyy-mm-dd]  how long builds took from their Building line to their push, the last seven days by default
+plans reviews <start> <plan>   which reviews a build runs, given the commit the build began from and the plan's path: every review .claude/workflow.md names, or only the review against the plan when the build is small
 plans tokens [--since yyyy-mm-dd] [--until yyyy-mm-dd]  where this queue's tokens went, by kind and by agent, and the signals the weekly review watches, by default the week the last weekly review measured, or the last seven full days
 plans chat [--dry] [args...]  open the maker (compact) or the assistant here, with the project's mcp and inherits
 plans gh <args...>    gh as the project's own GitHub App (WORKFLOW_APP_ID, WORKFLOW_APP_KEY)
@@ -13009,6 +13040,17 @@ export function main(args = process.argv.slice(2)) {
     }
     const result = timesOf(transcriptFolders(transcriptsDir()), days);
     process.stdout.write(`${timesWords(result).join("\n")}\n`);
+    return;
+  }
+  // **`plans reviews`** (decisions.md#reviews-by-size).
+  if (mode === "reviews") {
+    const flag = rest.find((one) => one.startsWith("--"));
+    if (flag !== undefined) return refuse(`unknown option "${flag}"`);
+    if (rest.length !== 2 || rest.some((one) => !one))
+      return refuse(
+        "plans reviews takes the commit the build began from and the plan's path: plans reviews <start> plans/<topic>.md",
+      );
+    process.stdout.write(`${reviewsCommand(rest).said}\n`);
     return;
   }
   // **`plans tokens`** (decisions.md#token-review).

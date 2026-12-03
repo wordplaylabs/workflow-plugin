@@ -1696,10 +1696,32 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   changed doc stand beside the four (`read-cold`): each reads a few
   files with one tool and returns a list, so it shares none of the
   plan's context and costs a fraction of a chat.
-- `second-model` **A second model reviews every plan's diff, and never
-  gates.** (Javi, 27 October) A model that did not write the code finds
-  what the writer's reviews share a blind spot for; a review that cannot
-  run must not stop the build. plans/project-setup-interview.md.
+- `reviews-by-size` **A build of 30 changed lines or fewer, outside
+  the paths a person sees and the sensitive ones, under a plan that
+  changes no string, runs the plan review alone; `plans reviews`
+  decides it from the diff.** (Javi, 3 December) Measured on 840 built
+  plans of two projects: at that size 74 percent of Codex's runs and
+  63 percent of the code review's fixed nothing, a fixed finding cost
+  $1.68 of code review against $0.50 above it, and one High finding of
+  Codex's was fixed in 84 runs. The plan review stays: it costs $0.33
+  there and is the review that checks the diff against the plan and
+  its words. Meta routes a diff by its risk score and reviews the
+  riskiest most; Fowler's Ship / Show / Ask has the author sort a
+  change by what it needs. A command, not an agent, sorts the build,
+  so the rule is tested and "Built" records it. The day's fixes get no
+  review together: the code review gives ten findings a run at most,
+  and 29 sampled fixes got 44 fixed from their own.
+  plans/reviews-by-value.md.
+- `second-model` **A second model reviews a plan's diff, but a small
+  build's, and never gates.** (Javi, 3 December) A model that did not
+  write the code finds what the writer's reviews share a blind spot
+  for: 934 of its 1,671 findings were fixed, 130 of them High, and it
+  is worth most on the largest builds (30,000 tokens a fixed finding
+  over 500 lines, 131,000 at 30 or fewer). A review that cannot run
+  must not stop the build. plans/project-setup-interview.md,
+  plans/reviews-by-value.md.
+  - ~~A second model reviews every plan's diff, and never gates.~~
+    (Javi, 27 October)
 - `screens-reviewed` **The plan review reads the executor's screenshots
   against the catalogue entries for the kinds on screen.** (Javi, 2
   November) A rule can hold in the code and still fail on the screen;

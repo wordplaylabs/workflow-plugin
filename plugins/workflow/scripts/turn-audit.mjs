@@ -56,6 +56,11 @@ export function globToRegExp(glob) {
       } else re += "[^/]*";
     } else if (c === "{") {
       const end = glob.indexOf("}", i);
+      // A brace never closed is a character, or the loop would start over.
+      if (end < 0) {
+        re += escape(c);
+        continue;
+      }
       re +=
         "(?:" +
         glob

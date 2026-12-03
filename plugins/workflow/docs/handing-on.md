@@ -231,9 +231,10 @@ settings and instructions). Tell `<the owner>`, in three lines at most,
 what the week cost, a built plan's cost against the review before (the
 line beginning `Per plan`), and, in plain words, each flag the output's
 last line names as new. A new flag whose cause is a rule he decided to
-keep, written in the plugin's catalogue (`docs/decisions.md`), this
-project's or a plan's "Decided" (three reviews of every build, the
-planner's model), is told and not asked about. Ask him about
+keep, written in the plugin's catalogue (`docs/decisions.md`), in this
+project's catalogue (the file or folder its project file's `catalogue`
+key names) or in a plan's "Decided" (such as the reviews each build
+runs, or the planner's model), is told and not asked about. Ask him about
 each other new flag once: whether to have it planned. His yes is a
 brief: through `/workflow:change` for a fix in the workflow plugin; for
 one in this project's setup, this project's own brief, or an issue in

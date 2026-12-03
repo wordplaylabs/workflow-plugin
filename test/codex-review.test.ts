@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
  * **The Codex review is one bounded call that never gates**
- * (docs/workflow.md, "A second model reviews every plan's diff"): the real script, run against a throwaway
+ * (docs/workflow.md, "A second model reviews a plan's diff"): the real script, run against a throwaway
  * repository with a stub `codex` first on the PATH, in every way it can end.
  */
 const script = join(__dirname, "..", "plugins", "workflow", "scripts", "codex-review.sh");

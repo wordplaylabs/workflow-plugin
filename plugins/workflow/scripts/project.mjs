@@ -398,8 +398,8 @@ export function checkoutOf(dir) {
 }
 
 /**
- * `{ name, branch, run, land, ui, catalogue, inherits, tools, mcp, deny, executors, capped, resources,
- * written, form, reuse, daily, labels, reviews, body, pullRequests, people, found }` for the project
+ * `{ name, branch, run, land, ui, sensitive, catalogue, inherits, tools, mcp, deny, executors, capped,
+ * resources, written, form, reuse, daily, labels, reviews, body, pullRequests, people, found }` for the project
  * at `root`: the name defaults to the directory's, the branch to the
  * remote's default (else main; `plans init` writes the branch checked out
  * in a repository with no remote), `run`, `ui` and `catalogue` to none, `land` to
@@ -440,6 +440,10 @@ export function project(root) {
     run: typeof front.run === "string" ? front.run : "",
     land: front.land === "pull-request" ? "pull-request" : "push",
     ui: list(front.ui),
+    // The path globs where a change of any size gets every review, such as a
+    // schema or the code that reads or writes people's data
+    // (decisions.md#reviews-by-size).
+    sensitive: list(front.sensitive),
     // A directory or one `.md` file; `inherits` the catalogues it overrides
     // by id, farthest first; `tools` the tool names (regular expressions)
     // whose calls change what a person sees; `mcp` the MCP configs every chat
@@ -668,8 +672,10 @@ branch: ${defaultBranch(root, { checkedOut: true })}
 # daily: /file-reports   a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 # labels:                for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file
 #   tests-failed: /plan-failures
-# reviews:               the reviews before a push: plan, code-review, codex, or a plugin skill; omit for all three
+# reviews:               the reviews before a push: plan, code-review, codex, or a plugin skill; omit for all three, of which a small build runs plan alone
 #   - code-review
+# sensitive:             path globs where a change of any size gets every review, such as a schema or the code that reads or writes people's data
+#   - "prisma/**"
 ---
 
 # This project's part of the workflow

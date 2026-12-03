@@ -15,7 +15,7 @@ one session and built by another, with the context cleared between: the
 plan is the spec for one change, and the project's docs are the standing
 context. Each agent runs as the whole session: `workflow:planner` (Fable, effort high) writes the
 plan; `workflow:executor` (Opus, `--effort high`, which outranks a
-settings file's effort) builds it through the checks, three reviews and
+settings file's effort) builds it through the checks, the reviews and
 the push; `workflow:assistant` (Opus, effort medium, the agent a project's plain
 chats open as) answers and routes; `workflow:maker` (Opus, effort high) is the compact
 form's one chat, which decides, builds and records.
@@ -315,8 +315,10 @@ reuse: 200000             # the context above which a finished session retires w
 daily: /file-reports      # a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 labels:                   # for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file
   tests-failed: /plan-failures
-reviews:                  # the reviews before a push; omit for all three (none when compact)
+reviews:                  # the reviews before a push; omit for all three, plan, code-review and codex, of which a small build (see "A small build runs the plan review alone") runs plan alone (no review at all when compact)
   - code-review
+sensitive:                # path globs where a change of any size gets every review, such as a schema or the code that reads or writes people's data
+  - "prisma/**"
 note: \JaviAI             # the writing plugin's note command; omit for notes in the report
 reply: \javi              # the command the author answers notes with
 ---
@@ -1074,12 +1076,38 @@ that read a file or ask git and do not depend on each other in one
 response, and cuts a command's long output before it comes back.
 (decisions.md#one-thread, decisions.md#reads-together)
 
-**A second model reviews every plan's diff.** Codex reads the branch in a
-throwaway worktree and writes bugs only to
+**A small build runs the plan review alone.** Once a plan's work is
+committed, the executor runs `plans reviews <start> plans/<topic>.md`,
+`<start>` being the commit the plan's branch was taken at. The command
+decides from the diff which of the reviews the project file's `reviews`
+key names the build runs (`plan`, the review of the diff against the
+plan; `code-review`, Claude Code's `/code-review` skill; `codex`, the
+second model below) and prints one line, beginning `Reviews:`, that
+names them; the executor runs those. A build is small when it changes 30
+lines or fewer, added and deleted together, `plans/`, lockfiles and
+`*.snap` files not counted; when every file it changes is text, none of
+them binary such as an image; when no changed path matches a `ui` or a
+`sensitive` glob of the project file; and when its plan's "The words"
+section has no table row, so the plan changes no string a person reads.
+A small build runs every review the list names but `code-review` and
+`codex`: the plan review, and a plugin skill the list names, such as
+`writing:review`; any other build runs the whole list, as does one whose
+diff or plan cannot be read. A list without `plan`, or with neither of
+the other two, is run as it is, whatever the size. "Built" carries the
+line, so which builds were small is a grep. The rule rests on 840 built
+plans of two projects: at 30 lines or fewer, 74 percent of Codex's runs
+and 63 percent of the code review's fixed nothing, and a finding the
+code review fixed cost $1.68 there against $0.50 above it.
+(decisions.md#reviews-by-size)
+
+**A second model reviews a plan's diff.** Codex reads the branch in a
+throwaway worktree and writes the bugs it finds, and nothing else, to
 `plans/<topic>/codex-review.md`, through `scripts/codex-review.sh`, once
-per plan, under a timeout; the executor checks each finding and lists its
-verdict in "Built". It never gates: when it cannot run, the build goes
-on. (decisions.md#second-model)
+per plan, under a timeout; a small build whose list names the plan
+review runs no Codex ("A small build runs the plan review alone"); the
+executor checks each finding and lists its verdict in "Built". Codex
+never holds a build back: when it cannot run, the build goes on.
+(decisions.md#second-model)
 
 **The plan review reads the screenshots too.** The executor's brief to the
 reviewer names each screenshot and the catalogue files the Words table's

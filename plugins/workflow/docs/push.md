@@ -15,17 +15,19 @@ the landing the agent file names.
    what is wrong; they stay in `plans/<topic>/`, sent by nobody here,
    attached to the pull request by the landing, and the `Built:` message
    names each by path with what it shows.
-2. The reviews `reviews` names ("A second model reviews every plan's
-   diff"; all three when the key is absent, none when it is empty), each
-   of the plan's own commits, `<start>...HEAD`, and nothing built before
-   it (decisions.md#review-reads-the-plan): `<start>` is the commit `git
-   rev-parse HEAD` gave when the plan's branch was taken (landing.md's
-   "The tip it starts from"; on a resumed plan, the parent of the plan's
-   first commit, a merge not counted, from the branch's log, or `HEAD`
-   when it has none), never `origin/<branch>` or the
-   branch's upstream, which on a topic's branch reach every plan before
-   this one. Each reads commits only, so commit the plan's work first,
-   its files by path, the commit squashed at step 4:
+2. The reviews, each of the plan's own commits, `<start>...HEAD`, and
+   nothing built before it (decisions.md#review-reads-the-plan):
+   `<start>` is the commit `git rev-parse HEAD` gave when the plan's
+   branch was taken (landing.md's "The tip it starts from"; on a resumed
+   plan, the parent of the plan's first commit, a merge not counted, from
+   the branch's log, or `HEAD` when it has none), never `origin/<branch>`
+   or the branch's upstream, which on a topic's branch reach every plan
+   before this one. Each reads commits only, so commit the plan's work
+   first, its files by path, the commit squashed at step 4. Then run
+   `plans reviews <start> plans/<topic>.md`: its one line, beginning
+   `Reviews:`, names the reviews this build runs, from the project
+   file's `reviews` key and the build's size ("A small build runs the
+   plan review alone"). Run those, each as below:
    1. `codex`: in the background, a Bash command, never during a suite:
       `<the plugin>/scripts/codex-review.sh <start> <file> "<plan
       title>"`, `<file>` the absolute path of
@@ -118,9 +120,9 @@ the landing the agent file names.
   then "Needs a decision": each item in a few lines, what you found,
   where, why it is not yours, the options, and its size, **assistant** (a
   change said in a few sentences, no named rule reversed, no schema,
-  privacy or new word) or **planner** (anything else; when unsure, the larger); an item from a review ends `Impact: <loses work | main path | rare>, <the scenario>.`, the scenario the input or state and what the person loses or cannot do: **loses work** (a person's data or work is lost, corrupted or exposed, however seldom), **main path** (something a person does in the ordinary way breaks), **rare** (anything else: odd timing, a failure elsewhere, an uncommon machine or input, wording, a nit), and a finding whose scenario you cannot state is **rare** (decisions.md#findings-by-impact), else `Needs a decision: nothing.`; then `Codex review: <n> findings; fixed C1; not a
+  privacy or new word) or **planner** (anything else; when unsure, the larger); an item from a review ends `Impact: <loses work | main path | rare>, <the scenario>.`, the scenario the input or state and what the person loses or cannot do: **loses work** (a person's data or work is lost, corrupted or exposed, however seldom), **main path** (something a person does in the ordinary way breaks), **rare** (anything else: odd timing, a failure elsewhere, an uncommon machine or input, wording, a nit), and a finding whose scenario you cannot state is **rare** (decisions.md#findings-by-impact), else `Needs a decision: nothing.`; then the line `plans reviews` printed, as it printed it; then `Codex review: <n> findings; fixed C1; not a
   bug C2 (<why>); out of scope C3 (Needs a decision); not this plan's
-  C4`, or `not run (<the script's reason>)`; then, when a review reported
+  C4`, or `not run (<the script's reason>)`, or, when that line says the build is small and left Codex out, `Codex review: not run (a small build; the Reviews line in this section says why).`; then, when a review reported
   any, `Not this plan's: <n> findings in code it did not change, left.`; then `Usage: <n> percent of the five-hour window`, from `usage.json` in the plugin's data directory, read at the plan's start and here. Take the
   Building line out.
 - **The plan is committed where `plans/` is kept in git**: once

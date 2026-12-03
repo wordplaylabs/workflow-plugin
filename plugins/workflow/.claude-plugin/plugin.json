@@ -29,6 +29,12 @@
       "type": "string",
       "title": "This machine's name",
       "description": "Names this machine in the sessions the queue starts, as in Workflow Executor 2 (lab); letters, digits, underscores, dots and hyphens. Unset, the hostname."
+    },
+    "executors": {
+      "type": "number",
+      "title": "Executors on this machine",
+      "description": "The most executors each project's queue runs at once on this machine: the queue runs the smaller of this and the project file's executors. Unset, the project file's.",
+      "min": 1
     }
   }
 }

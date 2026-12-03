@@ -4893,7 +4893,8 @@ function noneAliveWords(plans, live, { many = false } = {}) {
 /**
  * **The executors, numbered**, as a Jenkins node lists its executors: a row per
  * number with the session in that worktree, `free` with none, and under them
- * what the free plans wait for.
+ * what the free plans wait for; also with one executor when this machine's
+ * `executors` option lowered the project file's number, which its first line says.
  */
 function executorsTable(rows, plans, live) {
   const n = proj().executors;
@@ -4912,9 +4913,16 @@ function executorsTable(rows, plans, live) {
   for (const one of rows.filter((row) => !row.number || row.number > n))
     lines.push(`  ${one.number || "-"}  ${describeSession(one)}`);
   const free = noneAliveWords(plans, live, { many: true });
-  return [`The executors, ${working} of ${n} at work:`, ...lines, ...(free ? [free] : [])].join(
-    "\n",
-  );
+  // A machine's `executors` option below the project file's says so
+  // (decisions.md#executors-per-machine).
+  const capped = proj().capped
+    ? ` (capped from the project file's ${proj().capped} by this machine's executors option)`
+    : "";
+  return [
+    `The executors, ${working} of ${n} at work${capped}:`,
+    ...lines,
+    ...(free ? [free] : []),
+  ].join("\n");
 }
 
 /** The effort an agent's frontmatter names (`effort: high`), or "". */
@@ -5522,7 +5530,7 @@ function startHere(
           ...numbered.filter((one) => one.number <= executors).map((one) => one.name),
         ]),
       ];
-      return `All ${executors} executors are at work (${busy.join(", ") || "none read"}): the first to finish takes ${open[0].path}.`;
+      return `${executors === 1 ? "The executor is" : `All ${executors} executors are`} at work (${busy.join(", ") || "none read"}): the first to finish takes ${open[0].path}.`;
     }
     const taker = takeOf(pick);
     number = taker.number;
@@ -6944,7 +6952,8 @@ export function list({ all = false, live, related = true, readers = null } = {})
         const row = rows.find((each) => !each.retired) || rows[0];
         if (row) row.holding = [...(row.holding || []), words];
       }
-  if (proj().executors > 1) executor = executorsTable(executorRows, plans, live);
+  if (proj().executors > 1 || (proj().capped && live))
+    executor = executorsTable(executorRows, plans, live);
   else if (live) executor = sessionsLine("executor", executorRows);
   else if (lock)
     executor = `The executor: ${lock.name || nameOf(lock.sessionId)} [${String(lock.sessionId).slice(0, 8)}], status unknown.`;
@@ -9462,7 +9471,10 @@ function hook(mode, input) {
     const current =
       plans.find((p) => p.state === "building" && sameSession(p.session, sessionId)) || null;
     const name = live?.find((row) => row.sessionId === sessionId)?.name || "";
-    const mayName = !current && !state.retired && !pausedSince();
+    // An executor numbered above this machine's count, since its `executors`
+    // option was lowered, finishes the plan in hand and takes no other
+    // (decisions.md#executors-per-machine).
+    const mayName = !current && !state.retired && !pausedSince() && mine <= proj().executors;
     const waiting = (
       mayName
         ? [
@@ -9518,8 +9530,9 @@ function hook(mode, input) {
               pullChecks({
                 brought: Boolean(secret("WORKFLOW_WEBHOOK_SECRET") && webhookAlive()),
                 // With one executor every pull request of the queue is its own.
+                // A cap to one on this machine leaves the other numbers' pull requests theirs.
                 only:
-                  proj().executors > 1
+                  proj().executors > 1 || proj().capped
                     ? plans
                         .filter(
                           (p) => p.state === "built" && p.pr && (state.held || []).includes(p.path),

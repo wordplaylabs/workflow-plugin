@@ -35,6 +35,7 @@ import { install, onPath, source, WRAPPER } from "../plugins/workflow/scripts/pl
 import {
   dailyOf,
   defaultBranch,
+  executorsCap,
   readFrontmatter,
   ignoreQueueFiles,
   init,
@@ -725,6 +726,41 @@ describe("the plugin's queue in any project", () => {
       JSON.stringify({ pluginConfigs: { "workflow@workflow": { options: { owner: "Grace" } } } }),
     );
     expect(owner({}, settings)).toBe("Grace");
+  });
+
+  it("reads the machine's executors from the option, then the settings, else no cap", () => {
+    const settings = join(dir("settings-"), "settings.json");
+    expect(executorsCap({ CLAUDE_PLUGIN_OPTION_EXECUTORS: "1" }, settings)).toBe(1);
+    expect(executorsCap({}, settings)).toBe(0);
+    writeFileSync(
+      settings,
+      JSON.stringify({ pluginConfigs: { "workflow@workflow": { options: { executors: 3 } } } }),
+    );
+    expect(executorsCap({}, settings)).toBe(3);
+    // A value that is no number of 1 or more is passed over for the next; a
+    // fraction gives its whole part.
+    expect(executorsCap({ CLAUDE_PLUGIN_OPTION_EXECUTORS: "two" }, settings)).toBe(3);
+    expect(executorsCap({ CLAUDE_PLUGIN_OPTION_EXECUTORS: "0" }, settings)).toBe(3);
+    expect(executorsCap({ CLAUDE_PLUGIN_OPTION_EXECUTORS: "0" }, `${settings}.none`)).toBe(0);
+    expect(executorsCap({ CLAUDE_PLUGIN_OPTION_EXECUTORS: "1.5" }, settings)).toBe(1);
+  });
+
+  it("the handbook, the catalogue and the manifest name the executors option beside machine", () => {
+    const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
+    const read = (path: string) => readFileSync(join(plugin, path), "utf8");
+    const handbook = read("docs/workflow.md").replace(/\s+/g, " ");
+    expect(handbook).toContain(
+      "one by default, numbered. A machine whose plugin option `executors` (a setting of the plugin on that machine, set with `claude plugin configure`) is lower runs only that many in each project's queue, never more than the file's; `plans`, on the line that lists the executors, says the option lowered the file's number (decisions.md#executors-per-machine).",
+    );
+    expect(handbook).toContain(
+      "the machine's label is `machine` (`echo '{\"machine\":\"<label>\"}' | claude plugin configure workflow@workflow --values-stdin`); the most executors each project's queue runs at once on the machine is `executors`, which lowers a project file's number and never raises it; unset, the project file's number.",
+    );
+    expect(read("docs/decisions.md")).toContain(
+      "- `executors-per-machine` **A machine's plugin option `executors`\n  caps the project file's `executors` there:",
+    );
+    const manifest = JSON.parse(read(".claude-plugin/plugin.json"));
+    expect(Object.keys(manifest.userConfig)).toEqual(["owner", "machine", "executors"]);
+    expect(manifest.userConfig.executors.type).toBe("number");
   });
 
   it("reads the machine from the option, then the settings, then the hostname", () => {

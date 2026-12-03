@@ -839,6 +839,20 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   - ~~One checkout has one executor, and its Stop hook holds the stop
     on a red run or pull request, then reuses or retires the
     session.~~ (Javi, 27 October; one checkout held one build)
+- `executors-per-machine` **A machine's plugin option `executors`
+  caps the project file's `executors` there: the queue runs the smaller
+  of the two, and the project file's number when the option is unset.**
+  (Javi, 3 December) One project's builders move between a desktop of
+  sixteen threads and the home lab, which takes over when the desktop
+  is off, and the project file's one number had the weaker machine run
+  as many executors as the stronger; he asked that the count follow the
+  machine. Jenkins sets a node's executors on the node, not in the job.
+  An option beside `machine`, since the project file travels with the
+  repository and the option stays with the machine; a cap, never a
+  raise, since the project file's number is what its owner judged the
+  project can take at once. `plans` says the cap on its executors line,
+  so a machine running fewer than the file says is never read as a
+  queue stuck. plans/executors-per-machine.md.
 - `plan-waits-on` **A plan waits on the plan it rests on, and on one
   being built that lands where it lands; a file two plans both change
   holds neither, and a plan is claimed before it is taken.** (Javi, 1

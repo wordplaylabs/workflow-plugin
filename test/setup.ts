@@ -18,6 +18,10 @@ for (const key of Object.keys(process.env)) {
 }
 // No line of plans follows the machine's load: the load line's own test gives one.
 process.env.WORKFLOW_LOAD = "0";
+// No test's executors follow this machine's `executors` option, which the home
+// folder's settings may give: the option, read before the settings, caps nothing
+// at 99 (plans/executors-per-machine.md); the cap's own tests give theirs.
+process.env.CLAUDE_PLUGIN_OPTION_EXECUTORS = "99";
 process.env.GIT_CONFIG_COUNT = "1";
 process.env.GIT_CONFIG_KEY_0 = "core.fsmonitor";
 process.env.GIT_CONFIG_VALUE_0 = "false";

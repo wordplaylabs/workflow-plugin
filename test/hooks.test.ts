@@ -17566,6 +17566,91 @@ describe("several executors build at once", () => {
     },
   );
 
+  // plans/executors-per-machine.md: when this machine's `executors` option is
+  // 1 and the project file says 2, then the queue starts one executor and
+  // `plans` says why on its executors line; when the option is unset, two.
+  it(
+    "starts one executor where the machine's executors option is 1 and the project file says 2, and says why",
+    { timeout: 60_000 },
+    () => {
+      const plans = {
+        "a.md": plan("A", "Change src/a.js."),
+        "b.md": plan("B", "Change src/b.js."),
+      };
+      const one = pool("Capped", plans, "executors: 2\n");
+      const capped = { CLAUDE_PLUGIN_OPTION_EXECUTORS: "1" };
+      expect(one.queue(["start"], {}, capped)).toContain(
+        "Capped Executor 1 (lab) was started on: plans/a.md, in executor-1.",
+      );
+      expect(one.queue(["start"], {}, capped)).toContain(
+        "The executor is at work (Capped Executor 1 (lab)): the first to finish takes plans/b.md.",
+      );
+      expect(one.read()).toHaveLength(1);
+      one.building("a.md", one.read()[0].sessionId);
+      const listed = one.queue(["list"], {}, capped);
+      expect(listed).toContain(
+        "The executors, 1 of 1 at work (capped from the project file's 2 by this machine's executors option):",
+      );
+      expect(listed).not.toContain("\n  2  ");
+
+      // Unset, here and in the settings of a home with none, the file's two.
+      const two = pool("Uncapped", plans, "executors: 2\n");
+      const unset = { CLAUDE_PLUGIN_OPTION_EXECUTORS: "", HOME: temp("home-") };
+      expect(two.queue(["start"], {}, unset)).toContain(
+        "Uncapped Executor 1 (lab) was started on: plans/a.md, in executor-1.",
+      );
+      expect(two.queue(["start"], {}, unset)).toContain(
+        "Uncapped Executor 2 (lab) was started on: plans/b.md, in executor-2.",
+      );
+      expect(two.queue(["list"], {}, unset)).toContain("The executors, 2 of 2 at work:");
+    },
+  );
+
+  // plans/executors-per-machine.md (/code-review, Codex C1): when the option
+  // is lowered to 1 while executor 2 runs, then executor 2's stop names it no
+  // next plan; uncapped, the same stop names it one.
+  it(
+    "an executor numbered above the machine's cap takes no next plan at its stop",
+    { timeout: 60_000 },
+    () => {
+      const one = pool(
+        "Over",
+        {
+          "a.md": plan("A", "Change src/a.js."),
+          "b.md": plan("B", "Change src/b.js."),
+          "c.md": plan("C", "Change src/c.js."),
+        },
+        "executors: 2\n",
+      );
+      one.queue(["start"]);
+      one.queue(["start"]);
+      const [first, second] = one.read();
+      one.building("a.md", first.sessionId);
+      const b = join(one.dir, "plans", "b.md");
+      writeFileSync(b, `${readFileSync(b, "utf8")}\n## Dropped, 3 December 2026\n\nNot wanted.\n`);
+      const stop = (extra: Record<string, string>) => {
+        writeFileSync(stateFile(second.sessionId), JSON.stringify({ agent: "executor" }));
+        try {
+          return JSON.parse(
+            one.queue(
+              ["stop"],
+              { session_id: second.sessionId, agent_type: "executor", cwd: one.tree(2) },
+              extra,
+            ) || "{}",
+          );
+        } finally {
+          rmSync(stateFile(second.sessionId), { force: true });
+        }
+      };
+      expect(stop({ CLAUDE_PLUGIN_OPTION_EXECUTORS: "1" }).reason || "").not.toContain(
+        "A plan is waiting",
+      );
+      expect(stop({}).reason).toContain(
+        "A plan is waiting and this session can take it: plans/c.md",
+      );
+    },
+  );
+
   // plans/shared-docs-dont-block.md: when two ready plans share only a doc and
   // two executors are free, then a start gives one plan to each and `plans`
   // lists neither as waiting.
@@ -18094,7 +18179,7 @@ describe("several executors build at once", () => {
         ),
       );
       const full = two.queue(["start"], {}, noRows(two));
-      expect(full).toContain("All 1 executors are at work (none read)");
+      expect(full).toContain("The executor is at work (none read)");
       expect(full).not.toContain("Full Executor 7");
     },
   );

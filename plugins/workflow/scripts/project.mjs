@@ -144,6 +144,17 @@ export function machine(env = process.env, settings = USER_SETTINGS) {
   };
 }
 
+/**
+ * **How many executors this machine runs at most**, by the plugin's
+ * `executors` option, read as `owner` is: the first value that is a number
+ * of 1 or more, its whole part, else 0, no cap. `project()` gives the smaller of it
+ * and the project file's `executors` (decisions.md#executors-per-machine).
+ */
+export function executorsCap(env = process.env, settings = USER_SETTINGS) {
+  const caps = optionValues("executors", env, settings).map((one) => Math.floor(Number(one)));
+  return caps.find((n) => Number.isFinite(n) && n >= 1) || 0;
+}
+
 /** This plugin's name, its agents' prefix (`workflow:executor`), from its manifest beside `scripts/`. */
 function pluginName(dir = join(dirname(fileURLToPath(import.meta.url)), "..")) {
   try {
@@ -387,7 +398,7 @@ export function checkoutOf(dir) {
 }
 
 /**
- * `{ name, branch, run, land, ui, catalogue, inherits, tools, mcp, deny, executors, resources,
+ * `{ name, branch, run, land, ui, catalogue, inherits, tools, mcp, deny, executors, capped, resources,
  * written, form, reuse, reviews, body, pullRequests, people, found }` for the project
  * at `root`: the name defaults to the directory's, the branch to the
  * remote's default (else main; `plans init` writes the branch checked out
@@ -412,6 +423,7 @@ export function project(root) {
       // No project file here: the next, then the defaults.
     }
   const { values: front, unread } = readFrontmatter(text);
+  const cap = executorsCap();
   // A map where a list belongs is no list.
   const list = (value) =>
     Array.isArray(value) ? value : typeof value === "string" && value ? [value] : [];
@@ -454,8 +466,10 @@ export function project(root) {
       unread,
     },
     // How many executors build at once, each in its own worktree: a whole
-    // number, 1 by default.
-    executors: executorsOf(front.executors),
+    // number, 1 by default, and no more than this machine's `executors`
+    // option; `capped` is the file's number when the option lowers it, else 0.
+    executors: Math.min(executorsOf(front.executors), cap || Infinity),
+    capped: cap && cap < executorsOf(front.executors) ? executorsOf(front.executors) : 0,
     // How many executors run each heavy step at once, by the resource's
     // name (decisions.md#resource-slots): `plans hold` takes a slot.
     resources: resourcesOf(front.resources),
@@ -625,7 +639,7 @@ branch: ${defaultBranch(root, { checkedOut: true })}
 #   assistant:
 #     - "mcp__server__write_.*"
 # form: compact          one chat decides and builds; omit for the full queue
-# executors: 2  # how many executors build at once, each in its own worktree; omit for one
+# executors: 2  # how many executors build at once, each in its own worktree; omit for one; a machine's plugin option executors may lower it there
 # resources:                # heavy steps only so many executors run at once; a step takes a slot with plans hold
 #   browser: 1
 # reuse: 200000 # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts; a map's assistant (150000) is where the assistant chat is compacted

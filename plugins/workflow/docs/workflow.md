@@ -303,7 +303,7 @@ deny:                     # MCP tools an agent here may never call, by agent
   assistant:
     - "mcp__server__write_.*"
 form: compact             # one chat decides and builds; omit for the full queue
-executors: 2              # how many executors build at once, each in its own worktree; omit for one
+executors: 2              # how many executors build at once, each in its own worktree; omit for one; a machine's plugin option executors (see Installing) may lower it there
 resources:                # heavy steps only so many executors run at once; a step takes a slot with plans hold; `machine`, one slot for the whole machine, is every project's without a line here
   browser: 1
 reuse: 200000             # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts
@@ -617,11 +617,17 @@ while its file waits; `plans first --undo <path>` takes it out.
 (decisions.md#plan-put-first)
 
 **A queue has as many executors as its project file's `executors`
-says**, one by default, numbered; each works in its own worktree, holds
-its number's lock (`.claude/executor.<n>.lock`) and builds one plan at a
-time, and the lowest-numbered free one takes the next plan it may build;
-a usage reset starts as many as are free. Its Stop hook holds the stop
-on a red or unfinished `run` of its push, or a pull request of the plans it took
+says**, one by default, numbered. A machine whose plugin option
+`executors` (a setting of the plugin on that machine, set with `claude
+plugin configure`) is lower runs only that many in each project's
+queue, never more than the file's; `plans`, on the line that lists the
+executors, says the option lowered the file's number
+(decisions.md#executors-per-machine). Each works
+in its own worktree, holds its number's lock
+(`.claude/executor.<n>.lock`) and builds one plan at a time, and the
+lowest-numbered free one takes the next plan it may build; a usage
+reset starts as many as are free. Its Stop hook holds the stop on a red
+or unfinished `run` of its push, or a pull request of the plans it took
 with a failed check no webhook brings to the assistant, whose fix is pushed
 where the red one was, before anything else, then names
 the next plan free for it to a session it may reuse ("A chat is kept
@@ -1077,7 +1083,10 @@ JSON block is a copy of this one, and a test fails while they differ.
 
 The owner's name is the plugin option `owner`; the machine's label is
 `machine` (`echo '{"machine":"<label>"}' | claude plugin configure
-workflow@workflow --values-stdin`).
+workflow@workflow --values-stdin`); the most executors each project's
+queue runs at once on the machine is `executors`, which lowers a
+project file's number and never raises it; unset, the project file's
+number.
 
 **The plugin checks its own install at every session's start.** An
 installed copy missing any of the plugin's files is said in the

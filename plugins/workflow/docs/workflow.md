@@ -601,6 +601,17 @@ request mode `plans` names what each brief and plan looks related to, and
 the author answers with a `Related` line.
 (decisions.md#plan-state-in-file, decisions.md#related-line)
 
+**The prompt hook gives the queue's listing whole once a session.** The
+prompt hook, which runs at each prompt a chat is given, gives an
+executor's or a planner's first prompt what `plans` prints and the
+session's id; each later prompt is given only the lines that changed
+since the prompt before, under `Changed in the queue since <hh:mm>`,
+then the lines no longer there under `No longer listed:`, and nothing
+at all, the id included, when none changed. A line
+whose only change is a clock time, a context size or a count of minutes
+has not changed. After a compaction the listing is given whole again;
+`plans` prints it whole at any time. (decisions.md#listing-given-once)
+
 **A plan put first is built next.** On the owner's word, or, for a
 refresh plan, the assistant's on his standing word, `plans first
 <path>` writes `First: <date> <time>.` above the first `## ` section of a
@@ -739,8 +750,23 @@ file's `reuse` (200k for an executor, 160k for a planner by default)
 serves only while the project has under five sessions of the agent.
 `plans cost` measures it: each session's turns, context and cost by
 agent, from the transcripts, at the prices the script names with the
-date they were read. (decisions.md#context-cost,
-decisions.md#shared-is-what-is-held, decisions.md#reuse-check-cheap)
+date they were read, each model at its own. `plans tokens` prices a
+week, by default the one the last weekly review measured or else the
+seven full days before today, by kind of token (context read again from the
+cache, new context written to it, output, each chat's first turn,
+context paid for again after a pause, compactions) and by agent, a
+subagent's cost added to the chat that started it, with the cost to
+build and to plan a plan; and it checks ten signals, each a measure of
+waste such as tool calls per turn or the share of the week spent on
+reviews, against a limit set in `scripts/tokens.mjs`. Once a week the
+queue measures the same, its weekly token review, with no model call:
+`plans cost --summary`, which the queue already starts in the
+background to measure the reuse inputs again, does it when the last
+review is seven days old. It sends the assistant's chat `Tokens: plans
+tokens.` only when a signal is past its limit and was not past it in
+the review before ("The token review" in `docs/handing-on.md`). (decisions.md#context-cost,
+decisions.md#shared-is-what-is-held, decisions.md#reuse-check-cheap,
+decisions.md#token-review)
 
 **Starts are bounded**: at most `executors` at a time; none while the five-hour
 window is above 80 percent or the seven-day above 95, deferred to the
@@ -991,7 +1017,11 @@ verbose read (`general-purpose`), at most four a plan, never during a
 suite, each with a four-part brief; beside them only the cold readers of
 the docs a plan changed, where the project file asks for them ("What an
 agent writes for another to read is read cold"); never a second executor;
-`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` is 1. (decisions.md#one-thread)
+`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` is 1. Each response of the model
+takes in the whole context again, so the executor puts the tool calls
+that read a file or ask git and do not depend on each other in one
+response, and cuts a command's long output before it comes back.
+(decisions.md#one-thread, decisions.md#reads-together)
 
 **A second model reviews every plan's diff.** Codex reads the branch in a
 throwaway worktree and writes bugs only to

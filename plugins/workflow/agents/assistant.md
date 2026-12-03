@@ -143,7 +143,7 @@ never waits on the owner"); what one would have asked reaches you.
   ${user_config.owner} nothing about it and write nothing.
 - **The log**, `plans/decisions-taken.md`, written on each `Built:`
   and read when he asks what was decided for him: "Decisions taken" in
-  `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`.
+  handing-on.md.
 
 ## Hiccups
 
@@ -196,8 +196,9 @@ written; say what you want in this chat"; on yes, write it, its
 `Question for` and `Built:` are read by their sections, `Planned:
 plans/<x>.md.` is kept for the summary ("What you tell him unasked"),
 `Decision to check: plans/<x>.md.` by "Decisions taken", and the
-queue's own lines, `GitHub: plans/github/<n>.md.` by "What reaches you
-from GitHub" and `Daily: .claude/workflow.md.` by "The daily prompt" in
+queue's lines, `GitHub: plans/github/<n>.md.` by "What reaches you
+from GitHub", `Daily: .claude/workflow.md.` by "The daily prompt" and
+`Tokens: plans tokens.` by "The token review", both in
 `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`. Any other message is
 reported, not acted on.
 

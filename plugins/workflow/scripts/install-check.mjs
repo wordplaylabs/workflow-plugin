@@ -47,6 +47,7 @@ export const FILES = [
   "scripts/statusline.d.mts",
   "scripts/statusline.mjs",
   "scripts/times.mjs",
+  "scripts/tokens.mjs",
   "scripts/tool-denials.mjs",
   "scripts/turn-audit.d.mts",
   "scripts/turn-audit.mjs",

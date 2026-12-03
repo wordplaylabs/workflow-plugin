@@ -1221,6 +1221,37 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   Known limits: a machine of many cores still has one slot; two
   containers on one host share no data folder and so no slot.
   plans/resources-and-time-to-done.md.
+- `token-review` **The queue prices its own week from the transcripts
+  every seven days, with no model call, and tells the assistant only a
+  signal newly past its threshold.** (Javi, 3 December) He asked for
+  the review to be constant; a check that spent tokens weekly to save
+  tokens would defeat its purpose (`reuse-check-cheap`). The signals
+  are what ccusage and Claude Code's cost page count (tokens by kind,
+  one turn per message id) and what the trajectory studies found
+  (repeated and oversized reads, context carried from turn to turn,
+  arxiv.org/abs/2509.23586, arxiv.org/pdf/2601.16746), with thresholds
+  set from the week of 26 November, when the first project's queue
+  spent $2,211 and this plugin's $547. A subagent is counted with the
+  chat that started it, a fifth of that week. The last twelve reviews'
+  numbers are kept, so a week is compared with the one before once
+  its transcripts are gone. plans/token-efficiency-review.md.
+- `listing-given-once` **The prompt hook gives the queue's listing
+  whole once a session, then only the lines that changed.** (Javi, 3
+  December) The listing, about 1,900 tokens, was 2.6 percent of the
+  first project's week, written again at every prompt and notification
+  (1,666 repeats) and read at every later turn. A clock time, a context
+  size and a count of minutes change at every prompt and are no change;
+  a line gone is said as gone, so no chat acts on work that left the
+  queue; a compaction takes the listing out, so it is given whole again.
+  plans/token-efficiency-review.md.
+- `reads-together` **The executor sends reads that do not depend on
+  each other in one response and cuts long output before it enters the
+  chat.** (Javi, 3 December) A turn reads the whole context again:
+  executors made 1.06 calls a turn where planners made 1.86, 37 percent
+  of their turns a lone read straight after a lone read, and 368
+  results a week were over 20,000 characters. Claude Code's cost page:
+  a hook or a command filters output before the model reads it.
+  plans/token-efficiency-review.md.
 - `queues-in-parallel` **Each project's queue runs apart from every
   other, in parallel.** (Javi, 27 October) A change to the workflow is
   never held by the project it was noticed in.
@@ -1561,8 +1592,9 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   context is re-read every turn at the read price, a fresh one writes
   its start and the reading it shares once at the one-hour write price,
   per Anthropic's pricing page
-  (platform.claude.com/docs/en/about-claude/pricing), read on 5 November
-  2026. The inputs are measured per project and agent from the
+  (platform.claude.com/docs/en/about-claude/pricing), read on 3 December
+  2026; a model is priced at its own prices, so a planner on Fable 5.2 is
+  no longer retired at Opus 5.5's ceiling. The inputs are measured per project and agent from the
   transcripts and cached, the fresh start and the turns as medians, the
   shared reading as what the chat holds of the files the work names (`shared-is-what-is-held`). The project file's
   `reuse`, 200k for an executor and 160k for a planner, serves only
@@ -1572,7 +1604,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   none of this queue's first 60 sessions compacted, nor 56 of the first
   project's builds, and `plans cost` still counts them. plans/cache-aware-queue.md, plans/reuse-ceiling-per-agent.md,
   plans/simpler-agents.md, plans/adaptive-reuse.md,
-  plans/shared-file-share.md.
+  plans/shared-file-share.md, plans/token-efficiency-review.md.
 - `reuse-check-cheap` **The reuse check costs the agent nothing: the
   scripts measure from the transcripts into a cached summary, and the
   agent reads one verdict line.** (Javi, 6 November) A check that spent

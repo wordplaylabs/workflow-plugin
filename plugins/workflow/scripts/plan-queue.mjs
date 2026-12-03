@@ -128,6 +128,7 @@ import {
 import { costWords, inputsOf, measure, measureFile, priceOf } from "./cost.mjs";
 import { briefPaths, noteSeen, seenIn, seenOf } from "./seen.mjs";
 import { isDay, timesOf, timesWords } from "./times.mjs";
+import { nextReview, reviewDue, tokensOf, tokensWords } from "./tokens.mjs";
 
 export { machine, owner };
 
@@ -234,6 +235,9 @@ const files = {
   // The refresh plans the owner's own assistant chat was told of
   // (decisions.md#merge-refreshes-the-rest).
   refreshesTold: () => join(root, ".claude", "refreshes.told.json"),
+  // The weekly token review (decisions.md#token-review): `{ at, since, until,
+  // numbers, flags, fresh, told, reviews }`, and its guard beside it.
+  tokens: () => join(root, ".claude", "tokens.json"),
   // The open assistant chat, the one the queue started last, a copy's
   // included: `{ sessionId, at }` (decisions.md#one-chat).
   assistant: () => join(root, ".claude", "assistant.json"),
@@ -2084,10 +2088,15 @@ let reuseRead = null;
 /**
  * The reuse inputs, read once a run: a hook's from the summary alone, with a
  * background refresh when it is missing or an hour old; a command's measured
- * when the summary is an hour old (`reuseInputs`).
+ * when the summary is an hour old (`reuseInputs`), and a background refresh
+ * when the weekly token review is due, under the review's own marker
+ * (`.claude/tokens.refreshing`), so at most hourly while it fails.
  */
 function reuseNow() {
-  if (!reuseRead) reuseRead = reuseInputs({ cachedOnly: hookRun(), stale: refreshLater });
+  if (reuseRead) return reuseRead;
+  reuseRead = reuseInputs({ cachedOnly: hookRun(), stale: refreshLater });
+  // A hook's refresh runs the review when due; a command's starts it here.
+  if (!hookRun() && reviewDue(readJson(files.tokens()))) refreshLater(files.tokens());
   return reuseRead;
 }
 
@@ -2095,14 +2104,16 @@ function reuseNow() {
  * **`plans cost`**: this checkout's transcripts, or a folder's, since a day
  * when given, then the reuse inputs refreshed and the report. With
  * `--summary`, the queue's own argument to itself (`refreshLater`), it
- * refreshes the reuse inputs alone and prints nothing: no transcript is priced
- * for a report nobody sees (decisions.md#reuse-check-cheap).
+ * refreshes the reuse inputs and prints nothing: no transcript is priced
+ * for a report nobody sees (decisions.md#reuse-check-cheap), but the weekly
+ * token review's, when it is due (`weeklyReview`).
  */
 export function costCommand(
   rest = [],
   {
     measureAll = measure,
     refreshInputs = reuseInputs,
+    review = weeklyReview,
     write = (text) => process.stdout.write(text),
   } = {},
 ) {
@@ -2120,6 +2131,12 @@ export function costCommand(
   const folder = given ? resolve(given) : transcriptsDir();
   if (summary) {
     refreshInputs({ refresh: true, dir: folder });
+    // **The weekly token review** runs with it, when due (decisions.md#token-review).
+    try {
+      review();
+    } catch {
+      // A review that fails is tried at the next refresh.
+    }
     return;
   }
   const rows = transcriptFolders(folder).flatMap((one) => measureAll(one, { since }));
@@ -2136,6 +2153,99 @@ export function costCommand(
     }),
   );
   write(`${costWords(rows, { reuse, machine: machine().name, since, dir: shown }).join("\n")}\n`);
+}
+
+/**
+ * **The weekly token review** (decisions.md#token-review), run by `plans cost
+ * --summary`, no model called: under its guard (`.claude/tokens.guard`, its
+ * process's pid), when
+ * `.claude/tokens.json` is missing or its `at` is over seven days old, the
+ * seven full days before today measured (`tokensOf`) and written as the next
+ * review (`nextReview`); then, when the review has flags the one before did
+ * not (`fresh`) and is not `told`, the open assistant chat is sent
+ * `tokensMessage` through `relay`, and `told` set once it is sent. No chat
+ * open, or a send that fails: tried at the next refresh. `form: compact`
+ * sends nothing. What it did, for the tests: "ran", "told", "" or a why.
+ */
+export function weeklyReview({
+  now = dailyNow(),
+  dirs = () => transcriptFolders(transcriptsDir()),
+  measureWeek = tokensOf,
+  send = relay,
+} = {}) {
+  const file = files.tokens();
+  const guard = file.replace(/\.json$/, ".guard");
+  mkdirSync(dirname(file), { recursive: true });
+  // One review at a time, held while its process lives: a week's read takes
+  // longer than `takeGuard`'s ten seconds.
+  const take = () => {
+    try {
+      writeFileSync(guard, String(process.pid), { flag: "wx" });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (!take()) {
+    let other = 0;
+    try {
+      other = Number(readFileSync(guard, "utf8"));
+    } catch {
+      // Removed since: taken below, or by another.
+    }
+    if (other && other !== process.pid && pidAlive(other)) return "busy";
+    // Created by another run and not yet written: its own while it is young.
+    try {
+      if (!other && Date.now() - statSync(guard).mtimeMs < REUSE_REFRESH) return "busy";
+    } catch {
+      // Removed since.
+    }
+    rmSync(guard, { force: true });
+    if (!take()) return "busy";
+  }
+  try {
+    let review = readJson(file);
+    const did = [];
+    if (reviewDue(review, now)) {
+      review = nextReview(review, measureWeek(dirs(), { now }), now);
+      writeJson(file, review);
+      did.push("ran");
+    }
+    if (!review?.fresh?.length || review.told || proj().form === "compact") return did.join(" ");
+    const live = liveSessions({ fresh: true });
+    const chat = live && assistantChat(live);
+    if (!chat?.address) return [...did, "no chat"].join(" ");
+    const sent = send(chat.address, tokensMessage({ agent: chat.agent }));
+    if (!sent.ok) return [...did, sent.why].join(" ");
+    writeJson(file, { ...review, told: true });
+    return [...did, "told"].join(" ");
+  } finally {
+    try {
+      if (Number(readFileSync(guard, "utf8")) === process.pid) rmSync(guard, { force: true });
+    } catch {
+      // Gone already.
+    }
+  }
+}
+
+/** A message's first line for the weekly token review. */
+export const TOKENS_PROMPT = "Tokens: plans tokens.";
+
+/**
+ * The message an open assistant chat is sent for the weekly token review's
+ * new flags, worded as `dailyMessage` words its own; to a chat the queue has
+ * not seen run the assistant's agent, the line asking it to tell the owner.
+ */
+export function tokensMessage({ agent = true, pluginRoot = join(here, "..") } = {}) {
+  return [
+    TOKENS_PROMPT,
+    `From this project's queue, not a person: this week's review of where the tokens went has a flag the review before did not have, a number on the wrong side of its limit. Assistant: run the command plans tokens, read "The token review" in ${join(pluginRoot, "docs", "handing-on.md")}, and tell ${owner()} what that section says to tell.`,
+    ...(agent
+      ? []
+      : [
+          `If your instructions hold no heading "What crosses chats", this chat has the assistant's name and not its instructions: do nothing with this, and tell ${owner()} in a line that it was opened before this project's chats opened as the assistant, and that a new chat opened here has them.`,
+        ]),
+  ].join("\n");
 }
 
 /** "14:32", a time as the queue's lines say it. */
@@ -6904,6 +7014,58 @@ export function versionLine(
 }
 
 /**
+ * A listing's line as it is compared: "" for the load line, and in any other
+ * a clock time, a count of tokens ("128k context", "shares 2k") and a count
+ * of minutes masked, which change at every prompt (the first line's clock
+ * included).
+ */
+function listingKey(line) {
+  if (!line.trim() || line.startsWith("The load average is")) return "";
+  return line
+    .replace(/\b\d{1,2}:\d{2}\b/g, "<time>")
+    .replace(/\b\d+(?:\.\d+)?[kM]\b/g, "<k>")
+    .replace(/\b\d+ min\b/g, "<n> min");
+}
+
+/**
+ * **The prompt hook gives the queue's listing whole once a session, then only
+ * the lines that changed** (decisions.md#listing-given-once): with no
+ * `listingSaid` in the session's `state` (the lines of the listing last given,
+ * as `listingKey` compares them), the whole listing under "Plans in the queue
+ * (plans):" and the session's id; otherwise the new listing's lines whose key
+ * `listingSaid` does not hold, under "Changed in the queue since <hh:mm>
+ * (plans prints it whole):", the time it was last given, and "" when none
+ * differs, then, under "No longer listed:", the lines given last that it no
+ * longer holds (`listingLines`). Each time, `listingSaid`, `listingLines` and
+ * `listingAt` are written to the session's state file.
+ */
+export function listingFor(sessionId, state, live, { now = Date.now(), listing = null } = {}) {
+  const text = listing ?? list({ live, related: false });
+  const lines = text.split("\n");
+  const keys = lines.map(listingKey);
+  const said = Array.isArray(state?.listingSaid) ? new Set(state.listingSaid) : null;
+  const changed = said ? lines.filter((line, i) => keys[i] && !said.has(keys[i])) : [];
+  // The lines given last that the new listing no longer holds, as they were given.
+  const held = new Set(keys);
+  const before = Array.isArray(state?.listingLines) ? state.listingLines : [];
+  const gone = said ? before.filter((line) => listingKey(line) && !held.has(listingKey(line))) : [];
+  writeJson(files.state(sessionId), {
+    ...readJson(files.state(sessionId)),
+    listingSaid: keys.filter(Boolean),
+    listingLines: lines.filter((_, i) => keys[i]),
+    listingAt: now,
+  });
+  if (!said) return `Plans in the queue (plans):\n${text}\n\nThis session's id is ${sessionId}.`;
+  if (!changed.length && !gone.length) return "";
+  const since = state.listingAt ? ` since ${hhmm(state.listingAt)}` : "";
+  return [
+    `Changed in the queue${since} (plans prints it whole):`,
+    ...changed,
+    ...(gone.length ? ["No longer listed:", ...gone] : []),
+  ].join("\n");
+}
+
+/**
  * The table `plans` prints. `related: false` from the hooks, so a prompt
  * reads nothing from the network; `readers`, what `relatedReaders` returns,
  * for the tests.
@@ -8451,9 +8613,8 @@ function plannerHook(mode, input, sessionId, statePath) {
       ...(taking ? { brief: named } : {}),
       ...(found?.read ? { relatedSaid: [...said, named] } : {}),
     });
-    const lines = [
-      `Plans in the queue (plans):\n${list({ live, related: false })}\n\nThis session's id is ${sessionId}.`,
-    ];
+    const listing = listingFor(sessionId, readState(sessionId), live);
+    const lines = listing ? [listing] : [];
     if (tired)
       lines.push(
         `This session is too full for ${named} (${tired}): do not plan it; say so and stop.`,
@@ -9167,7 +9328,14 @@ function hook(mode, input) {
   // that it happened** (decisions.md#one-chat): PreCompact's stdout is the
   // summary's instructions, SessionStart's `compact` its context after.
   if (mode === "compact" || mode === "compacted") {
-    if (kindOf(input) !== "assistant" && readState(sessionId).agent !== "assistant") return;
+    // **The listing is given whole again after a compaction**, which took it
+    // out of the context (decisions.md#listing-given-once).
+    const before = readState(sessionId);
+    if (mode === "compacted" && before.listingSaid) {
+      const { listingSaid: _said, listingLines: _lines, listingAt: _at, ...rest } = before;
+      writeJson(files.state(sessionId), rest);
+    }
+    if (kindOf(input) !== "assistant" && before.agent !== "assistant") return;
     if (mode === "compact") process.stdout.write(`${compactWords()}\n`);
     else hookOutput("SessionStart", compactedWords());
     return;
@@ -9416,10 +9584,8 @@ function hook(mode, input) {
     }
     // An executor the owner started by hand has no `Executor n` name; this marks it.
     if (state.agent !== "executor") writeJson(statePath, { ...state, agent: "executor" });
-    hookOutput(
-      "UserPromptSubmit",
-      `Plans in the queue (plans):\n${list({ live, related: false })}\n\nThis session's id is ${sessionId}.`,
-    );
+    const listing = listingFor(sessionId, { ...state, agent: "executor" }, live);
+    if (listing) hookOutput("UserPromptSubmit", listing);
     return;
   }
   if (mode === "cutoff") {
@@ -12424,6 +12590,7 @@ plans check           lint the catalogues and the deny key the project file name
 plans hold <name> [--wait <minutes>] -- <command>   run a heavy step when a slot of <name> is free
 plans cost [--since yyyy-mm-dd] [<folder>]  what this queue's sessions cost, by agent, from their transcripts
 plans times [--since yyyy-mm-dd] [--until yyyy-mm-dd]  how long builds took from their Building line to their push, the last seven days by default
+plans tokens [--since yyyy-mm-dd] [--until yyyy-mm-dd]  where this queue's tokens went, by kind and by agent, and the signals the weekly review watches, by default the week the last weekly review measured, or the last seven full days
 plans chat [--dry] [args...]  open the maker (compact) or the assistant here, with the project's mcp and inherits
 plans gh <args...>    gh as the project's own GitHub App (WORKFLOW_APP_ID, WORKFLOW_APP_KEY)
 plans webhook [--stop]  listen for the app's webhook on this container, or stop listening
@@ -12496,6 +12663,27 @@ export function main(args = process.argv.slice(2)) {
     }
     const result = timesOf(transcriptFolders(transcriptsDir()), days);
     process.stdout.write(`${timesWords(result).join("\n")}\n`);
+    return;
+  }
+  // **`plans tokens`** (decisions.md#token-review).
+  if (mode === "tokens") {
+    const days = {};
+    for (let i = 0; i < rest.length; i += 2) {
+      const flag = rest[i];
+      if (flag !== "--since" && flag !== "--until") return refuse(`unknown option "${flag}"`);
+      if (!isDay(rest[i + 1] || ""))
+        return refuse(`plans tokens ${flag} takes a day as yyyy-mm-dd.`);
+      days[flag.slice(2)] = rest[i + 1];
+    }
+    if (days.since && days.until && days.since > days.until)
+      return refuse(`plans tokens --since ${days.since} is after --until ${days.until}.`);
+    const review = readJson(files.tokens());
+    // With no days given, the week the current weekly review measured, so its
+    // flags and its numbers are of one week.
+    if (!days.since && !days.until && review?.since && !reviewDue(review))
+      Object.assign(days, { since: review.since, until: review.until });
+    const numbers = tokensOf(transcriptFolders(transcriptsDir()), days);
+    process.stdout.write(`${tokensWords(numbers, { review }).join("\n")}\n`);
     return;
   }
   if (mode === "check") {

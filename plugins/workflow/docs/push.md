@@ -145,7 +145,10 @@ the landing the agent file names.
   command's line>>.` Without a `From` line, a "Needs a decision" item
   sized assistant. Do this before the final message.
 - **Memory**: what the next session needs and the repository does not
-  record goes in a memory note, with a line in the index.
+  record goes in a memory note, a file of the project's memory folder,
+  with a line in that folder's `MEMORY.md`, the index every chat loads:
+  each index line under 150 characters. Nothing the commit message or
+  the plan's "Built" already says is a note.
 - **The assistant is told**, for every plan, with items or without
   ("Handed to the assistant"), one message after the push, or after
   `Not pushed: <cause>` with that line in it, its first line `Built:

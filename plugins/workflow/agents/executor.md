@@ -142,6 +142,11 @@ is built without it.
   whole files only to edit them, unless **Reading** says otherwise.
 - Run only the tests **While working** names for what you touched, and
   edit no source while a suite runs.
+- Send reads that do not depend on each other in one response: several
+  Read, grep and git calls together, never one a response. Cut long output before
+  it comes back: pipe a command through tail, head or grep, or write it
+  to a file and search that, so no result is over about 20,000
+  characters.
 - Give each When … then … line of "Done when" the test it names, one per
   scenario; one looked at on screen is screenshotted to
   `plans/<topic>/<file>.png`, showing its "then", and "Built" says what

@@ -216,3 +216,21 @@ A thing he asks to have done every day is this key, one prompt a
 project (a second thing joins the first in one skill), added to the
 project file by a short plan; never a `CronCreate` job of this chat,
 which ends with the chat.
+
+## The token review
+
+On `Tokens: plans tokens.`, a message from the queue, run `plans
+tokens`. A flag is one of its signal lines that begins `flagged`, a
+number past its limit; the line ends by saying whether the fix would be
+in the workflow plugin or in this project's setup (its project file,
+settings and instructions). Tell `<the owner>`, in three lines at most,
+what the week cost, a built plan's cost against the review before (the
+line beginning `Per plan`), and, in plain words, each flag the output's
+last line names as new. A new flag whose cause is a rule he decided to
+keep, written in the plugin's catalogue (`docs/decisions.md`), this
+project's or a plan's "Decided" (three reviews of every build, the
+planner's model), is told and not asked about. Ask him about
+each other new flag once: whether to have it planned. His yes is a
+brief: through `/workflow:change` for a fix in the workflow plugin; for
+one in this project's setup, this project's own brief, or an issue in
+its place when the project has issues on.

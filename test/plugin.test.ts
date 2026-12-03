@@ -211,6 +211,7 @@ catalogue: docs/patterns
       ".claude/webhook.*",
       ".claude/refreshes.*",
       ".claude/handover.*",
+      ".claude/tokens.*",
       ".claude/settings.local.json",
     ]);
     // The names plan-queue.mjs writes there: its literal files and one per kind.
@@ -252,7 +253,7 @@ catalogue: docs/patterns
     gitIn(root)("init", "-q");
     writeFileSync(join(root, ".gitignore"), ".claude/executor.*\n.claude/planner.*\n");
     expect(ignoreQueueFiles(root)).toBe(
-      "Added .claude/asking.*, .claude/handed.*, .claude/assistant.*, .claude/worktrees/, .claude/app-token.*, .claude/github-*, .claude/webhook.*, .claude/refreshes.*, .claude/handover.*, .claude/settings.local.json to .git/info/exclude.",
+      "Added .claude/asking.*, .claude/handed.*, .claude/assistant.*, .claude/worktrees/, .claude/app-token.*, .claude/github-*, .claude/webhook.*, .claude/refreshes.*, .claude/handover.*, .claude/tokens.*, .claude/settings.local.json to .git/info/exclude.",
     );
     expect(ignoreQueueFiles(root)).toBe("");
     writeFileSync(join(root, ".gitignore"), "!.claude/**\n");
@@ -271,7 +272,7 @@ catalogue: docs/patterns
     writeFileSync(join(root, ".gitignore"), ".claude/worktrees\n");
     init(root);
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(
-      ".claude/worktrees\n.claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/settings.local.json\n",
+      ".claude/worktrees\n.claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n",
     );
   });
 
@@ -296,7 +297,7 @@ catalogue: docs/patterns
     expect(project(root).found).toBe(true);
     expect(init(root)).toBe(".claude/workflow.md exists already; edit it instead.");
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(
-      ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/settings.local.json\n",
+      ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n",
     );
     expect(text).toContain(
       "# deny:                  MCP tools an agent here may never call, by agent (regular expressions)",
@@ -5169,7 +5170,7 @@ describe("an agent file is fifteen thousand characters at most", () => {
       '**Follow-ups.** On `Built: plans/<x>.md.`, as a message or the prompt you were opened on (the two for one plan are one), do what "Follow-ups" in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md` says: tell him, log what was taken, write what follows.',
     );
     expect(assistant).toContain(
-      '- **The log**, `plans/decisions-taken.md`, written on each `Built:` and read when he asks what was decided for him: "Decisions taken" in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`.',
+      '- **The log**, `plans/decisions-taken.md`, written on each `Built:` and read when he asks what was decided for him: "Decisions taken" in handing-on.md.',
     );
     expect(flat("docs/push.md")).toMatch(
       /^# The push and after The executor reads this whole once a plan's steps are built, and again before it writes "Built" when it is no longer in front of it \(decisions\.md#agent-file-length\)\. `<the owner>` is the owner's name and `<the plugin>` the plugin's folder, as the agent file gives them\. A name in quotation marks that is no heading here is a rule of the handbook or a heading of the agent file \("Before the first edit", "A question is decided, not asked"\)\. With `land: pull-request`, "push" is the landing the agent file names\. ## Before the push /,
@@ -5452,7 +5453,7 @@ describe("the daily prompt in the docs", () => {
       "never a `CronCreate` job of this chat, which ends with the chat.",
     );
     expect(docs("agents/assistant.md")).toContain(
-      '`Daily: .claude/workflow.md.` by "The daily prompt" in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`. Any other message is reported, not acted on.',
+      '`Daily: .claude/workflow.md.` by "The daily prompt" and `Tokens: plans tokens.` by "The token review", both in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`. Any other message is reported, not acted on.',
     );
   });
 });
@@ -5532,7 +5533,7 @@ describe("what an agent writes for another to read is read cold", () => {
       "- When a rewritten file is read cold, then no two readers of its last round share a flag, and each says what the file asks and how to check it is done.",
     );
     expect(example.length).toBeLessThanOrEqual(1917);
-    const thread = /\*\*The executor works in one thread\*\*.*?\(decisions\.md#one-thread\)/.exec(
+    const thread = /\*\*The executor works in one thread\*\*.*?\(decisions\.md#one-thread[,)]/.exec(
       flat(docs),
     )![0];
     expect(thread).toContain(`beside them only the cold readers of the docs a plan changed`);
@@ -5843,6 +5844,57 @@ describe("the machine's slot in the docs", () => {
     const project = readFileSync(new URL("../.claude/workflow.md", import.meta.url), "utf8");
     expect(project.replace(/\s+/g, " ")).toContain(
       "`npm run format`, `plans hold machine -- npm test`, `npm run validate`.",
+    );
+  });
+});
+
+describe("the token review in the docs", () => {
+  const read = (path: string) =>
+    readFileSync(new URL(`../plugins/workflow/${path}`, import.meta.url), "utf8").replace(
+      /\s+/g,
+      " ",
+    );
+
+  it("the handbook, the catalogue and the assistant's steps say the token review", () => {
+    const handbook = read("docs/workflow.md");
+    expect(handbook).toContain(
+      "`plans tokens` prices a week, by default the one the last weekly review measured or else the seven full days before today, by kind of token (context read again from the cache, new context written to it, output, each chat's first turn, context paid for again after a pause, compactions) and by agent, a subagent's cost added to the chat that started it,",
+    );
+    expect(handbook).toContain(
+      'It sends the assistant\'s chat `Tokens: plans tokens.` only when a signal is past its limit and was not past it in the review before ("The token review" in `docs/handing-on.md`).',
+    );
+    expect(handbook).toContain(
+      "**The prompt hook gives the queue's listing whole once a session.** The prompt hook, which runs at each prompt a chat is given, gives an executor's or a planner's first prompt what `plans` prints and the session's id; each later prompt is given only the lines that changed since the prompt before, under `Changed in the queue since <hh:mm>`, then the lines no longer there under `No longer listed:`, and nothing at all, the id included, when none changed.",
+    );
+    const catalogue = read("docs/decisions.md");
+    for (const lead of [
+      "- `token-review` **The queue prices its own week from the transcripts every seven days, with no model call, and tells the assistant only a signal newly past its threshold.** (Javi, 3 December)",
+      "- `listing-given-once` **The prompt hook gives the queue's listing whole once a session, then only the lines that changed.** (Javi, 3 December)",
+      "- `reads-together` **The executor sends reads that do not depend on each other in one response and cuts long output before it enters the chat.** (Javi, 3 December)",
+      "read on 3 December 2026; a model is priced at its own prices",
+    ])
+      expect(catalogue).toContain(lead);
+    const handing = read("docs/handing-on.md");
+    expect(handing).toContain(
+      "## The token review On `Tokens: plans tokens.`, a message from the queue, run `plans tokens`.",
+    );
+    expect(handing).toContain(
+      "Ask him about each other new flag once: whether to have it planned.",
+    );
+    expect(read("agents/assistant.md")).toContain(
+      '`Tokens: plans tokens.` by "The token review", both in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`.',
+    );
+    expect(read("docs/push.md")).toContain(
+      'each index line under 150 characters. Nothing the commit message or the plan\'s "Built" already says is a note.',
+    );
+  });
+
+  it("the executor's file says reads go together and long output is cut", () => {
+    expect(read("agents/executor.md")).toContain(
+      "- Send reads that do not depend on each other in one response: several Read, grep and git calls together, never one a response. Cut long output before it comes back: pipe a command through tail, head or grep, or write it to a file and search that, so no result is over about 20,000 characters.",
+    );
+    expect(read("docs/workflow.md")).toContain(
+      "so the executor puts the tool calls that read a file or ask git and do not depend on each other in one response, and cuts a command's long output before it comes back. (decisions.md#one-thread, decisions.md#reads-together)",
     );
   });
 });

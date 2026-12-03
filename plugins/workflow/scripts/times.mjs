@@ -33,9 +33,9 @@ function dayOf(at) {
 }
 
 /** A push's output that says it was refused. */
-const REFUSED = /\[rejected\]|\brejected\b|error: failed to push|^fatal:/m;
+export const REFUSED = /\[rejected\]|\brejected\b|error: failed to push|^fatal:/m;
 /** A shell line that runs `git push`, not one that only names it (`grep 'git push'`). */
-const PUSH =
+export const PUSH =
   /(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*git(?:\s+-C\s+\S+)?\s+push\b(?![^;&|\n]*(?:--dry-run|\s-n\b))/;
 
 /** What a call writes, not what it replaces: an Edit's new text, a Write's content, a command. */

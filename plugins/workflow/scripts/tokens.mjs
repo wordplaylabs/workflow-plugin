@@ -1,0 +1,647 @@
+// `plans tokens` measures where a week of the queue's tokens went
+// (decisions.md#token-review): every transcript of this checkout and its
+// executors' worktrees, subagents' included, priced by kind of token and by
+// agent, and ten signals against their limits. The weekly review runs the same
+// in the background with no model call. Read-only.
+
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { PRICES, priceOf } from "./cost.mjs";
+import { PUSH, REFUSED, isDay } from "./times.mjs";
+
+export { isDay };
+
+const MONTHS =
+  "January February March April May June July August September October November December".split(
+    " ",
+  );
+const HOUR = 3_600_000;
+/** A tool result over this many characters is a long one. */
+const LONG = 20_000;
+/** A picture in a tool result, counted as characters: about 1,500 tokens. */
+const PICTURE = 6000;
+/** A session of this many turns or fewer that wrote no Building line built nothing. */
+const SHORT = 15;
+
+/**
+ * The ten signals, in the report's order, each with its limit, set from the
+ * week of 26 November to 2 December 2026 (the number beside each is that
+ * week's in the first project, then this plugin's): `atLeast` a floor, any
+ * other a ceiling; `about` when the number is counted from characters;
+ * `where` the fix's place, `plugin` or `setup`.
+ */
+export const SIGNALS = [
+  // 15.9%, 13.2%.
+  {
+    key: "reviews",
+    name: "a build's two reviews, the code review (/code-review) and the check of the build against its plan",
+    unit: "share",
+    limit: 12,
+    where: "plugin",
+  },
+  // About 9.8%, 9.7%.
+  {
+    key: "start",
+    name: "what a chat loads at its start and reads again at every turn (the list of skills, tool names, instructions, the index of the notes agents keep between chats)",
+    unit: "share",
+    limit: 5,
+    where: "setup",
+    about: true,
+  },
+  // 8.0%, 8.4%.
+  {
+    key: "afterPush",
+    name: "an executor's turns after its build's first push",
+    unit: "share",
+    limit: 6,
+    where: "plugin",
+  },
+  // 1.06, 1.06.
+  {
+    key: "calls",
+    name: "tool calls per turn by executors (fewer, fuller turns cost less)",
+    unit: "ratio",
+    limit: 1.2,
+    atLeast: true,
+    where: "plugin",
+  },
+  // 2.0, 0.7.
+  {
+    key: "long",
+    name: "tool results longer than 20,000 characters, per built plan",
+    unit: "ratio",
+    limit: 1,
+    where: "setup",
+  },
+  // About 2.9%, 1.2%.
+  {
+    key: "listing",
+    name: "the list of plans the queue puts into a chat at each prompt",
+    unit: "share",
+    limit: 1,
+    where: "plugin",
+    about: true,
+  },
+  // 3.5%, 8.4% (three models a text until 1 December).
+  {
+    key: "coldReaders",
+    name: "cold readers, the agents that read a plan or a doc knowing nothing else",
+    unit: "share",
+    limit: 5,
+    where: "plugin",
+  },
+  // 2.5%, 0.1%.
+  {
+    key: "idle",
+    name: "executor chats that built nothing, and chats that picked up a build handed over",
+    unit: "share",
+    limit: 2,
+    where: "plugin",
+  },
+  // 3.8%, 1.0%.
+  {
+    key: "rewrites",
+    name: "context paid for again after a chat paused over an hour, and compactions",
+    unit: "share",
+    limit: 3,
+    where: "plugin",
+  },
+  // None yet.
+  {
+    key: "buildChange",
+    name: "the cost to build a plan against the review before",
+    unit: "change",
+    limit: 15,
+    where: "plugin",
+  },
+];
+
+const WHERE = {
+  plugin: "The fix would be in the workflow plugin.",
+  setup: "The fix would be in this project's setup.",
+};
+
+/** A `yyyy-mm-dd` day's start, by the machine's clock. */
+function dayStart(day) {
+  return new Date(`${day}T00:00:00`).getTime();
+}
+
+/** The `yyyy-mm-dd` of a time, by the machine's clock. */
+function dayOf(at) {
+  const d = new Date(at);
+  const two = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
+/** The day `n` calendar days before a time's, by the machine's clock. */
+function daysBefore(at, n) {
+  const d = new Date(at);
+  return dayOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() - n).getTime());
+}
+
+/** "26 November", as the lines say a day. */
+export function dayWords(at) {
+  const d = typeof at === "string" ? new Date(dayStart(at)) : new Date(at);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+
+const size = (value) =>
+  typeof value === "string" ? value.length : JSON.stringify(value ?? "").length;
+
+/** A tool result's characters, a picture counted as `PICTURE`. */
+function resultSize(content) {
+  if (!Array.isArray(content)) return size(content);
+  return content.reduce(
+    (sum, part) => sum + (part?.type === "image" ? PICTURE : size(part?.text ?? part)),
+    0,
+  );
+}
+
+/** A read: the Read tool, or a shell command that only reads or asks git. */
+function isRead(name, command) {
+  if (name === "Read" || name === "Grep" || name === "Glob") return true;
+  if (name !== "Bash") return false;
+  if (/\b(vitest|playwright|npm|tsc|gh)\b/.test(command)) return false;
+  return /\b(git|grep|rg|sed -n|cat|head|tail|ls|find|wc)\b/.test(command);
+}
+
+/** What a call writes: an Edit's new text, a Write's content, a command. */
+function written(name, input) {
+  if (name === "Edit") return String(input.new_string || "");
+  if (name === "MultiEdit")
+    return (input.edits || []).map((one) => String(one?.new_string || "")).join("\n");
+  if (name === "Write") return String(input.content || "");
+  return String(input.command || "");
+}
+
+/**
+ * One transcript, a session's main thread or a subagent's file (`meta`, its
+ * `.meta.json`): its turns, one per assistant message id with its last
+ * entry's usage (`<synthetic>` passed over), the start parts and the queue's
+ * listing it was given, its tool results, and its builds (`segments`): a
+ * plan from the call that wrote its Building or Planning line, or, with none,
+ * from the plan its first prompt names (`Build plans/<x>.md.`, `Resume
+ * plans/<x>.md`), each with the turn of its first push that went through.
+ */
+function readTranscript(path, meta = null) {
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+  const one = {
+    role: "",
+    meta,
+    turns: [],
+    attach: {},
+    results: [],
+    segments: [],
+    firstPrompt: "",
+  };
+  const turnOf = new Map();
+  const calls = new Map();
+  const pushes = [];
+  let compacted = false;
+  let segment = null;
+  for (const line of text.split("\n")) {
+    // The request blobs are a fifth of a file and carry no usage.
+    if (!line || line.startsWith('{"type":"api-request-blob"')) continue;
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!meta && entry.isSidechain) continue;
+    if (entry.type === "agent-setting" && !meta)
+      one.role = (entry.agentSetting || "").split(":").at(-1);
+    else if (entry.type === "system" && entry.subtype === "compact_boundary") compacted = true;
+    else if (entry.type === "attachment") {
+      const a = entry.attachment || {};
+      // The prompt hook's context counts as the queue's listing only where it holds it.
+      const listing = /Plans in the queue \(plans\):|Changed in the queue/;
+      const key =
+        a.type === "hook_additional_context" && a.hookEvent === "UserPromptSubmit"
+          ? listing.test(JSON.stringify(a))
+            ? "listing"
+            : "promptContext"
+          : a.type;
+      const sum = (one.attach[key] ||= { n: 0, chars: 0 });
+      sum.n++;
+      sum.chars += size(a);
+    } else if (entry.type === "assistant" && entry.message?.usage) {
+      const message = entry.message;
+      if (message.model === "<synthetic>") continue;
+      let turn = turnOf.get(message.id);
+      if (!turn) {
+        turn = { at: Date.parse(entry.timestamp) || 0, compacted, calls: [], segment };
+        compacted = false;
+        if (message.id) turnOf.set(message.id, turn);
+        one.turns.push(turn);
+      }
+      turn.usage = message.usage;
+      turn.model = message.model;
+      for (const part of message.content || []) {
+        if (part.type !== "tool_use") continue;
+        const input = part.input || {};
+        const text = written(part.name, input);
+        const plan = /plans\/([a-z0-9-]+\.md)/.exec(
+          `${input.file_path || ""} ${part.name === "Bash" ? text : ""}`,
+        )?.[1];
+        const marks =
+          plan && /## (Building|Planning), \d/.test(text) && !text.includes("## Built,")
+            ? `plans/${plan}`
+            : "";
+        const command = part.name === "Bash" ? text : "";
+        calls.set(part.id, { name: part.name, command, marks, turn: one.turns.length - 1 });
+        turn.calls.push(isRead(part.name, command));
+      }
+    } else if (entry.type === "user") {
+      const content = entry.message?.content;
+      // A caveat or a command's wrapper is no prompt.
+      const prompt = (text) =>
+        !entry.isMeta && !String(text).trimStart().startsWith("<") ? String(text) : "";
+      if (typeof content === "string") {
+        one.firstPrompt ||= prompt(content).slice(0, 200);
+        continue;
+      }
+      if (!Array.isArray(content)) continue;
+      for (const part of content) {
+        if (part.type === "text") one.firstPrompt ||= prompt(part.text || "").slice(0, 200);
+        if (part.type !== "tool_result") continue;
+        const call = calls.get(part.tool_use_id);
+        if (!call) continue;
+        calls.delete(part.tool_use_id);
+        one.results.push({ at: Date.parse(entry.timestamp) || 0, chars: resultSize(part.content) });
+        if (call.marks && !part.is_error && segment?.plan !== call.marks) {
+          segment = { plan: call.marks, start: one.turns.length };
+          one.segments.push(segment);
+        }
+        const out =
+          typeof part.content === "string" ? part.content : JSON.stringify(part.content || "");
+        if (PUSH.test(call.command) && !part.is_error && !REFUSED.test(out)) pushes.push(call.turn);
+      }
+    }
+  }
+  // A session that wrote no line its plan's: the plan its start prompt names.
+  const named = /^\s*(?:Build|Resume) (plans\/[a-z0-9-]+\.md)/.exec(one.firstPrompt)?.[1];
+  if (!one.segments.length && named && !meta)
+    one.segments.push({ plan: named, start: 0, fromPrompt: true });
+  // Each build's first push that went through, before the next build's start.
+  one.segments.forEach((build, i) => {
+    const next = one.segments[i + 1]?.start ?? Infinity;
+    build.pushTurn = pushes.find((turn) => turn >= build.start && turn < next) ?? -1;
+  });
+  return one;
+}
+
+/**
+ * A transcript's turns in `[from, end)` priced, each at its own model's
+ * prices, its cache writes split by what each was: the start (a session's
+ * first turn), a rewrite (a turn that reads under half the context the turn
+ * before held and comes over an hour after it: the part written again), a
+ * compaction (the first turn after one) or new context (the rest, with the
+ * uncached input).
+ */
+function priced(one, from, end) {
+  const kinds = { read: 0, new: 0, output: 0, start: 0, rewrite: 0, compaction: 0 };
+  const row = { kinds, cost: 0, turns: 0, calls: 0, withCalls: 0, turnCost: [] };
+  let before = null;
+  one.turns.forEach((turn, i) => {
+    const u = turn.usage || {};
+    const write = u.cache_creation_input_tokens || 0;
+    const read = u.cache_read_input_tokens || 0;
+    turn.context = (u.input_tokens || 0) + read + write;
+    row.turnCost[i] = 0;
+    if (turn.at >= from && turn.at < end) {
+      const { price } = priceOf(turn.model);
+      const writeCost = (write * price.write) / 1e6;
+      let rewritten = 0;
+      if (i === 0) kinds.start += writeCost;
+      else if (turn.compacted) kinds.compaction += writeCost;
+      else {
+        if (
+          before &&
+          before.context > 10_000 &&
+          read < 0.5 * before.context &&
+          turn.at - before.at > HOUR
+        )
+          rewritten = Math.min(write, before.context - read);
+        kinds.rewrite += (rewritten * price.write) / 1e6;
+        kinds.new += ((write - rewritten) * price.write) / 1e6;
+      }
+      kinds.new += ((u.input_tokens || 0) * price.input) / 1e6;
+      kinds.read += (read * price.read) / 1e6;
+      kinds.output += ((u.output_tokens || 0) * price.output) / 1e6;
+      row.turnCost[i] =
+        writeCost +
+        ((u.input_tokens || 0) * price.input +
+          read * price.read +
+          (u.output_tokens || 0) * price.output) /
+          1e6;
+      row.turns++;
+      if (turn.calls.length) {
+        row.withCalls++;
+        row.calls += turn.calls.length;
+      }
+    }
+    before = turn;
+  });
+  row.cost = row.turnCost.reduce((a, b) => a + b, 0);
+  // What a part given in the context costs: written once, read at the turns after.
+  const { price } = priceOf(one.turns.at(-1)?.model);
+  const held = (tokens, turns) => (tokens * (price.write + turns * price.read)) / 1e6;
+  const per = (key) => {
+    const a = one.attach[key];
+    return a ? a.chars / a.n / 4 : 0;
+  };
+  // A start part counts once a session, not again after a compaction.
+  row.startParts = row.turns
+    ? held(per("skill_listing") + per("instructions"), row.turns) +
+      held((one.attach.deferred_tools_delta?.chars || 0) / 4, row.turns)
+    : 0;
+  const listing = one.attach.listing;
+  row.listing =
+    row.turns && listing ? listing.n * held(listing.chars / listing.n / 4, row.turns / 2) : 0;
+  row.long = one.results.filter((r) => r.at >= from && r.at < end && r.chars > LONG).length;
+  // An executor's turns after its build's first push, to its next build.
+  row.afterPush = 0;
+  one.segments.forEach((segment, i) => {
+    if (segment.pushTurn < 0) return;
+    const last = one.segments[i + 1]?.start ?? one.turns.length;
+    for (let k = segment.pushTurn + 1; k < last; k++) row.afterPush += row.turnCost[k] || 0;
+  });
+  return row;
+}
+
+/** Which of the queue's own subagents a subagent's file is, by its meta. */
+function subKind(meta) {
+  const what = `${meta?.description || ""} ${meta?.name || ""}`;
+  if (/code-review/i.test(what)) return "codeReview";
+  if (meta?.agentType === "workflow:reviewer") return "planReview";
+  if (meta?.agentType === "workflow:cold-reader" || /\bcold\b/i.test(what)) return "coldReader";
+  return "";
+}
+
+/**
+ * The numbers of the days from `since` to `until`, both `yyyy-mm-dd` and both
+ * included, in the transcripts of `dirs` (`*.jsonl`, and each session's
+ * `<id>/subagents/agent-*.jsonl`, a subagent counted with the agent that
+ * started it): `{ since, until, transcripts, total, kinds, agents, pushed,
+ * planned, build, plan, signals }`, `signals` each signal's number but the
+ * last, which needs the review before (`signalsOf`). `since` is seven days
+ * before `now`'s day by default, `until` the day before it.
+ */
+export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}) {
+  since ||= daysBefore(now, 7);
+  until ||= since > daysBefore(now, 1) ? since : daysBefore(now, 1);
+  const from = dayStart(since);
+  const end = dayStart(daysBefore(dayStart(until), -1));
+  const rows = [];
+  for (const dir of dirs) {
+    let names = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (!name.endsWith(".jsonl")) continue;
+      const path = join(dir, name);
+      try {
+        if (statSync(path).mtimeMs < from) continue;
+      } catch {
+        continue;
+      }
+      const main = readTranscript(path);
+      if (!main?.turns.length) continue;
+      const row = { ...priced(main, from, end), role: main.role, one: main };
+      if (row.turns) rows.push(row);
+      const folder = join(dir, name.replace(/\.jsonl$/, ""), "subagents");
+      let subs = [];
+      try {
+        subs = readdirSync(folder).filter((n) => /^agent-[^.]+\.jsonl$/.test(n));
+      } catch {
+        // No subagents.
+      }
+      for (const subName of subs) {
+        const subPath = join(folder, subName);
+        let meta = {};
+        try {
+          meta = JSON.parse(readFileSync(subPath.replace(/\.jsonl$/, ".meta.json"), "utf8"));
+        } catch {
+          // A subagent with no meta is counted with its parent all the same.
+        }
+        const sub = readTranscript(subPath, meta);
+        if (!sub?.turns.length) continue;
+        const subRow = priced(sub, from, end);
+        if (subRow.turns) rows.push({ ...subRow, role: main.role, sub: subKind(meta), one: sub });
+      }
+    }
+  }
+  const sum = (list, f) => list.reduce((a, r) => a + f(r), 0);
+  const total = sum(rows, (r) => r.cost);
+  const kinds = { read: 0, new: 0, output: 0, start: 0, rewrite: 0, compaction: 0 };
+  for (const row of rows) for (const key of Object.keys(kinds)) kinds[key] += row.kinds[key];
+  const side = (role) =>
+    sum(
+      rows.filter((r) => r.role === role),
+      (r) => r.cost,
+    );
+  const agents = {
+    executor: side("executor"),
+    planner: side("planner"),
+    assistant: side("assistant"),
+  };
+  const mains = (role) => rows.filter((r) => r.role === role && r.sub === undefined);
+  const inWeek = (at) => at >= from && at < end;
+  const pushed = new Set(
+    mains("executor").flatMap((r) =>
+      r.one.segments
+        .filter((s) => s.pushTurn >= 0 && inWeek(r.one.turns[s.pushTurn]?.at))
+        .map((s) => s.plan),
+    ),
+  );
+  const planned = new Set(
+    mains("planner").flatMap((r) => r.one.segments.filter((s) => !s.fromPrompt).map((s) => s.plan)),
+  );
+  const share = (n) => (total ? (100 * n) / total : 0);
+  const executors = mains("executor");
+  const withCalls = sum(executors, (r) => r.withCalls);
+  const idle = executors.filter(
+    (r) =>
+      /^\s*Resume plans\//.test(r.one.firstPrompt) || (!r.one.segments.length && r.turns <= SHORT),
+  );
+  const signals = {
+    reviews: share(
+      sum(
+        rows.filter((r) => r.sub === "codeReview" || r.sub === "planReview"),
+        (r) => r.cost,
+      ),
+    ),
+    start: share(sum(rows, (r) => r.startParts)),
+    afterPush: share(sum(executors, (r) => r.afterPush)),
+    calls: withCalls ? sum(executors, (r) => r.calls) / withCalls : null,
+    long: pushed.size ? sum(executors, (r) => r.long) / pushed.size : null,
+    listing: share(
+      sum(
+        rows.filter((r) => r.sub === undefined),
+        (r) => r.listing,
+      ),
+    ),
+    coldReaders: share(
+      sum(
+        rows.filter((r) => r.sub === "coldReader"),
+        (r) => r.cost,
+      ),
+    ),
+    idle: share(sum(idle, (r) => r.cost)),
+    rewrites: share(kinds.rewrite + kinds.compaction),
+  };
+  return {
+    since,
+    until,
+    transcripts: rows.length,
+    total,
+    kinds,
+    agents,
+    pushed: pushed.size,
+    planned: planned.size,
+    build: pushed.size ? agents.executor / pushed.size : 0,
+    plan: planned.size ? agents.planner / planned.size : 0,
+    signals,
+  };
+}
+
+/**
+ * Each signal's number and whether it is flagged: `[{ key, value, flagged }]`
+ * in `SIGNALS`' order, the last against `before`'s cost to build a plan (a
+ * review's numbers, or none). A number not measured is not flagged.
+ */
+export function signalsOf(numbers, before = null) {
+  const change =
+    before?.build && numbers.build ? (100 * (numbers.build - before.build)) / before.build : null;
+  return SIGNALS.map((signal) => {
+    const value = signal.key === "buildChange" ? change : numbers.signals[signal.key];
+    const flagged =
+      value !== null &&
+      value !== undefined &&
+      (signal.atLeast ? value < signal.limit : value > signal.limit);
+    return { key: signal.key, value, flagged };
+  });
+}
+
+const thousands = (n) => Math.round(n).toLocaleString("en-US");
+const dollars = (n) => (n >= 10 ? `$${thousands(n)}` : `$${n.toFixed(2)}`);
+const percent = (n) => `${Math.round(n)}%`;
+const plans = (n) => `${n} plan${n === 1 ? "" : "s"}`;
+
+/** One signal's line. */
+function signalLine(signal, { value, flagged }, before) {
+  const head = `${flagged ? "flagged" : "within its limit"}  ${signal.name}`;
+  if (signal.unit === "change") {
+    const of = before ? `, of ${dayWords(before.at)}` : "";
+    if (value === null)
+      return before
+        ? `${head}${of}: no plan was pushed in one of the two weeks (limit: up ${signal.limit}%).`
+        : `${head}: no review before this one yet (limit: up ${signal.limit}%).`;
+    const said =
+      Math.round(value) === 0
+        ? "the same"
+        : `${value > 0 ? "up" : "down"} ${Math.abs(Math.round(value))}%`;
+    return `${head}${of}: ${said} (limit: up ${signal.limit}%).${flagged ? ` ${WHERE[signal.where]}` : ""}`;
+  }
+  const limit =
+    signal.unit === "share"
+      ? `limit ${signal.limit}%`
+      : signal.atLeast
+        ? `limit: at least ${signal.limit}`
+        : `limit ${signal.limit}`;
+  if (value === null || value === undefined)
+    return `${head}: nothing to measure this week (${limit}).`;
+  const number =
+    signal.unit === "share"
+      ? `${signal.about ? "about " : ""}${value.toFixed(1)}% of the week's dollars`
+      : signal.key === "calls"
+        ? value.toFixed(2)
+        : value.toFixed(1);
+  return `${head}: ${number} (${limit}).${flagged ? ` ${WHERE[signal.where]}` : ""}`;
+}
+
+/**
+ * The review before a week: the newest of `reviews` (the weekly review's
+ * kept numbers, `{ at, since, until, numbers, flags }`) that ended before it began.
+ */
+export function reviewBefore(reviews = [], since = "") {
+  return (
+    [...reviews]
+      .filter((one) => one?.until && one.until < since && one.numbers)
+      .sort((a, b) => (a.until < b.until ? 1 : -1))[0] || null
+  );
+}
+
+/**
+ * `plans tokens`' lines for what `tokensOf` gave; `review`, the weekly
+ * review's file (`.claude/tokens.json`), for the review before and the last line.
+ */
+export function tokensWords(numbers, { review = null, prices = PRICES } = {}) {
+  const before = reviewBefore(review?.reviews, numbers.since);
+  const share = (n) => (numbers.total ? percent((100 * n) / numbers.total) : "0%");
+  const k = numbers.kinds;
+  const a = numbers.agents;
+  const lines = [
+    `Where this queue's tokens went from ${dayWords(numbers.since)} to ${dayWords(numbers.until)}, both days included (${thousands(numbers.transcripts)} chat logs, counting those of the agents another agent started): ${dollars(numbers.total)}, at the prices read on ${dayWords(prices.read)} ${prices.read.slice(0, 4)} from ${prices.page}.`,
+    `By kind: context read again from the cache ${share(k.read)}, new context written to the cache ${share(k.new)}, what the agents wrote ${share(k.output)}, the first turn of each chat, which loads its instructions, ${share(k.start)}, context paid for again after a pause of over an hour ${share(k.rewrite)}, compactions (a long chat summarized to shorten it) ${share(k.compaction)}.`,
+    `By agent, each one's figure counting the agents it started: executors ${dollars(a.executor)} (${share(a.executor)}), planners ${dollars(a.planner)} (${share(a.planner)}), the assistant ${dollars(a.assistant)} (${share(a.assistant)}).`,
+    `Per plan: $${numbers.build.toFixed(2)} to build (the average of ${plans(numbers.pushed)} pushed), $${numbers.plan.toFixed(2)} to plan (the average of ${plans(numbers.planned)} written)${before ? `; the review of ${dayWords(before.at)} gave $${before.numbers.build.toFixed(2)} and $${before.numbers.plan.toFixed(2)}` : ""}.`,
+    "What the review watches; a line is flagged when its number is on the wrong side of its limit:",
+  ];
+  const values = signalsOf(numbers, before?.numbers);
+  SIGNALS.forEach((signal, i) => lines.push(signalLine(signal, values[i], before)));
+  lines.push(lastRunLine(review));
+  return lines;
+}
+
+/** When the weekly review last ran, and the flags the review before did not have, sent to the assistant's chat or not yet. */
+export function lastRunLine(review) {
+  if (!review?.at)
+    return "The weekly review has not run yet; the queue runs it in the background once a week.";
+  const ran = `The weekly review last ran on ${dayWords(review.at)}`;
+  const fresh = review.fresh || [];
+  if (!fresh.length) return `${ran}, with no flag that the review before did not have.`;
+  const before = reviewBefore(review.reviews, review.since);
+  const names = fresh.map((key) => SIGNALS.find((s) => s.key === key)?.name || key).join("; ");
+  return `${ran}. Flags it had that ${before ? `the review of ${dayWords(before.at)}` : "no review before it"} did not, ${review.told ? "sent" : "not yet sent"} to the assistant's chat: ${names}.`;
+}
+
+/** How many reviews' numbers the file keeps. */
+export const KEPT_REVIEWS = 12;
+
+/**
+ * The weekly review's file after a review of `numbers` at `now`, from the one
+ * before (`old`): `{ at, since, until, numbers, flags, fresh, told, reviews }`,
+ * `flags` the keys flagged, `fresh` those the review before did not have,
+ * `told` true when none is fresh, `reviews` the last `KEPT_REVIEWS`, this one's
+ * included, so a week is compared with the one before once its transcripts are gone.
+ */
+export function nextReview(old, numbers, now = Date.now()) {
+  const kept = Array.isArray(old?.reviews) ? old.reviews : [];
+  const before = reviewBefore(kept, numbers.since);
+  const flags = signalsOf(numbers, before?.numbers)
+    .filter((one) => one.flagged)
+    .map((one) => one.key);
+  // A new flag the review before could not send is still new while it holds.
+  const unsent = old && !old.told ? old.fresh || [] : [];
+  const fresh = flags.filter((key) => unsent.includes(key) || !(before?.flags || []).includes(key));
+  const entry = { at: now, since: numbers.since, until: numbers.until, numbers, flags };
+  const reviews = [...kept.filter((one) => one.since !== numbers.since), entry].slice(
+    -KEPT_REVIEWS,
+  );
+  return { ...entry, fresh, told: !fresh.length, reviews };
+}
+
+/** Whether the weekly review is due: no file, or its last run over seven days before `now`. */
+export function reviewDue(review, now = Date.now()) {
+  return !(review?.at && now - review.at < 7 * 24 * HOUR);
+}

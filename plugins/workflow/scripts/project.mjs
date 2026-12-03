@@ -709,6 +709,8 @@ export const QUEUE_IGNORES = [
   // The old hand-over file's record, which nothing writes since 28 November
   // and a project may still hold (decisions.md#one-chat).
   ".claude/handover.*",
+  // The weekly token review and its guards (decisions.md#token-review).
+  ".claude/tokens.*",
   // The agent a plain chat opens as (`sessionAgent`): Claude Code keeps the
   // file out of git only when it creates it itself.
   ".claude/settings.local.json",

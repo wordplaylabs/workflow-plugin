@@ -37,6 +37,7 @@ import {
   untiered,
 } from "../plugins/workflow/scripts/turn-audit.mjs";
 import { costWords, measure, measureFile } from "../plugins/workflow/scripts/cost.mjs";
+import { nextReview, tokensOf, tokensWords } from "../plugins/workflow/scripts/tokens.mjs";
 import {
   allowedWhileLocked,
   ceilingFor,
@@ -2703,7 +2704,7 @@ describe("plan-queue", () => {
       g(clone, "checkout", "-q", "--detach", "origin/test");
       writeFileSync(
         join(clone, ".gitignore"),
-        ".claude/executor.*\n.claude/planner.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/settings.local.json\n",
+        ".claude/executor.*\n.claude/planner.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n",
       );
       g(clone, "commit", "-q", "-am", "two kinds");
       const behind = g(clone, "rev-parse", "HEAD");
@@ -2737,7 +2738,7 @@ describe("plan-queue", () => {
       g(clone, "checkout", "-q", "--detach", "origin/test");
       writeFileSync(
         join(clone, ".gitignore"),
-        ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/settings.local.json\n",
+        ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n",
       );
       g(clone, "commit", "-q", "-am", "three kinds");
       const behind = g(clone, "rev-parse", "HEAD");
@@ -6644,6 +6645,49 @@ describe("the queue's faults, closed", () => {
         for (const id of ids) rmSync(stateFile(id), { force: true });
       },
     );
+    it("the prompt hook gives the queue's listing whole once, then only the lines that changed", () => {
+      const dir = fixture("Listing");
+      const id = `listing-${process.pid}`;
+      const live = JSON.stringify([{ sessionId: id, name: "Listing Executor 1", cwd: dir }]);
+      const prompt = () => {
+        const out = spawnSync("node", [join(here, queue), "prompt"], {
+          env: { ...process.env, CLAUDE_PROJECT_DIR: dir, WORKFLOW_LIVE: live },
+          input: JSON.stringify({
+            session_id: id,
+            agent_type: "executor",
+            cwd: join(dir, ".claude", "worktrees", "executor-1"),
+          }),
+          encoding: "utf8",
+        }).stdout;
+        return out ? JSON.parse(out).hookSpecificOutput.additionalContext : "";
+      };
+      try {
+        const first = prompt();
+        expect(first).toMatch(/^Plans in the queue \(plans\):\nPlans on /);
+        expect(first).toContain(`This session's id is ${id}.`);
+        // Nothing changed but the clock: nothing given.
+        expect(prompt()).toBe("");
+        // A plan made ready: its line alone, under the time the listing was given.
+        writeFileSync(
+          join(dir, "plans", "listed.md"),
+          "# Listed\n\nShort plan, 3 December 2026.\n\n## Done when\n\n- It is listed.\n",
+        );
+        const third = prompt();
+        expect(third).toMatch(/^Changed in the queue since \d\d:\d\d \(plans prints it whole\):\n/);
+        expect(third).toContain("plans/listed.md");
+        expect(third).not.toContain("Plans in the queue");
+        expect(third).not.toContain("This session's id is");
+        expect(third.split("\n").length).toBeLessThan(first.split("\n").length);
+        expect(prompt()).toBe("");
+        // The plan gone: its line said as gone (Codex C5).
+        rmSync(join(dir, "plans", "listed.md"));
+        const fourth = prompt();
+        expect(fourth).toContain("\nNo longer listed:\n");
+        expect(fourth.split("No longer listed:")[1]).toContain("plans/listed.md");
+      } finally {
+        rmSync(stateFile(id), { force: true });
+      }
+    });
     it("takes a released lock and a dead holder's, and not a live one's", () => {
       const path = join(fixture("Lock"), ".claude", "executor.1.lock");
       writeFileSync(path, JSON.stringify({ sessionId: "old", released: 1 }));
@@ -8692,6 +8736,19 @@ describe("the ceiling is worked out from measured inputs", () => {
     expect(cold.ceiling).toBe(35_000);
   });
 
+  it("a planner on Fable 5.2 has its ceiling worked out at Fable 5.2's prices", () => {
+    // 3 December: 37k x (1 + 16 / (27 x 0.20)) = 147k, where Opus 5.5's write of 8 gave 92k.
+    const planner = { sessions: 30, start: 37_000, turns: 27, model: "claude-fable-5-2" };
+    const one = ceilingFor({ kind: "planner", inputs: { planner } });
+    expect(Math.round(one.ceiling / 1000)).toBe(147);
+    expect(one.why).toBe(
+      "the ceiling of 147k worked out here (fresh start 37k, 27 turns, 0k shared, Fable 5.2 prices)",
+    );
+    expect(ceilingsLine({ executor: 200_000, planner: 160_000 }, { planner })).toContain(
+      "a planner past 147k (fresh start 37k, 27 turns, Fable 5.2 prices)",
+    );
+  });
+
   it("raises the ceiling by what is shared, times the warm factor, and caps it at 480k", () => {
     const shared = ceilingFor({ kind: "planner", inputs, shared: 100_000 });
     expect(Math.round(shared.ceiling / 1000)).toBe(289);
@@ -9273,7 +9330,7 @@ describe("the cost report", () => {
         dir: "~/.claude/projects/x",
       });
       expect(lines[0]).toBe(
-        "Cost of this queue's sessions on wp since 20 October 2026 (3 transcripts in ~/.claude/projects/x), at the prices read on 5 November 2026 from platform.claude.com/docs/en/about-claude/pricing: Fable 5.1 $10 input, $20 one-hour cache write, $0.25 cache read, $50 output a million tokens; Opus 5.5 $4, $8, $0.20, $20.",
+        "Cost of this queue's sessions on wp since 20 October 2026 (3 transcripts in ~/.claude/projects/x), at the prices read on 3 December 2026 from platform.claude.com/docs/en/about-claude/pricing: Fable 5.2 $8 input, $16 one-hour cache write, $0.20 cache read, $40 output a million tokens; Fable 5.1 $10, $20, $0.25, $50; Opus 5.5 $4, $8, $0.20, $20; Sonnet 5.5 $2, $4, $0.10, $10; Haiku 5.5 $0.50, $1, $0.05, $2.50.",
       );
       // Planner: writes 200k x $20 = $4, reads 50k x $0.25 = $0.0125, output 3k x $50 = $0.15.
       expect(lines[1]).toBe(
@@ -20155,6 +20212,321 @@ describe("several executors build at once", () => {
     expect(times("--since", "2026-02-30").status).toBe(2);
   });
 
+  /** A transcript the token review reads: its entries, one a line. */
+  const tokensLog = (path: string, entries: (object | string)[]) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(
+      path,
+      entries.map((one) => (typeof one === "string" ? one : JSON.stringify(one))).join("\n"),
+    );
+  };
+  const turnAt = (
+    id: string,
+    at: string,
+    usage: object,
+    content: object[] = [],
+    model = "claude-opus-5-5",
+    sidechain = false,
+  ) => ({
+    type: "assistant",
+    timestamp: at,
+    isSidechain: sidechain,
+    message: { id, model, usage, content },
+  });
+  const resultAt = (at: string, id: string, content: unknown, sidechain = false) => ({
+    type: "user",
+    timestamp: at,
+    isSidechain: sidechain,
+    message: { content: [{ type: "tool_result", tool_use_id: id, content }] },
+  });
+
+  it("plans tokens prices a week by kind and by agent, a subagent's turns with the session that started it", () => {
+    const one = pool("Tokens", {});
+    const folder = join(
+      process.env.WORKFLOW_PROJECTS as string,
+      one.dir.replace(/[^a-zA-Z0-9]/g, "-"),
+    );
+    const plan = (name: string) => join(one.dir, "plans", name);
+    // An executor: its start, a turn writing its Building line, a push, and a turn after the week.
+    tokensLog(join(folder, "ex.jsonl"), [
+      { type: "agent-setting", agentSetting: "workflow:executor" },
+      {
+        type: "user",
+        timestamp: "2026-11-27T10:00:00Z",
+        message: { content: "Build plans/a.md." },
+      },
+      turnAt("e1", "2026-11-27T10:00:00Z", { cache_creation_input_tokens: 100_000 }),
+      turnAt(
+        "e2",
+        "2026-11-27T10:05:00Z",
+        {
+          cache_read_input_tokens: 100_000,
+          cache_creation_input_tokens: 10_000,
+          output_tokens: 1000,
+        },
+        [
+          {
+            type: "tool_use",
+            id: "t1",
+            name: "Edit",
+            input: {
+              file_path: plan("a.md"),
+              old_string: "# A\n",
+              new_string: "# A\n\n## Building, 27 November 2026, session ex\n",
+            },
+          },
+        ],
+      ),
+      resultAt("2026-11-27T10:05:01Z", "t1", "ok"),
+      turnAt(
+        "e3",
+        "2026-11-27T10:10:00Z",
+        { cache_read_input_tokens: 110_000, output_tokens: 1000 },
+        [
+          {
+            type: "tool_use",
+            id: "t2",
+            name: "Bash",
+            input: { command: "git push origin HEAD:test" },
+          },
+        ],
+      ),
+      resultAt("2026-11-27T10:10:05Z", "t2", "To x\n   1..2  HEAD -> test"),
+      turnAt("e4", "2026-12-03T10:00:00Z", {
+        cache_read_input_tokens: 110_000,
+        output_tokens: 1000,
+      }),
+    ]);
+    // Its reviewer, a subagent: priced with the executor, and counted as a review.
+    tokensLog(join(folder, "ex", "subagents", "agent-r1.jsonl"), [
+      turnAt(
+        "s1",
+        "2026-11-27T10:06:00Z",
+        { cache_creation_input_tokens: 20_000 },
+        [],
+        "claude-opus-5-5",
+        true,
+      ),
+    ]);
+    writeFileSync(
+      join(folder, "ex", "subagents", "agent-r1.meta.json"),
+      JSON.stringify({ agentType: "workflow:reviewer", description: "Review diff against plan" }),
+    );
+    // A planner on Fable 5.2, at its own prices, writing its Planning line.
+    tokensLog(join(folder, "pl.jsonl"), [
+      { type: "agent-setting", agentSetting: "workflow:planner" },
+      turnAt(
+        "p1",
+        "2026-11-28T09:00:00Z",
+        { cache_creation_input_tokens: 50_000 },
+        [
+          {
+            type: "tool_use",
+            id: "t3",
+            name: "Write",
+            input: {
+              file_path: plan("b.md"),
+              content: "# B\n\n## Planning, 28 November 2026, session pl\n",
+            },
+          },
+        ],
+        "claude-fable-5-2",
+      ),
+      resultAt("2026-11-28T09:00:01Z", "t3", "ok"),
+      turnAt(
+        "p2",
+        "2026-11-28T09:01:00Z",
+        { cache_read_input_tokens: 50_000, output_tokens: 2000 },
+        [],
+        "claude-fable-5-2",
+      ),
+    ]);
+    const numbers = tokensOf([folder], { since: "2026-11-26", until: "2026-12-02" });
+    // Executor: start 100k x $8 = $0.80; reads 210k x $0.20 = $0.042; new 10k x $8 = $0.08;
+    // output 2k x $20 = $0.04; its reviewer's start 20k x $8 = $0.16. Planner: 50k x $16 =
+    // $0.80, 50k x $0.20 = $0.01, 2k x $40 = $0.08.
+    expect(numbers.transcripts).toBe(3);
+    expect(numbers.total).toBeCloseTo(2.012, 6);
+    expect(numbers.kinds.start).toBeCloseTo(1.76, 6);
+    expect(numbers.kinds.read).toBeCloseTo(0.052, 6);
+    expect(numbers.kinds.new).toBeCloseTo(0.08, 6);
+    expect(numbers.kinds.output).toBeCloseTo(0.12, 6);
+    expect(numbers.agents.executor).toBeCloseTo(1.122, 6);
+    expect(numbers.agents.planner).toBeCloseTo(0.89, 6);
+    expect([numbers.pushed, numbers.planned]).toEqual([1, 1]);
+    expect(numbers.signals.reviews).toBeCloseTo((100 * 0.16) / 2.012, 6);
+    const tokens = (...args: string[]) =>
+      spawnSync("node", [join(here, "plan-queue.mjs"), "tokens", ...args], {
+        env: one.env,
+        encoding: "utf8",
+      });
+    const said = tokens("--since", "2026-11-26", "--until", "2026-12-02").stdout.split("\n");
+    expect(said.slice(0, 5)).toEqual([
+      "Where this queue's tokens went from 26 November to 2 December, both days included (3 chat logs, counting those of the agents another agent started): $2.01, at the prices read on 3 December 2026 from platform.claude.com/docs/en/about-claude/pricing.",
+      "By kind: context read again from the cache 3%, new context written to the cache 4%, what the agents wrote 6%, the first turn of each chat, which loads its instructions, 87%, context paid for again after a pause of over an hour 0%, compactions (a long chat summarized to shorten it) 0%.",
+      "By agent, each one's figure counting the agents it started: executors $1.12 (56%), planners $0.89 (44%), the assistant $0.00 (0%).",
+      "Per plan: $1.12 to build (the average of 1 plan pushed), $0.89 to plan (the average of 1 plan written).",
+      "What the review watches; a line is flagged when its number is on the wrong side of its limit:",
+    ]);
+    expect(said.at(-2)).toBe(
+      "The weekly review has not run yet; the queue runs it in the background once a week.",
+    );
+    const wrong = tokens("--from", "2026-12-01");
+    expect(wrong.status).toBe(2);
+    expect(wrong.stderr.split("\n")[0]).toBe('plans: unknown option "--from"');
+    expect(tokens("--since", "2026-02-30").status).toBe(2);
+    expect(tokens("--since", "2026-12-02", "--until", "2026-11-26").status).toBe(2);
+  });
+
+  it("plans tokens counts a turn once and a picture as 1,500 tokens", () => {
+    const folder = temp("tokens-count-");
+    const picture = { type: "image", source: { type: "base64", data: "x" } };
+    tokensLog(join(folder, "ex.jsonl"), [
+      { type: "agent-setting", agentSetting: "workflow:executor" },
+      // A turn written in two entries: its last's usage, once.
+      turnAt("e1", "2026-11-27T10:00:00Z", { output_tokens: 1 }, [
+        {
+          type: "tool_use",
+          id: "t1",
+          name: "Bash",
+          input: { command: "printf '## Building, 27 November 2026, session ex\\n' >> plans/a.md" },
+        },
+      ]),
+      turnAt("e1", "2026-11-27T10:00:01Z", {
+        cache_creation_input_tokens: 10_000,
+        output_tokens: 500,
+      }),
+      resultAt("2026-11-27T10:00:02Z", "t1", ""),
+      // Claude Code's own entry and a request's blob: neither is a turn.
+      turnAt("syn", "2026-11-27T10:00:03Z", { output_tokens: 9_999 }, [], "<synthetic>"),
+      '{"type":"api-request-blob","blob":',
+      // Four pictures are 24,000 characters, over 20,000; three and some text are not.
+      turnAt("e2", "2026-11-27T10:01:00Z", {}, [
+        { type: "tool_use", id: "t2", name: "Read", input: { file_path: "a.png" } },
+        { type: "tool_use", id: "t3", name: "Read", input: { file_path: "b.png" } },
+      ]),
+      resultAt("2026-11-27T10:01:01Z", "t2", [picture, picture, picture, picture]),
+      resultAt("2026-11-27T10:01:01Z", "t3", [
+        picture,
+        picture,
+        picture,
+        { type: "text", text: "x".repeat(1000) },
+      ]),
+      turnAt("e3", "2026-11-27T10:02:00Z", {}, [
+        {
+          type: "tool_use",
+          id: "t4",
+          name: "Bash",
+          input: { command: "git push origin HEAD:test" },
+        },
+      ]),
+      resultAt("2026-11-27T10:02:01Z", "t4", "To x\n   1..2  HEAD -> test"),
+    ]);
+    const numbers = tokensOf([folder], { since: "2026-11-26", until: "2026-12-02" });
+    // 10k x $8 + 500 x $20: $0.09, the first entry's usage and the synthetic one's not counted.
+    expect(numbers.total).toBeCloseTo(0.09, 6);
+    expect(numbers.kinds.start).toBeCloseTo(0.08, 6);
+    expect(numbers.pushed).toBe(1);
+    expect(numbers.signals.long).toBe(1);
+    // Three turns with calls: one, two and one.
+    expect(numbers.signals.calls).toBeCloseTo(4 / 3, 6);
+  });
+
+  it("plans tokens flags a signal past its limit and says where the fix would be", () => {
+    const numbers = {
+      since: "2026-11-26",
+      until: "2026-12-02",
+      transcripts: 1007,
+      total: 2211,
+      kinds: { read: 818, new: 685, output: 442, start: 177, rewrite: 44, compaction: 44 },
+      agents: { executor: 1525, planner: 431, assistant: 255 },
+      pushed: 186,
+      planned: 64,
+      build: 8.2,
+      plan: 6.74,
+      signals: {
+        reviews: 15.9,
+        start: 9.8,
+        afterPush: 8,
+        calls: 1.06,
+        long: 2,
+        listing: 2.9,
+        coldReaders: 3.5,
+        idle: 2.5,
+        rewrites: 3.8,
+      },
+    };
+    const before = {
+      at: new Date(2026, 10, 26, 9).getTime(),
+      since: "2026-11-19",
+      until: "2026-11-25",
+      numbers: { ...numbers, build: 8.4, plan: 6.9 },
+      flags: ["start"],
+    };
+    const review = nextReview({ reviews: [before] }, numbers, new Date(2026, 11, 3, 9).getTime());
+    expect(review.flags).toEqual([
+      "reviews",
+      "start",
+      "afterPush",
+      "calls",
+      "long",
+      "listing",
+      "idle",
+      "rewrites",
+    ]);
+    // What the review before had is no new flag.
+    expect(review.fresh).not.toContain("start");
+    expect(review.told).toBe(false);
+    const lines = tokensWords(numbers, { review });
+    expect(lines[0]).toBe(
+      "Where this queue's tokens went from 26 November to 2 December, both days included (1,007 chat logs, counting those of the agents another agent started): $2,211, at the prices read on 3 December 2026 from platform.claude.com/docs/en/about-claude/pricing.",
+    );
+    expect(lines[3]).toBe(
+      "Per plan: $8.20 to build (the average of 186 plans pushed), $6.74 to plan (the average of 64 plans written); the review of 26 November gave $8.40 and $6.90.",
+    );
+    expect(lines).toContain(
+      "flagged  a build's two reviews, the code review (/code-review) and the check of the build against its plan: 15.9% of the week's dollars (limit 12%). The fix would be in the workflow plugin.",
+    );
+    expect(lines).toContain(
+      "flagged  what a chat loads at its start and reads again at every turn (the list of skills, tool names, instructions, the index of the notes agents keep between chats): about 9.8% of the week's dollars (limit 5%). The fix would be in this project's setup.",
+    );
+    expect(lines).toContain(
+      "within its limit  cold readers, the agents that read a plan or a doc knowing nothing else: 3.5% of the week's dollars (limit 5%).",
+    );
+    expect(lines).toContain(
+      "flagged  tool calls per turn by executors (fewer, fuller turns cost less): 1.06 (limit: at least 1.2). The fix would be in the workflow plugin.",
+    );
+    expect(lines).toContain(
+      "within its limit  the cost to build a plan against the review before, of 26 November: down 2% (limit: up 15%).",
+    );
+    expect(lines.at(-1)).toMatch(
+      /^The weekly review last ran on 3 December\. Flags it had that the review of 26 November did not, not yet sent to the assistant's chat: a build's two reviews, the code review \(\/code-review\) and the check of the build against its plan; an executor's turns/,
+    );
+    // A new flag the review before could not send is still new while it holds (Codex C2).
+    const unsent = { ...review, told: false };
+    const next = nextReview(
+      unsent,
+      { ...numbers, since: "2026-12-03", until: "2026-12-09" },
+      new Date(2026, 11, 10, 9).getTime(),
+    );
+    expect(next.fresh).toEqual(review.fresh);
+    expect(
+      nextReview(
+        { ...unsent, told: true },
+        { ...numbers, since: "2026-12-03", until: "2026-12-09" },
+      ).fresh,
+    ).toEqual([]);
+    // A week with no plan pushed, after a review: said so, not "no review before" (Codex C9).
+    expect(tokensWords({ ...numbers, pushed: 0, build: 0 }, { review })).toContain(
+      "within its limit  the cost to build a plan against the review before, of 26 November: no plan was pushed in one of the two weeks (limit: up 15%).",
+    );
+    // Up 20% is past its limit.
+    const dearer = tokensWords({ ...numbers, build: 10.08 }, { review });
+    expect(dearer).toContain(
+      "flagged  the cost to build a plan against the review before, of 26 November: up 20% (limit: up 15%). The fix would be in the workflow plugin.",
+    );
+  });
+
   it("plans check says a number given to machine is not read", () => {
     const one = pool("Machine", {}, "resources:\n  machine: 2\n  browser: 1\n");
     // Said, and no fault: the line changes nothing.
@@ -20404,6 +20776,95 @@ else if (args[0] === "-p") {
     queue(dir, ["session"], now, {
       INPUT: JSON.stringify({ session_id: id, source: "startup", hook_event_name: "SessionStart" }),
     });
+
+  it(
+    "a token review a week old runs with the background refresh and tells the assistant a new flag once",
+    { timeout: 90_000 },
+    async () => {
+      const dir = project("");
+      const id = chat(dir).sessionId;
+      const state = stateFile(id);
+      const folder = join(
+        process.env.WORKFLOW_PROJECTS as string,
+        dir.replace(/[^a-zA-Z0-9]/g, "-"),
+      );
+      mkdirSync(folder, { recursive: true });
+      // An executor making one call a turn, under the 1.2 its signal asks for, and
+      // building nothing.
+      const turn = (n: number, day: number) =>
+        JSON.stringify({
+          type: "assistant",
+          timestamp: new Date(2026, 10, day, 10, n).toISOString(),
+          message: {
+            id: `m${day}-${n}`,
+            model: "claude-opus-5-5",
+            usage: { cache_creation_input_tokens: 1000 },
+            content: [{ type: "tool_use", id: `t${day}-${n}`, name: "Read", input: {} }],
+          },
+        });
+      const week = (day: number) =>
+        writeFileSync(
+          join(folder, `ex-${day}.jsonl`),
+          [
+            JSON.stringify({ type: "agent-setting", agentSetting: "workflow:executor" }),
+            turn(1, day),
+            turn(2, day),
+          ].join("\n"),
+        );
+      week(25);
+      const file = join(dir, ".claude", "tokens.json");
+      const review = () => JSON.parse(readFileSync(file, "utf8"));
+      // The last review eight days old.
+      writeFileSync(file, JSON.stringify({ at: at(21, 9), reviews: [] }));
+      try {
+        queue(dir, ["cost", "--summary"], at(29, 9));
+        expect(review()).toMatchObject({
+          at: at(29, 9),
+          since: "2026-11-22",
+          until: "2026-11-28",
+          flags: ["calls", "idle"],
+          fresh: ["calls", "idle"],
+          told: true,
+        });
+        expect(sent(dir)).toHaveLength(1);
+        expect(sent(dir)[0].split("\n").slice(0, 4)).toEqual([
+          `Recipient: uds:${join(socks, "111.sock")}`,
+          "Text:",
+          "Tokens: plans tokens.",
+          `From this project's queue, not a person: this week's review of where the tokens went has a flag the review before did not have, a number on the wrong side of its limit. Assistant: run the command plans tokens, read "The token review" in ${join(here, "..", "docs", "handing-on.md")}, and tell Javi what that section says to tell.`,
+        ]);
+        // Told once: the next refresh, the next day, sends nothing.
+        queue(dir, ["cost", "--summary"], at(30, 9));
+        expect(sent(dir)).toHaveLength(1);
+        // A week on, the same flag again: no new flag, nothing sent.
+        week(30);
+        const later = new Date(2026, 11, 6, 9).getTime();
+        writeFileSync(file, JSON.stringify({ ...review(), at: later - 8 * 24 * 3_600_000 }));
+        queue(dir, ["cost", "--summary"], later);
+        expect(review()).toMatchObject({
+          at: later,
+          flags: ["calls", "idle"],
+          fresh: [],
+          told: true,
+        });
+        expect(review().reviews).toHaveLength(2);
+        expect(sent(dir)).toHaveLength(1);
+        expect(queue(dir, ["tokens"], later).trim().split("\n").at(-1)).toBe(
+          "The weekly review last ran on 6 December, with no flag that the review before did not have.",
+        );
+      } finally {
+        rmSync(state, { force: true });
+      }
+      // plans, with no review yet, starts one in the background.
+      const other = project("");
+      queue(other, ["list"], at(29, 9), { WORKFLOW_LIVE: "[]" });
+      expect(existsSync(join(other, ".claude", "tokens.refreshing"))).toBe(true);
+      const ran = join(other, ".claude", "tokens.json");
+      for (let i = 0; i < 300 && !existsSync(ran); i++)
+        await new Promise((done) => setTimeout(done, 100));
+      expect(JSON.parse(readFileSync(ran, "utf8"))).toMatchObject({ flags: [], told: true });
+    },
+  );
 
   it(
     "an open assistant chat is sent it once a day, and plans says when",

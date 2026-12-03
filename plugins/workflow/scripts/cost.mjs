@@ -10,14 +10,19 @@ import { join } from "node:path";
 /**
  * The prices a million tokens, as Anthropic's pricing page gave them on the
  * day `read`; `write` is the one-hour cache write, which Claude Code uses. A
- * model is matched by its id's prefix.
+ * model is matched by its id's prefix, the longest first, so each is priced
+ * at its own (decisions.md#context-cost). Haiku 5.5's are those over 100,000
+ * tokens of prompt, which a chat of the queue always is.
  */
-const PRICES = {
-  read: "2026-11-05",
+export const PRICES = {
+  read: "2026-12-03",
   page: "platform.claude.com/docs/en/about-claude/pricing",
   models: {
+    "claude-fable-5-2": { name: "Fable 5.2", input: 8, write: 16, read: 0.2, output: 40 },
     "claude-fable-5-1": { name: "Fable 5.1", input: 10, write: 20, read: 0.25, output: 50 },
     "claude-opus-5-5": { name: "Opus 5.5", input: 4, write: 8, read: 0.2, output: 20 },
+    "claude-sonnet-5-5": { name: "Sonnet 5.5", input: 2, write: 4, read: 0.1, output: 10 },
+    "claude-haiku-5-5": { name: "Haiku 5.5", input: 0.5, write: 1, read: 0.05, output: 2.5 },
   },
 };
 
@@ -146,7 +151,9 @@ export function measureFile(path) {
 
 /** The price entry for a model id, and whether it was the fallback's. */
 export function priceOf(model) {
-  const key = Object.keys(PRICES.models).find((id) => (model || "").startsWith(id));
+  const key = Object.keys(PRICES.models)
+    .sort((a, b) => b.length - a.length)
+    .find((id) => (model || "").startsWith(id));
   return { price: PRICES.models[key || FALLBACK], assumed: !key };
 }
 
@@ -160,6 +167,8 @@ export function median(values) {
 
 const k = (n) => `${Math.round(n / 1000)}k`;
 const dollars = (n) => `$${n >= 10 ? Math.round(n) : n.toFixed(2)}`;
+/** A price as the page gives it: "$8", "$0.50". */
+const cents = (n) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 const SHARE_WORDS = {
   write: "cache writes",
   output: "output",
@@ -192,8 +201,8 @@ export function costWords(rows, { reuse = null, machine = "", since = "", dir = 
   const head = `Cost of this queue's sessions${machine ? ` on ${machine}` : ""}${first ? ` since ${day(first)}` : ""} (${rows.length} transcript${rows.length === 1 ? "" : "s"}${dir ? ` in ${dir}` : ""}), at the prices read on ${day(PRICES.read)} from ${PRICES.page}: ${prices
     .map((p, i) =>
       i === 0
-        ? `${p.name} $${p.input} input, $${p.write} one-hour cache write, $${p.read.toFixed(2)} cache read, $${p.output} output a million tokens`
-        : `${p.name} $${p.input}, $${p.write}, $${p.read.toFixed(2)}, $${p.output}`,
+        ? `${p.name} ${cents(p.input)} input, ${cents(p.write)} one-hour cache write, $${p.read.toFixed(2)} cache read, ${cents(p.output)} output a million tokens`
+        : `${p.name} ${cents(p.input)}, ${cents(p.write)}, $${p.read.toFixed(2)}, ${cents(p.output)}`,
     )
     .join("; ")}.`;
   const lines = [head];

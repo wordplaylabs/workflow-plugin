@@ -797,9 +797,18 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   prints ids at eight and a line written so started a second executor
   on a plan being built. A Resumed heading holds its plan as a Building
   line does, since a plan whose resuming executor was live was read as
-  ready and handed to a second executor (3 December).
+  ready and handed to a second executor (3 December). A Built section
+  holding a placeholder (`@@SHA@@`) and naming no commit by the word nor
+  a pull request, or naming no commit, no pull request and no other
+  landing while a Building line stands, is a draft and makes the plan no
+  built one, since an executor's draft written before its commit listed
+  a plan in the middle of its build as built, and `plans start` refused
+  it as built (3 December). A hand-over the queue writes renames it
+  `## Draft of "Built"`, since a Handing over or Resumed heading cannot
+  mark it: a stuck plan's "Built" is written under them.
   plans/handed-plan-stays-in-queue.md, plans/dropped-plan-state.md,
-  plans/short-session-id-is-live.md, plans/resumed-plan-is-taken.md.
+  plans/short-session-id-is-live.md, plans/resumed-plan-is-taken.md,
+  plans/retired-mid-build-hands-over.md.
 - `plan-put-first` **A plan or a brief the owner puts first is taken
   next, at the point between two plans, and the mark is a line in its
   file, above its first `## ` section.** (Javi, 13 November) In a
@@ -839,8 +848,13 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   judged at every stop while plans wait, the plans it was named
   included: an executor named three plans at 187k declined them and
   stopped at 202k, and the hook passed, since it judged only plans not
-  yet told. A plan is handed over by the usage limit's cutoff and by
-  `plans end --now` alone. The hold is on the project's `run`, and on a
+  yet told. A plan is handed over by the usage limit's cutoff, by
+  `plans end --now`, by a start that finds its executor with no process,
+  and by the Stop hook when it retires a session whose Building line
+  still holds one, written before the worktree goes to the executor
+  started next, which resumes it: on 3 December an executor retired in
+  the middle of a build had its worktree given to another plan, its last
+  commit refused and its fixes left uncommitted, with no hand-over. The hold is on the project's `run`, and on a
   pull request's failed checks only where no webhook brings them
   (`push-not-waited-on`); with more than one executor, only on the pull
   requests of the plans its session took. A usage reset starts as many
@@ -858,7 +872,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/cache-aware-queue.md, plans/base-at-building-line.md,
   plans/executor-over-ceiling-hands-on.md, plans/simpler-agents.md,
   plans/executor-never-watches-ci.md,
-  plans/usage-reset-starts-every-free.md, plans/agents-read-under-load.md.
+  plans/usage-reset-starts-every-free.md, plans/agents-read-under-load.md,
+  plans/retired-mid-build-hands-over.md.
   - ~~One checkout has one executor, and its Stop hook holds the stop
     on a red run or pull request, then reuses or retires the
     session.~~ (Javi, 27 October; one checkout held one build)

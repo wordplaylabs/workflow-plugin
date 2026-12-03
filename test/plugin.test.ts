@@ -5966,6 +5966,28 @@ describe("the token review in the docs", () => {
     );
   });
 
+  // plans/retired-mid-build-hands-over.md
+  it("the handbook and the catalogue say a retired session's plan is handed over first and a Built written before its commit is no Built", () => {
+    const flat = (path: string) => read(path).replace(/\s+/g, " ");
+    const handbook = flat("docs/workflow.md");
+    expect(handbook).toContain(
+      'When the Stop hook retires a session whose Building line still stands on a plan that is not built, the hook writes that plan\'s "Handing over" section first, committing nothing: it names the branch, the worktree, the commits not pushed and the files left uncommitted. Only then is the next executor started in that worktree, on that plan, to resume it.',
+    );
+    expect(handbook).toContain(
+      "When the hook cannot write the section, the session is not retired and nothing is started;",
+    );
+    expect(handbook).toContain(
+      'A "Built" section written before the plan\'s commit never makes the plan built: a section that still holds a placeholder an executor wrote for a value it did not have yet, such as `@@SHA@@` for the commit, and names no commit after the word "commit" and no pull request; and a section that names no commit, no pull request and no landing without one (a refresh, a topic, no pull request to open, a push refused) while a Building line stands. Every hand-over the queue writes renames such a section `## Draft of "Built"`,',
+    );
+    const catalogue = flat("docs/decisions.md");
+    expect(catalogue).toContain(
+      "and by the Stop hook when it retires a session whose Building line still holds one, written before the worktree goes to the executor started next, which resumes it",
+    );
+    expect(catalogue).toContain(
+      "A Built section holding a placeholder (`@@SHA@@`) and naming no commit by the word nor a pull request, or naming no commit, no pull request and no other landing while a Building line stands, is a draft and makes the plan no built one",
+    );
+  });
+
   // plans/reviews-by-value.md, parts 2 to 4.
   it("the handbook, the catalogue and the push steps say a small build runs the plan review alone", () => {
     const flat = (path: string) => read(path).replace(/\s+/g, " ");

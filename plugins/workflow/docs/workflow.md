@@ -693,7 +693,26 @@ off, `plans end --now` ends, or whose executor a start finds with no
 process, is handed over (work committed, a
 "Handing over" section naming the branch and the worktree, stop) and
 is resumed in the worktree it was built in; twice at the same step, or six times, it
-is written "Built" with the item and handed to the assistant.
+is written "Built" with the item and handed to the assistant. When
+the Stop hook retires a session whose Building line still stands on a
+plan that is not built, the hook writes that plan's "Handing over"
+section first, committing nothing: it names the branch, the worktree,
+the commits not pushed and the files left uncommitted. Only then is the
+next executor started in that worktree, on that plan, to resume it.
+When the hook cannot write the section, the session is not retired and
+nothing is started; it is told to write the section itself, and a later
+stop retires it. A "Built" section written before the plan's commit
+never makes the plan built: a section that still holds a placeholder an
+executor wrote for a value it did not have yet, such as `@@SHA@@` for
+the commit, and names no commit after the word "commit" and no pull
+request; and a section that names no commit, no pull request and no
+landing without one (a refresh, a topic, no pull request to open, a
+push refused) while a Building line stands. Every hand-over the queue
+writes renames such a section `## Draft of "Built"`, its date kept, so
+the plan stays unbuilt once the Building line is out and while it is
+resumed. `plans` lists such a plan by its other lines:
+building while its Building line's session lives, handed over with a
+Handing over section, else ready.
 (decisions.md#executor-pool)
 
 **A plan waits on another** when it rests on a plan not yet built, which

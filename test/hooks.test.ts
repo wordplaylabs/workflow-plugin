@@ -153,6 +153,8 @@ import {
   whoTook,
   resetTime,
   stateOf,
+  draftBuilt,
+  retiredEdit,
   today,
   unreadPlans,
   TAKEN_LOG,
@@ -1250,6 +1252,95 @@ describe("plan-queue", () => {
       const ended = endedEdit(text, { sessionId: id, day: "3 December 2026" });
       expect(ended).toContain("## Handing over, 3 December 2026, ended with plans end --now");
       expect(stateOf(ended, { live: [id] })).toMatchObject({ state: "handed" });
+    });
+
+    // plans/retired-mid-build-hands-over.md: when an executor's "Built" is a
+    // draft, a placeholder still in it or no commit named while its Building
+    // line stands, then the plan is read as taken or handed over, not built.
+    it("reads a draft Built as taken or handed over, never as built", () => {
+      const id = "58100000-1111-2222-3333-444444444444";
+      const building = `# A plan\n\n## Building, 3 December 2026, session ${id}\n\nPlan only, 3 December 2026, for Javi.\n\n`;
+      const placeholder = `${building}## Built, 3 December 2026\n\nPushed to test as commit @@SHA@@.\n`;
+      expect(draftBuilt(placeholder)).toBe(true);
+      expect(stateOf(placeholder, { live: [id] })).toMatchObject({
+        state: "building",
+        session: id,
+      });
+      // No commit named while the Building line stands.
+      const unnamed = `${building}## Built, 3 December 2026\n\nThe reviews ran; the commit follows.\n`;
+      expect(stateOf(unnamed, { live: [id] })).toMatchObject({ state: "building", session: id });
+      // Its session gone, the plan is not built: a start hands it over as gone.
+      expect(stateOf(unnamed, { live: [] })).toMatchObject({ state: "ready", stale: true });
+      // Handed over by the Stop hook, it reads as handed.
+      const handed = retiredEdit(placeholder, {
+        sessionId: id,
+        branch: "three-ways",
+        tree: "executor-2",
+        day: "3 December 2026",
+      });
+      expect(stateOf(handed, { live: [id] })).toMatchObject({
+        state: "handed",
+        branch: "three-ways",
+        tree: "executor-2",
+      });
+      const noCommit = retiredEdit(unnamed, { sessionId: id, day: "3 December 2026" });
+      expect(stateOf(noCommit, { live: [] })).toMatchObject({ state: "handed" });
+      // A placeholder reads as a draft even with the Building line out.
+      const out = placeholder.replace(/## Building[^\n]*\n\n/, "");
+      expect(stateOf(out, { live: [] }).state).not.toBe("built");
+      // A Built that names its commit is built, its Building line left or not,
+      // and one with its Building line out and no commit (Not pushed) too.
+      const named = placeholder.replace("@@SHA@@", "1a2b3c4d");
+      expect(draftBuilt(named)).toBe(false);
+      expect(stateOf(named, { live: [id] })).toMatchObject({ state: "built", sha: "1a2b3c4d" });
+      const notPushed = unnamed
+        .replace(/## Building[^\n]*\n\n/, "")
+        .replace("The reviews ran; the commit follows.", "Not pushed: gh is missing.");
+      expect(stateOf(notPushed, { live: [] })).toMatchObject({ state: "built" });
+      const pull = unnamed.replace("The reviews ran", "Pull request #12. The reviews ran");
+      expect(stateOf(pull, { live: [id] })).toMatchObject({ state: "built", pr: 12 });
+      // The hand-over renames the draft, so the resumer's Resumed heading in
+      // place of it leaves the plan taken, not built (Codex C5, /code-review).
+      expect(noCommit).toContain('## Draft of "Built", 3 December 2026');
+      expect(noCommit).not.toMatch(/^## Built/m);
+      const resumer = "58200000-1111-2222-3333-444444444444";
+      const resumed = noCommit.replace(
+        /^## Handing over[^\n]*/m,
+        `## Resumed, 4 December 2026, session ${resumer}, at step 3`,
+      );
+      expect(stateOf(resumed, { live: [resumer] })).toMatchObject({
+        state: "building",
+        session: resumer,
+      });
+      // The resumer's own Built is read, not the draft (/code-review).
+      const done = `${handed.replace(/^## Handing over[^\n]*/m, `## Resumed, 4 December 2026, session ${resumer}, at step 3`)}\n## Built, 4 December 2026\n\nPushed to test as commit 9f8e7d6c.\n`;
+      expect(stateOf(done, { live: [resumer] })).toMatchObject({ state: "built", sha: "9f8e7d6c" });
+      // A placeholder quoted beside the commit named by the word is no draft (/code-review).
+      const quoted = `${building}## Built, 3 December 2026\n\nPushed to test as commit 1a2b3c4d. A placeholder (\`@@SHA@@\`) is a draft.\n`;
+      expect(stateOf(quoted.replace(/## Building[^\n]*\n\n/, ""), { live: [] })).toMatchObject({
+        state: "built",
+        sha: "1a2b3c4d",
+      });
+      // A refresh, a topic, no pull request or a push refused land with no
+      // commit to name, and are built with the Building line still in (/code-review).
+      for (const line of [
+        "Refreshed pull requests #3 and #4.",
+        "On topic three-ways, its pull request opens later.",
+        "No pull request: the topic's branch is gone.",
+        "Not pushed: gh is missing.",
+      ])
+        expect(
+          stateOf(unnamed.replace("The reviews ran; the commit follows.", line), { live: [id] })
+            .state,
+        ).toBe("built");
+      // A stuck plan's "Built" written under its Handing over section is built (Codex C7).
+      const stuck = `# A plan\n\n## Handing over, 3 December 2026\n\nStep in hand: 2\n\nPlan only, 3 December 2026, for Javi.\n\n## Built, 3 December 2026\n\nNeeds a decision: this plan was handed over twice at step 2.\n`;
+      expect(stateOf(stuck, { live: [] }).state).toBe("built");
+      // The planner is not told a draft is built (Codex C8).
+      expect(whoTook(placeholder, [{ sessionId: id, name: "Executor 581" }])).toBe(
+        "Executor 581 [58100000] on 3 December 2026",
+      );
+      expect(whoTook(named)).toBe("built, commit 1a2b3c4d");
     });
 
     it("reads a brief with a Planning line still as a brief, and keeps a plan's Building it", () => {
@@ -2414,6 +2505,39 @@ describe("plan-queue", () => {
       expect(out).not.toMatch(/\nReady[^]*resumed\.md/);
     } finally {
       rmSync(join(repo, "plans", "resumed.md"), { force: true });
+    }
+  });
+
+  // plans/retired-mid-build-hands-over.md: when an executor has drafted its
+  // "Built" with a placeholder, then plans lists the plan under Building, and
+  // once handed over as handed over, never under Built.
+  it("lists a plan with a draft Built under Building with its executor, never as built", () => {
+    const session = "58100000-2222-3333-4444-555555555555";
+    mkdirSync(join(repo, "plans"), { recursive: true });
+    const file = join(repo, "plans", "drafted.md");
+    writeFileSync(
+      file,
+      `# Drafted\n\n## Building, 3 December 2026, session ${session}\n\nPlan only, 26 October 2026.\n\n## Built, 3 December 2026\n\nPushed to test as commit @@SHA@@.\n`,
+    );
+    const live = [{ sessionId: session, name: "Executor 581", status: "busy", cwd: repo }];
+    try {
+      const out = listWith(live);
+      expect(out).toMatch(/\nBuilding\n  plans\/drafted\.md +Executor 581, since 3 December 2026/);
+      expect(out).not.toMatch(/\nBuilt[^]*drafted\.md/);
+      writeFileSync(
+        file,
+        retiredEdit(readFileSync(file, "utf8"), {
+          sessionId: session,
+          branch: "three-ways",
+          tree: "executor-2",
+          day: "3 December 2026",
+        }),
+      );
+      const handed = listWith(live);
+      expect(handed).toMatch(/\n  plans\/drafted\.md +Plan only, 26 October, handed over, resume/);
+      expect(handed).not.toMatch(/\nBuilt[^]*drafted\.md/);
+    } finally {
+      rmSync(file, { force: true });
     }
   });
 
@@ -19837,6 +19961,105 @@ describe("several executors build at once", () => {
       rmSync(stateFile(other), { force: true });
     }
   });
+
+  // plans/retired-mid-build-hands-over.md: when the Stop hook retires a session
+  // whose Building line still holds a plan (here one the listing no longer
+  // shows, so the hook reads no plan of its), then the plan's Handing over
+  // section is written, with the branch, the worktree, the unpushed commits
+  // and the uncommitted files, before the executor started next in that
+  // worktree is given it to resume; and when the section cannot be written,
+  // the session is not retired and nothing is started.
+  it(
+    "a session retired at a stop with its Building line standing hands its plan over before the next executor starts in its worktree",
+    { timeout: 60_000 },
+    () => {
+      const one = pool(
+        "Retire",
+        {
+          "held.md": plan("Held", "Change src/held.js."),
+          "next.md": plan("Next", "Change src/next.js."),
+        },
+        "executors: 1\n",
+      );
+      expect(one.queue(["start", "plans/held.md"])).toContain(
+        "Retire Executor 1 (lab) was started on: plans/held.md, in executor-1.",
+      );
+      const [row] = one.read();
+      const id = row.sessionId;
+      one.building("held.md", id);
+      const file = join(one.dir, "plans", "held.md");
+      writeFileSync(
+        file,
+        `${readFileSync(file, "utf8")}\n## Built, 3 December 2026\n\nPushed to test as commit @@SHA@@.\n`,
+      );
+      g(one.tree(1), "switch", "-q", "-c", "held-work");
+      writeFileSync(join(one.tree(1), "held.js"), "1\n");
+      g(one.tree(1), "add", "held.js");
+      g(one.tree(1), "commit", "-q", "-m", "WIP: the held work");
+      writeFileSync(join(one.tree(1), "fix.js"), "2\n");
+      const transcript = join(one.dir, "held.jsonl");
+      writeFileSync(
+        transcript,
+        `${JSON.stringify({
+          type: "assistant",
+          timestamp: new Date().toISOString(),
+          message: { usage: { input_tokens: 10, cache_read_input_tokens: 470_000 } },
+        })}\n`,
+      );
+      writeFileSync(stateFile(id), JSON.stringify({ agent: "executor" }));
+      // The listing no longer shows it, so its Building line reads stale.
+      one.write([]);
+      const stop = () =>
+        one.queue(["stop"], {
+          session_id: id,
+          agent_type: "executor",
+          cwd: one.tree(1),
+          transcript_path: transcript,
+        });
+      try {
+        // The plan cannot be written: not retired, nothing started, and the
+        // stop held for the session to write the section (/code-review).
+        if (process.getuid?.() !== 0) {
+          chmodSync(join(one.dir, "plans"), 0o555);
+          let refused = "";
+          try {
+            refused = stop();
+          } finally {
+            chmodSync(join(one.dir, "plans"), 0o755);
+          }
+          expect(JSON.parse(refused)).toMatchObject({ decision: "block" });
+          expect(JSON.parse(refused).reason).toContain(
+            "Not retired yet: the hand-over of plans/held.md could not be written",
+          );
+          expect(one.read()).toEqual([]);
+          expect(JSON.parse(readFileSync(stateFile(id), "utf8")).retired).not.toBe(true);
+          expect(readFileSync(file, "utf8")).not.toContain("## Handing over");
+        }
+        const said = stop();
+        const text = readFileSync(file, "utf8");
+        expect(text).not.toContain("## Building,");
+        expect(text).toContain(
+          `## Handing over, ${today()}, retired by the Stop hook\n\nStep in hand: unknown, session ${id} was retired at a stop (its context is 470k tokens`,
+        );
+        expect(text).toContain("on branch `held-work` in worktree `executor-1`");
+        expect(text).toMatch(/Commits not pushed:\n\n- [0-9a-f]{7,} WIP: the held work\n/);
+        expect(text).toContain("- `?? fix.js`");
+        // After the header paragraph, as every hand-over goes, and the draft renamed.
+        expect(text.indexOf("## Handing over")).toBeLessThan(text.indexOf('## Draft of "Built"'));
+        expect(text).not.toMatch(/^## Built/m);
+        // Started next in executor-1, on the handed plan, to resume it there.
+        expect(said).toContain("Retired: its context is 470k tokens");
+        expect(said).toContain("was started on: plans/held.md");
+        const [next] = one.read();
+        expect(realpathSync(next.cwd)).toBe(realpathSync(one.tree(1)));
+        expect(one.queue(["list"])).toMatch(/plans\/held\.md[^\n]*(?:handed|Retire Executor)/);
+        // The uncommitted file is still there for it.
+        expect(existsSync(join(one.tree(1), "fix.js"))).toBe(true);
+      } finally {
+        rmSync(stateFile(id), { force: true });
+      }
+    },
+  );
 
   // plans/start-output-per-start.md: a start reads its own output, never another's.
   it("two overlapping starts each read their own output", { timeout: 60_000 }, async () => {

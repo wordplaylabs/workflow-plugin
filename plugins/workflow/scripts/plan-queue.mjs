@@ -650,6 +650,78 @@ const BUILT_DAY = /^## Built(?:, ([^\n]+))?/m;
 const BUILT_SECTION = /^## Built(?:,|\s*$)/m;
 
 /**
+ * A Built section's commit: the hash written after "commit", in any case and
+ * at git's short length of seven or more, in the section's opening
+ * paragraph, where the executor says how the plan landed, else anywhere in
+ * the section; else the opening paragraph's first hash that is no session
+ * id, Actions run or issue: the word after `session` or `run`, a whole UUID,
+ * anything in brackets or a link, and a number after `#` are never a commit.
+ * Cut to eight, in git's lower case; "" with none.
+ */
+function builtCommit(section) {
+  const paragraph =
+    section
+      .split("\n")
+      .slice(1)
+      .join("\n")
+      .trim()
+      .split(/\n\s*\n/)[0] || "";
+  const named = NAMED_COMMIT.exec(paragraph) || NAMED_COMMIT.exec(section);
+  const loose = /(?<!#)\b[0-9a-f]{7,40}\b/i.exec(
+    paragraph
+      .replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, " ")
+      .replace(/\b(?:session|run):?\s+`?[0-9a-f-]{4,}\b`?/gi, " ")
+      .replace(/\[[^\]\n]*\]|\bhttps?:\/\/\S+/g, " "),
+  );
+  return (named ? named[1] : (loose?.[0] ?? "")).slice(0, 8).toLowerCase();
+}
+
+/**
+ * **A plan landed by pull request** (`land: pull-request`) names it, on the
+ * first line of its Built section or on the line a topic's later opening
+ * adds; 0 with none.
+ */
+function builtPull(section) {
+  return Number(/^Pull request #(\d+)/m.exec(section)?.[1] || 0);
+}
+
+/** A commit a Built section names by the word: "commit 1a2b3c4". */
+const NAMED_COMMIT = /\bcommit\s+`?([0-9a-f]{7,40})\b/i;
+/** A placeholder an agent writes to fill in later, `@@SHA@@`. */
+const PLACEHOLDER = /@@[^@\s]*@@/;
+/** The lines of a Built section that land a plan with no commit of its own to name. */
+const LANDED_WITHOUT_COMMIT = /^(?:Refreshed\b|No pull request: |On topic |Not pushed: )/m;
+
+/**
+ * **A draft "Built" is no Built** (plans/retired-mid-build-hands-over.md): a
+ * Built section holding a placeholder still to fill and naming no commit by
+ * the word nor a pull request, or one that names no commit, no pull request
+ * and no other landing while the plan's Building line stands, is the
+ * executor's draft of its record, written before the commit it is waiting to
+ * name; its plan is still taken. A hand-over the queue writes renames its
+ * heading (`handOverEdit`), so it stays no Built once the Building line is
+ * out and a Resumed heading is in. A Handing over or Resumed heading alone
+ * makes no Built a draft: a stuck plan's "Built" is written under them
+ * (Codex C5, C7).
+ */
+export function draftBuilt(text = "") {
+  const section = sectionAfter(text, /^## Built/m);
+  if (!section) return false;
+  // A commit named by the word, or a pull request, is the record whatever
+  // else the section quotes (/code-review).
+  if (NAMED_COMMIT.test(section) || builtPull(section)) return false;
+  if (PLACEHOLDER.test(section)) return true;
+  // A refresh, a topic, no pull request to open or a push refused land
+  // with no commit to name (/code-review).
+  if (LANDED_WITHOUT_COMMIT.test(section)) return false;
+  const stands = /^## Building, [^,\n]+, session [^\s,]+/m.test(text);
+  return stands && !builtCommit(section);
+}
+
+/** The heading a hand-over gives a draft "Built", which the queue reads as no Built. */
+export const DRAFT_BUILT = '## Draft of "Built"';
+
+/**
  * **A Building or Planning line names its session by its id or a unique
  * start of it** (decisions.md#plan-state-in-file), as git reads a short
  * hash: `plans` prints ids at eight characters, so an agent copies them. The
@@ -738,34 +810,11 @@ export function stateOf(text, { mtime = 0, live = null } = {}) {
   // Dropped before built: nobody writes both, and the drop is the last word.
   if (dropped) return { ...plan, state: "dropped", ...dropped };
   const built = BUILT_DAY.exec(text);
-  if (built) {
-    // The commit is the hash written after "commit", in any case and at git's
-    // short length of seven or more: in the section's opening paragraph,
-    // where the executor says how the plan landed, else anywhere in the
-    // section; else the opening paragraph's first hash that is no session id,
-    // Actions run or issue: the word after `session` or `run`, a whole UUID,
-    // anything in brackets or a link, and a number after `#` are never a
-    // commit. Cut to eight, in git's lower case.
+  // A draft "Built" (`draftBuilt`) is read past: the plan is taken or handed over.
+  if (built && !draftBuilt(text)) {
     const section = sectionAfter(text, /^## Built/m);
-    const paragraph =
-      section
-        .split("\n")
-        .slice(1)
-        .join("\n")
-        .trim()
-        .split(/\n\s*\n/)[0] || "";
-    const commit = /\bcommit\s+`?([0-9a-f]{7,40})\b/i;
-    const named = commit.exec(paragraph) || commit.exec(section);
-    const loose = /(?<!#)\b[0-9a-f]{7,40}\b/i.exec(
-      paragraph
-        .replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, " ")
-        .replace(/\b(?:session|run):?\s+`?[0-9a-f-]{4,}\b`?/gi, " ")
-        .replace(/\[[^\]\n]*\]|\bhttps?:\/\/\S+/g, " "),
-    );
-    const sha = (named ? named[1] : (loose?.[0] ?? "")).slice(0, 8).toLowerCase();
-    // **A plan landed by pull request** (`land: pull-request`) names it, on
-    // the first line or on the line a topic's later opening adds.
-    const pr = Number(/^Pull request #(\d+)/m.exec(section)?.[1] || 0);
+    const sha = builtCommit(section);
+    const pr = builtPull(section);
     // The section's first line says how the plan landed when it was not by
     // a pull request: a fix pushed straight, or a topic waiting for one.
     const opening =
@@ -3188,6 +3237,52 @@ export function goneEdit(text, { sessionId, branch = "", tree = "", day = today(
   );
 }
 
+/**
+ * What the Stop hook writes into a plan its session still holds when it
+ * retires that session (plans/retired-mid-build-hands-over.md): a Handing
+ * over section in place of the Building line, naming the branch, the
+ * worktree, the commits no remote has and the files left uncommitted, so the
+ * executor started next in that worktree resumes the plan, its work there.
+ */
+export function retiredEdit(
+  text,
+  {
+    sessionId,
+    why = "",
+    branch = "",
+    tree = "",
+    commits = [],
+    commitsMore = 0,
+    commitsWhy = "",
+    files = [],
+    filesMore = 0,
+    day = today(),
+  },
+) {
+  const where = branch ? ` on branch \`${branch}\`${treeWords(tree)}` : "";
+  const list = (items, more) =>
+    [...items.map((item) => `- ${item}`), ...(more ? [`- and ${more} more, not listed`] : [])].join(
+      "\n",
+    );
+  const unpushed = !commits
+    ? `Commits not pushed: not read (${commitsWhy || "git could not say"}).`
+    : commits.length
+      ? `Commits not pushed:\n\n${list(commits, commitsMore)}`
+      : "Commits not pushed: none.";
+  const left = !files
+    ? "Files left uncommitted: not read (git could not say)."
+    : files.length
+      ? `Files left uncommitted in the worktree, as \`git status --porcelain\` gave them:\n\n${list(
+          files.map((file) => `\`${file}\``),
+          filesMore,
+        )}`
+      : "Files left uncommitted: none.";
+  return handOverEdit(
+    text,
+    `## Handing over, ${day}, retired by the Stop hook\n\nStep in hand: unknown, session ${sessionId} was retired at a stop${why ? ` (${why})` : ""}${where} in the middle of its work. Read the branch's commits for what it did; a "Built" section written before the commit is kept as \`${DRAFT_BUILT}\`, to write the record from.\n\n${unpushed}\n\n${left}\n`,
+  );
+}
+
 /** **A hand-over names its worktree**, after the branch. */
 function treeWords(tree) {
   return tree ? ` in worktree \`${tree}\`` : "";
@@ -3200,6 +3295,9 @@ function treeWords(tree) {
  * header found, in its place.
  */
 function handOverEdit(text, section) {
+  // A draft "Built" is renamed, its date kept, so no one reads it as built
+  // once the Building line is out (plans/retired-mid-build-hands-over.md).
+  if (draftBuilt(text)) text = text.replace(/^## Built\b/m, DRAFT_BUILT);
   const building = /^## Building, [^\n]*(?:\n[ \t]*(?=\n))?\n?/m;
   const lines = text.replace(building, "").split("\n");
   const [header, at] = headerEnd(lines, PLAN_HEADER);
@@ -8532,7 +8630,8 @@ export function landsWords(lands) {
  * "built, on topic <name>" for a topic waiting); "" when nothing took it.
  */
 export function whoTook(text = "", live = null) {
-  if (BUILT_SECTION.test(text)) {
+  // A draft "Built" (`draftBuilt`) is no Built: its executor still has the plan (Codex C8).
+  if (BUILT_SECTION.test(text) && !draftBuilt(text)) {
     const built = stateOf(text);
     if (built?.refresh) return "built, a refresh";
     if (built?.pr) return `built, pull request #${built.pr}`;
@@ -8674,7 +8773,7 @@ export function plannerContext(state, live = null, textOf = planText, options = 
     if (!text) return `${path} is no longer in plans/.`;
     const dropped = droppedOf(text);
     if (dropped) return droppedWords({ path, ...dropped });
-    if (BUILT_SECTION.test(text)) return `${path} is ${whoTook(text, live)}.`;
+    if (BUILT_SECTION.test(text) && !draftBuilt(text)) return `${path} is ${whoTook(text, live)}.`;
     if (planTaken(text))
       return `${path} was taken by ${whoTook(text, live)}: it is the executor's.`;
     const yours = `${path} is in the queue and still yours.`;
@@ -9140,6 +9239,132 @@ const IN_CHECKOUT =
 /** The worktree a hook's session works in, from its `cwd`; the root when it is none. */
 function sessionTree(input) {
   return treeOf(input?.cwd, worktrees())?.path || root;
+}
+
+/**
+ * **A plan the retired session still holds is handed over first**
+ * (plans/retired-mid-build-hands-over.md): each plan not built, dropped or
+ * handed, and taken by no other live session (Codex C3), whose Building
+ * line, or a Resumed heading with no hand-over after it, names `sessionId`,
+ * live or not, gets `retiredEdit`'s section, from its text read again just
+ * before the write (Codex C1), with the commits no remote has and the files
+ * `git status` lists in the session's worktree. Every section is written,
+ * each by a file beside the plan renamed over it, or none is: one that
+ * fails puts the ones written back (Codex C2, /code-review). `{paths,
+ * failed}`: the plans handed, to start first, but one stuck by its
+ * hand-overs, which an executor's stop sends to the assistant (Codex C6);
+ * and the words for a section that could not be written, "" when all were.
+ */
+function handOverHeld(plans, sessionId, input, why, live = null) {
+  const holds = (text, state) =>
+    Boolean(state) &&
+    !["built", "dropped", "handed"].includes(state.state) &&
+    !(state.state === "building" && !sameSession(state.session, sessionId)) &&
+    takingLines(text).some((line) => sameSession(line.id, sessionId));
+  const held = plans.filter((p) => holds(p.text, p));
+  if (!held.length) return { paths: [], failed: "" };
+  const where = { sessionId, why, ...workLeft(input) };
+  const edits = [];
+  try {
+    for (const plan of held) {
+      const before = readFileSync(plan.file, "utf8");
+      if (!holds(before, stateOf(before, { live }))) continue;
+      edits.push({ plan, before, after: retiredEdit(before, where) });
+    }
+  } catch (error) {
+    return { paths: [], failed: `a plan could not be read again (${firstLine(error)})` };
+  }
+  const written = [];
+  for (const edit of edits) {
+    try {
+      replaceFile(edit.plan.file, edit.after);
+      written.push(edit);
+    } catch (error) {
+      for (const done of written) {
+        try {
+          replaceFile(done.plan.file, done.before);
+        } catch {
+          // Left handed: a later stop reads it so.
+        }
+      }
+      return {
+        paths: [],
+        failed: `the hand-over of ${edit.plan.path} could not be written (${firstLine(error)})`,
+      };
+    }
+  }
+  return {
+    paths: written.filter((one) => !stateOf(one.after).stuck).map((one) => one.plan.path),
+    failed: "",
+  };
+}
+
+/** An error's first line. */
+function firstLine(error) {
+  return String(error?.message || error).split("\n")[0];
+}
+
+/** `text` written to a file beside `path`, then renamed over it, so a failed write leaves it whole. */
+function replaceFile(path, text) {
+  const temp = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(temp, text);
+    renameSync(temp, path);
+  } catch (error) {
+    rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
+/** Most commits and files a hand-over lists; the rest are counted. */
+const LEFT_MAX = { commits: 20, files: 40 };
+
+/**
+ * **What a retired session left in its worktree**, for its hand-over: the
+ * branch, the worktree's name, the commits no remote branch has and the
+ * lines of `git status --porcelain`, each a list or null when git could not
+ * say (Codex C9), with how many past `LEFT_MAX` were left out. The worktree
+ * is the executor's by its number when the hook's folder is outside it
+ * (Codex C4). With no remote branch at all, every commit is in none, so the
+ * commits are not told apart (/code-review).
+ */
+function workLeft(input) {
+  const n = executorNumber(input);
+  const own = treeOf(input?.cwd, worktrees());
+  const path =
+    own && numberOf(own.path)
+      ? own.path
+      : n && existsSync(executorTree(n))
+        ? executorTree(n)
+        : sessionTree(input);
+  const read = (args) => {
+    try {
+      return execFileSync("git", args, {
+        cwd: path,
+        encoding: "utf8",
+        timeout: 8000,
+        stdio: ["ignore", "pipe", "ignore"],
+      })
+        .split("\n")
+        .filter(Boolean);
+    } catch {
+      return null;
+    }
+  };
+  const remotes = read(["for-each-ref", "--count=1", "refs/remotes"]);
+  const commits = remotes?.length
+    ? read(["log", "--format=%h %s", "HEAD", "--not", "--remotes"])
+    : null;
+  const files = read(["status", "--porcelain"]);
+  return {
+    branch: branchOf(path),
+    tree: numberOf(path) ? `executor-${numberOf(path)}` : "",
+    commits: commits && commits.slice(0, LEFT_MAX.commits),
+    commitsMore: commits ? Math.max(0, commits.length - LEFT_MAX.commits) : 0,
+    commitsWhy: remotes && !remotes.length ? "no remote branch to compare with" : "",
+    files: files && files.slice(0, LEFT_MAX.files),
+    filesMore: files ? Math.max(0, files.length - LEFT_MAX.files) : 0,
+  };
 }
 
 /**
@@ -10131,11 +10356,35 @@ function hook(mode, input) {
       hookOutput("Stop", decision.context);
       return;
     }
-    const paths = decision.handover ? [decision.handover.path] : decision.paths;
+    const why = decision.handover ? `${decision.handover.path} was handed over` : decision.why;
+    // **A plan the retired session still holds is handed over first**
+    // (plans/retired-mid-build-hands-over.md), before its worktree goes to the
+    // executor started next, which resumes it there: no start until it is written.
+    const kept = handOverHeld(plans, sessionId, input, why, liveIds(live));
+    const paths = [
+      ...new Set([
+        ...kept.paths,
+        ...(decision.handover ? [decision.handover.path] : decision.paths),
+      ]),
+    ];
+    // Not written: the session is not retired, so nothing is started in its
+    // worktree, and its stop is held for it to write the section; its next
+    // stop reads the plan handed. A stop already held once passes, told.
+    if (kept.failed) {
+      if (waiting.length) unclaim(waiting[0].path, sessionId);
+      const words = `Not retired yet: ${kept.failed}. Write its "Handing over" section by the agent file's "Going on" (the step in hand, the branch, the worktree, what is not committed), then stop.`;
+      if (!input.stop_hook_active) {
+        process.stdout.write(JSON.stringify({ decision: "block", reason: words }));
+        return;
+      }
+      armEnd(sessionId, live);
+      armWarm(sessionId, live, { keep: false });
+      hookOutput("Stop", words);
+      return;
+    }
     release(sessionId);
     state.retired = true;
     writeJson(statePath, state);
-    const why = decision.handover ? `${decision.handover.path} was handed over` : decision.why;
     const said = start(paths, { replace: sessionId, why });
     armEnd(sessionId, live);
     armWarm(sessionId, live, { keep: false });

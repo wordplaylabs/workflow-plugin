@@ -47,6 +47,7 @@ import {
   refreshLater,
   costCommand,
   hookRun,
+  loadLine,
   sharedTokens,
   lastFreshLines,
   tiredFor,
@@ -19601,9 +19602,9 @@ describe("several executors build at once", () => {
    * **A heavy step takes a slot**: `plans hold` started in the background in a
    * pool, its command a shell line that appends its start and end to one log.
    */
-  const holding = (front: string) => {
-    const one = pool("Hold", {}, `executors: 3\n${front}`);
-    const log = join(one.dir, "steps.log");
+  const holding = (front: string, name = "Hold", log = "") => {
+    const one = pool(name, {}, `executors: 3\n${front}`);
+    log ||= join(one.dir, "steps.log");
     const lines = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
     const hold = (
       tag: string,
@@ -19797,6 +19798,228 @@ describe("several executors build at once", () => {
     expect(listed).toMatch(
       /\nbrowser: 1 of 1 taken \(executor 2, since \d\d:\d\d\), 1 waiting \(executor 3, since \d\d:\d\d\)\n/,
     );
+  });
+
+  // plans/resources-and-time-to-done.md: `machine` is every project's, one slot in the data folder.
+  it("a step waits for the machine's slot while another project's step holds it", async () => {
+    const shared = { WORKFLOW_DATA: temp("machine-data-") };
+    const acme = holding("", "Acme");
+    const workflow = holding("", "Workflow", acme.log);
+    // Long enough for the list to be read under load while it holds.
+    const a = acme.hold("a", ["machine"], {
+      seconds: 10,
+      extra: { ...shared, WORKFLOW_EXECUTOR: "2" },
+    });
+    await acme.until(() => acme.lines().includes("start a"));
+    const b = workflow.hold("b", ["machine"], { extra: { ...shared, WORKFLOW_EXECUTOR: "1" } });
+    await acme.until(() =>
+      existsSync(join(shared.WORKFLOW_DATA, `executor.wait.machine.${b.child.pid}.json`)),
+    );
+    // This project's own executors 1 and 2: the other project's executor 2 is not this one's.
+    workflow.write(
+      [1, 2].map((n) => ({
+        sessionId: `machine-${n}`,
+        name: `Workflow Executor ${n} (lab)`,
+        kind: "background",
+        status: "busy",
+        cwd: workflow.tree(n),
+      })),
+    );
+    const listed = workflow.queue(["list"], {}, shared);
+    await Promise.all([a.done, b.done]);
+    expect(listed).toMatch(
+      /\n  1  Workflow Executor 1 \(lab\) \[[^\]]+\], busy, [^\n]*, waiting for machine\n/,
+    );
+    expect(listed).toMatch(
+      /\n  2  Workflow Executor 2 \(lab\) \[[^\]]+\], busy(?:(?!running machine)[^\n])*\n/,
+    );
+    expect(acme.lines()).toEqual(["start a", "end a", "start b", "end b"]);
+    expect(listed).toMatch(
+      /\nmachine: 1 of 1 taken \(executor 2 in Acme, since \d\d:\d\d\), 1 waiting \(executor 1 in Workflow, since \d\d:\d\d\)\n/,
+    );
+    expect(listed).not.toContain("running machine");
+    expect((await b.done).err).toMatch(
+      /^Waiting for machine: 1 of 1 taken \(executor 2 in Acme, since \d\d:\d\d\), 0 ahead\.\n/,
+    );
+    // Nothing of the machine's is in either checkout.
+    for (const one of [acme, workflow])
+      expect(readdirSync(join(one.dir, ".claude")).filter((f) => f.includes(".machine."))).toEqual(
+        [],
+      );
+  });
+
+  it("gives the machine one slot whatever the project file says", async () => {
+    const one = holding("resources:\n  machine: 3\n");
+    const extra = { WORKFLOW_DATA: temp("machine-one-") };
+    // Long enough that a second slot, were there one, would start b before a ends under load.
+    const a = one.hold("a", ["machine"], { seconds: 8, extra });
+    await one.until(() => one.lines().includes("start a"));
+    const b = one.hold("b", ["machine"], { extra });
+    await Promise.all([a.done, b.done]);
+    expect(one.lines()).toEqual(["start a", "end a", "start b", "end b"]);
+  });
+
+  it("plans says the load when it is over twice the cores, and nothing at or under it", () => {
+    expect(loadLine({ load: 101.4, cores: 4 })).toBe(
+      "The load average is 101 on 4 cores over the last five minutes. Above twice the cores (8 here), tests time out. A heavy command (a test run, a browser run) waits its turn when it is run as: plans hold machine -- <command>",
+    );
+    expect(loadLine({ load: 8, cores: 4 })).toBe("");
+    expect(loadLine({ load: 0.5, cores: 4 })).toBe("");
+    expect(loadLine({ load: 8.2, cores: 4 })).toContain("The load average is 8 on 4 cores");
+    const one = pool("Load", {});
+    expect(one.queue(["list"], {}, { WORKFLOW_LOAD: "10000", WORKFLOW_LIVE: "[]" })).toContain(
+      "\nThe load average is 10000 on ",
+    );
+    expect(one.queue(["list"], {}, { WORKFLOW_LIVE: "[]" })).not.toContain("The load average");
+  });
+
+  it("plans times counts a build from its Building line to its first push", () => {
+    const one = pool("Times", {});
+    const folder = join(
+      process.env.WORKFLOW_PROJECTS as string,
+      one.dir.replace(/[^a-zA-Z0-9]/g, "-"),
+    );
+    mkdirSync(folder, { recursive: true });
+    const at = (h: number, m: number, sec = 0) => new Date(2026, 11, 1, h, m, sec).toISOString();
+    /** A transcript of tool calls: each `[name, input, from, to, output, failed?]`. */
+    const transcript = (id: string, calls: [string, object, string, string, string, boolean?][]) =>
+      writeFileSync(
+        join(folder, `${id}.jsonl`),
+        calls
+          .flatMap(([name, input, from, to, output, failed = false], i) => [
+            {
+              timestamp: from,
+              message: { content: [{ type: "tool_use", id: `${id}-${i}`, name, input }] },
+            },
+            {
+              timestamp: to,
+              message: {
+                content: [
+                  {
+                    type: "tool_result",
+                    tool_use_id: `${id}-${i}`,
+                    content: output,
+                    is_error: failed,
+                  },
+                ],
+              },
+            },
+          ])
+          .map((line) => JSON.stringify(line))
+          .join("\n"),
+      );
+    const plan = (name: string) => join(one.dir, "plans", name);
+    // Its Building line written with Edit; a grep and a dry run that name a push, two shell
+    // commands at once, a Building line taken out and one refused, a refused push, then one that went.
+    transcript("edit", [
+      [
+        "Edit",
+        {
+          file_path: plan("a.md"),
+          old_string: "# A\n",
+          new_string: "# A\n\n## Building, 1 December 2026, session edit\n",
+        },
+        at(10, 0),
+        at(10, 0, 1),
+        "ok",
+      ],
+      ["Read", { file_path: plan("a.md") }, at(10, 5), at(10, 5, 3), "# A"],
+      ["Bash", { command: "npm test" }, at(10, 10), at(10, 30), "passed"],
+      ["Bash", { command: "npm run lint" }, at(10, 15), at(10, 25), "passed"],
+      [
+        "Bash",
+        { command: "grep -n 'git push' docs/push.md" },
+        at(10, 31),
+        at(10, 31),
+        "12: git push",
+      ],
+      [
+        "Bash",
+        { command: "git push --dry-run origin a" },
+        at(10, 32),
+        at(10, 32),
+        "To x\n   1..2  a -> a",
+      ],
+      [
+        "Edit",
+        {
+          file_path: plan("c.md"),
+          old_string: "## Building, 30 November 2026, session old\n",
+          new_string: "## Handing over, 1 December 2026\n",
+        },
+        at(10, 33),
+        at(10, 33),
+        "ok",
+      ],
+      [
+        "Edit",
+        {
+          file_path: plan("d.md"),
+          old_string: "# D\n",
+          new_string: "# D\n\n## Building, 1 December 2026, session edit\n",
+        },
+        at(10, 34),
+        at(10, 34),
+        "refused by a hook",
+        true,
+      ],
+      [
+        "Bash",
+        { command: "git push origin a" },
+        at(10, 40),
+        at(10, 40),
+        " ! [rejected]        a -> a (fetch first)",
+      ],
+      [
+        "Bash",
+        { command: "git push origin a" },
+        at(10, 50),
+        at(10, 50),
+        "To example.com:x.git\n   1..2  a -> a",
+      ],
+      ["Bash", { command: "git push origin a" }, at(11, 50), at(11, 50), "Everything up-to-date"],
+    ]);
+    // Its Building line written by a shell command, and never pushed.
+    transcript("shell", [
+      [
+        "Bash",
+        { command: `printf '## Building, 1 December 2026, session shell\\n' >> ${plan("b.md")}` },
+        at(12, 0),
+        at(12, 0, 1),
+        "",
+      ],
+      ["Bash", { command: "npm test" }, at(12, 1), at(12, 11), "passed"],
+    ]);
+    const times = (...args: string[]) =>
+      spawnSync("node", [join(here, "plan-queue.mjs"), "times", ...args], {
+        env: one.env,
+        encoding: "utf8",
+      });
+    expect(times("--since", "2026-12-01", "--until", "2026-12-01").stdout.split("\n")).toEqual([
+      "Plans whose build started from 1 December to 1 December, both days included: 2. 1 was pushed by the session that started them; 1 was not (passed to another session, or not pushed yet).",
+      "For those 1, from the start of the build to its first push: median 50 minutes, shortest 50, longest 50.",
+      "Of the time of those 1 builds added together, from start to push: 40% while the session waited on a shell command, 60% otherwise (the model's own turns, and waits for a command left running in the background or for an agent the session started).",
+      "In those 1 builds, one file read took 3 seconds at the median, the time of the plugin's hooks (the scripts it runs at each tool call) included; nine reads in ten took under 4 seconds.",
+      "",
+    ]);
+    expect(times("--since", "2026-11-01", "--until", "2026-11-02").stdout).toBe(
+      "No plan's build started from 1 November to 2 November, both days included, in this project's sessions.\n",
+    );
+    const wrong = times("--from", "2026-12-01");
+    expect(wrong.status).toBe(2);
+    expect(wrong.stderr.split("\n")[0]).toBe('plans: unknown option "--from"');
+    expect(times("--since", "1 December").status).toBe(2);
+    expect(times("--since", "2026-02-30").status).toBe(2);
+  });
+
+  it("plans check says a number given to machine is not read", () => {
+    const one = pool("Machine", {}, "resources:\n  machine: 2\n  browser: 1\n");
+    // Said, and no fault: the line changes nothing.
+    const said = one.queue(["check"]);
+    expect(said).toContain(
+      "The line machine: 2 under resources in .claude/workflow.md has no effect: this computer has one machine slot, shared by every project on it, whatever a project's file says.",
+    );
+    expect(said).not.toContain("browser");
   });
 
   it("plans check says a resources value that is no whole number of 1 or more", () => {

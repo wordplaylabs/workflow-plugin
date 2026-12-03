@@ -304,7 +304,7 @@ deny:                     # MCP tools an agent here may never call, by agent
     - "mcp__server__write_.*"
 form: compact             # one chat decides and builds; omit for the full queue
 executors: 2              # how many executors build at once, each in its own worktree; omit for one
-resources:                # heavy steps only so many executors run at once; a step takes a slot with plans hold
+resources:                # heavy steps only so many executors run at once; a step takes a slot with plans hold; `machine`, one slot for the whole machine, is every project's without a line here
   browser: 1
 reuse: 200000             # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts
 daily: /file-reports      # a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
@@ -660,16 +660,29 @@ step of **Before the push** takes one by running as `plans hold
 frees the slot when it ends or its process dies. How many executors
 write code is `executors`; how many run a heavy step at once is the
 resource's number, so the first can be more than the machine runs of
-the second. The executor that built a plan runs its checks and
-reviews and fixes what they find: the reviews read, each in a
-context of its own, and take no slot. From 24 November a word
+the second. A resource named `machine` is the machine's own, there
+without a line in the project file: one slot, whatever number a project
+file gives it, its record of who holds it kept in the plugin's data
+folder (the one Claude Code keeps for the plugin outside any checkout),
+so every queue that the same user runs on that machine shares it, and
+a test run, a build or a browser run written `plans hold machine --
+<command>` never runs beside another one so written, of this project or
+another. `plans` says the load average over the last five minutes when
+it is over twice the machine's cores, and `plans times` how long builds
+took from their Building line to their push. The executor that built a
+plan runs its checks and reviews and fixes what they find: the reviews
+read, each in a context of its own, and take no slot. From 24 November a word
 `plans` does not know exits 2, so a step written for a newer copy
 fails on an older one rather than passing having run nothing; a copy
-from before then still passes it. (decisions.md#resource-slots)
+from before then still passes it. (decisions.md#resource-slots,
+decisions.md#machine-slot)
 
 **A push is not waited on.** The executor runs the project's checks
 once, under **Before the push**, pushes and starts the next plan: it
-watches no pull request's checks, which repeat them. A run that fails
+watches no pull request's checks, which repeat them. Where a pull
+request's checks run a suite whole, the project file's **Before the
+push** is written to run only the tests of what the change touched.
+A run that fails
 on a pull request of the queue's own, whatever set it off, reaches the
 assistant by the app's webhook, as `failed` in `plans/github/<n>.md`: it reads the
 failed log and the diff, reruns the failed jobs once when the diff

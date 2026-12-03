@@ -19,8 +19,10 @@ ui:
 
 ## While working
 
-`npm test` for the hooks (`test/hooks.test.ts`), run after each change to
-a script; `claude plugin validate plugins/workflow` after a
+The cases of what the change touches, by name, after each change to a
+script: `npx vitest run test/hooks.test.ts -t "<the case's name>"` (or
+`test/plugin.test.ts`), the whole `npm test` only once, before the push;
+`claude plugin validate plugins/workflow` after a
 change to an agent file, the manifest or the hooks;
 `node plugins/workflow/bin/plans check` after a change to
 `docs/decisions.md`.
@@ -39,8 +41,8 @@ workflow's own words. Its line goes in "Built".
 
 ## Before the push
 
-`npm run format`, `npm test`, `npm run validate`. No screenshots: nothing
-here is a screen.
+`npm run format`, `plans hold machine -- npm test`, `npm run validate`.
+No screenshots: nothing here is a screen.
 
 ## After the push
 

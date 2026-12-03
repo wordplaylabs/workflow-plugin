@@ -517,13 +517,17 @@ export const RESOURCE_NAME = /^[a-z0-9-]+$/;
  * The `resources` key as a map of a name to its slots, a whole number of 1 or
  * more each; a value that is no such number is left out, which `plans check`
  * says, and the name then has one slot as any name the file does not give.
+ * `machine` is left out whatever its value: the machine's one slot is every
+ * project's, so no project file changes it (decisions.md#machine-slot).
  */
 export function resourcesOf(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   return Object.fromEntries(
     Object.entries(value).flatMap(([name, written]) => {
       const one = slotsWritten(written);
-      return RESOURCE_NAME.test(name) && /^[1-9][0-9]*$/.test(one) ? [[name, Number(one)]] : [];
+      return name !== "machine" && RESOURCE_NAME.test(name) && /^[1-9][0-9]*$/.test(one)
+        ? [[name, Number(one)]]
+        : [];
     }),
   );
 }

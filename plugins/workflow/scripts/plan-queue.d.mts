@@ -471,6 +471,8 @@ export function costCommand(
     write?: (text: string) => void;
   },
 ): void;
+/** `plans`' line when the five-minute load is over twice the cores, else "". */
+export function loadLine(options?: { load?: number; cores?: number }): string;
 export function sessionUsage(transcriptPath: string): SessionUsage | null;
 export function decideEnd(facts: {
   row: LiveRow | null;

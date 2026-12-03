@@ -71,7 +71,7 @@ import {
   appendFileSync,
 } from "node:fs";
 import { connect } from "node:net";
-import { constants, homedir, tmpdir } from "node:os";
+import { availableParallelism, constants, homedir, loadavg, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentsChoice, catalogueFiles, paragraphs, shellWrites, untiered } from "./turn-audit.mjs";
@@ -127,6 +127,7 @@ import {
 } from "./project.mjs";
 import { costWords, inputsOf, measure, measureFile, priceOf } from "./cost.mjs";
 import { briefPaths, noteSeen, seenIn, seenOf } from "./seen.mjs";
+import { isDay, timesOf, timesWords } from "./times.mjs";
 
 export { machine, owner };
 
@@ -6937,6 +6938,8 @@ export function list({ all = false, live, related = true, readers = null } = {})
       [`waiting for ${name}`, waiting],
     ])
       for (const one of ones) {
+        // Another project's executor of the same number holds the machine for its own project.
+        if (one.root && one.root !== root) continue;
         const rows = executorRows.filter((row) => one.executor && row.number === one.executor);
         const row = rows.find((each) => !each.retired) || rows[0];
         if (row) row.holding = [...(row.holding || []), words];
@@ -6950,6 +6953,8 @@ export function list({ all = false, live, related = true, readers = null } = {})
   const here = machine();
   out.push(`Plans on ${here.name}, ${today(now)} ${hhmm(now)}. ${executor}`);
   out.push(...resourceLines(holds));
+  const load = loadLine();
+  if (load) out.push(load);
   // **The planner line**: the queue's planners only.
   if (live)
     out.push(
@@ -12045,7 +12050,9 @@ export async function ghCommand(
  * its process dies. A name the file does not give has one slot, as Jenkins
  * makes a resource a lock names. A ticket is `executor.wait.<name>.<pid>.json`,
  * a slot `executor.hold.<name>.<k>.json`, both in the checkout's `.claude/`,
- * so every worktree's executor shares them.
+ * so every worktree's executor shares them. `machine` is every project's
+ * (decisions.md#machine-slot): one slot, its files in the plugin's data
+ * folder, so every queue of the person on the machine shares it.
  */
 const HOLD_POLL = 5000;
 /** The default wait for a slot, in minutes, and the exit when none came (EX_TEMPFAIL). */
@@ -12055,13 +12062,19 @@ const HOLD_GAVE_UP = 75;
 const HOLD_STALE = 60_000;
 const HOLD_FILE = /^executor\.(hold|wait)\.([a-z0-9-]+)\.([0-9]+)\.json$/;
 
+/** The resource every project has, with one slot that no project file changes. */
+const MACHINE = "machine";
+
+/** Where a resource's files are: the data folder for the machine's, else the checkout's `.claude/`. */
+const holdDir = (name) => (name === MACHINE ? data() : join(root, ".claude"));
+
 const holdFiles = {
-  guard: (name) => join(root, ".claude", `executor.hold.${name}.guard`),
-  slot: (name, k) => join(root, ".claude", `executor.hold.${name}.${k}.json`),
-  ticket: (name, pid) => join(root, ".claude", `executor.wait.${name}.${pid}.json`),
+  guard: (name) => join(holdDir(name), `executor.hold.${name}.guard`),
+  slot: (name, k) => join(holdDir(name), `executor.hold.${name}.${k}.json`),
+  ticket: (name, pid) => join(holdDir(name), `executor.wait.${name}.${pid}.json`),
 };
 
-/** How many may hold a resource at once: the project file's number, else one. */
+/** How many may hold a resource at once: the project file's number, else one (`machine` has none). */
 function slotsOf(name, resources = proj().resources) {
   return (Object.hasOwn(resources, name) && resources[name]) || 1;
 }
@@ -12089,23 +12102,29 @@ function heldAlive(one, touched) {
 
 /**
  * Every resource's slots taken and tickets waiting, oldest first, by name:
- * a Map of `{ slots: [{ k, pid, executor, at }], waiting: [{ pid, executor, at }] }`.
- * A file no one holds is left out, and removed when its resource is `drop`,
- * the one whose guard the caller holds.
+ * a Map of `{ slots: [{ k, pid, executor, project, root, at }], waiting: [{ pid,
+ * executor, project, root, at }] }`, the machine's read from the data folder,
+ * every project's, the rest from the checkout's. A file no one holds is left
+ * out, and removed when its resource is `drop`, the one whose guard the caller holds.
  */
 function holdsNow({ drop = "" } = {}) {
   const out = new Map();
-  let names = [];
-  try {
-    names = readdirSync(join(root, ".claude"));
-  } catch {
-    return out;
+  const files = [];
+  for (const [dir, ours] of [
+    [join(root, ".claude"), (name) => name !== MACHINE],
+    [data(), (name) => name === MACHINE],
+  ]) {
+    try {
+      for (const file of readdirSync(dir)) files.push([dir, file, ours]);
+    } catch {
+      // No such folder yet: nothing held there.
+    }
   }
-  for (const file of names) {
+  for (const [dir, file, ours] of files) {
     const match = HOLD_FILE.exec(file);
-    if (!match) continue;
+    if (!match || !ours(match[2])) continue;
     const [, kind, name, number] = match;
-    const path = join(root, ".claude", file);
+    const path = join(dir, file);
     const one = readJson(path);
     let touched = 0;
     try {
@@ -12131,19 +12150,23 @@ function holdsNow({ drop = "" } = {}) {
   return out;
 }
 
-/** "executor 2, since 11:02; pid 4242, since 11:03": who holds or waits, by number or pid. */
-function holdersWords(holders) {
+/**
+ * "executor 2, since 11:02; pid 4242, since 11:03": who holds or waits, by
+ * number or pid; for the machine's, each with its project ("executor 2 in
+ * Acme, since 11:02").
+ */
+function holdersWords(holders, name = "") {
   return holders
     .map(
       (one) =>
-        `${one.executor ? `executor ${one.executor}` : `pid ${one.pid}`}, since ${hhmm(one.at)}`,
+        `${one.executor ? `executor ${one.executor}` : `pid ${one.pid}`}${name === MACHINE && one.project ? ` in ${one.project}` : ""}, since ${hhmm(one.at)}`,
     )
     .join("; ");
 }
 
 /** " (<holders>)", or "" for nobody. */
-function inBrackets(holders) {
-  return holders.length ? ` (${holdersWords(holders)})` : "";
+function inBrackets(holders, name = "") {
+  return holders.length ? ` (${holdersWords(holders, name)})` : "";
 }
 
 /** `plans`'s line per resource in use or waited for. */
@@ -12152,8 +12175,23 @@ function resourceLines(holds = holdsNow()) {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(
       ([name, { slots, waiting }]) =>
-        `${name}: ${slots.length} of ${slotsOf(name)} taken${inBrackets(slots)}, ${waiting.length} waiting${inBrackets(waiting)}`,
+        `${name}: ${slots.length} of ${slotsOf(name)} taken${inBrackets(slots, name)}, ${waiting.length} waiting${inBrackets(waiting, name)}`,
     );
+}
+
+/**
+ * **`plans` says the load** (decisions.md#machine-slot): the line when the
+ * five-minute load average is over twice the machine's cores, where tests
+ * start to time out; else "". It says, and gates nothing, as GNU make's `-l`
+ * would: a process left running would then stop every build.
+ */
+export function loadLine({
+  // The tests' own load (test/setup.ts), so no line of theirs follows the machine's.
+  load = process.env.WORKFLOW_LOAD ? Number(process.env.WORKFLOW_LOAD) : loadavg()[1],
+  cores = availableParallelism(),
+} = {}) {
+  if (!(load > 2 * cores)) return "";
+  return `The load average is ${Math.round(load)} on ${cores} cores over the last five minutes. Above twice the cores (${2 * cores} here), tests time out. A heavy command (a test run, a browser run) waits its turn when it is run as: plans hold machine -- <command>`;
 }
 
 /**
@@ -12263,6 +12301,9 @@ async function holdCommand(args) {
   const me = {
     pid: process.pid,
     executor: numberOf(process.cwd()) || Number(process.env.WORKFLOW_EXECUTOR) || 0,
+    // Whose step it is: the machine's slot is read by every project's plans.
+    project: proj().name,
+    root,
     at: Date.now(),
   };
   const ticket = holdFiles.ticket(name, me.pid);
@@ -12299,7 +12340,7 @@ async function holdCommand(args) {
         process.exit(numbered(signal));
       }
     });
-  mkdirSync(join(root, ".claude"), { recursive: true });
+  mkdirSync(holdDir(name), { recursive: true });
   writeJson(ticket, me);
   k = takeSlot(name, me);
   const words = command.join(" ");
@@ -12307,7 +12348,7 @@ async function holdCommand(args) {
     const { slots = [], waiting = [] } = holdsNow().get(name) || {};
     const ahead = waiting.findIndex((one) => one.pid === me.pid);
     say(
-      `Waiting for ${name}: ${slots.length} of ${slotsOf(name)} taken${inBrackets(slots)}, ${Math.max(0, ahead)} ahead.`,
+      `Waiting for ${name}: ${slots.length} of ${slotsOf(name)} taken${inBrackets(slots, name)}, ${Math.max(0, ahead)} ahead.`,
     );
     const poll = Number(process.env.WORKFLOW_HOLD_POLL) || HOLD_POLL;
     const deadline = me.at + minutes * MINUTE;
@@ -12316,7 +12357,7 @@ async function holdCommand(args) {
       if (left <= 0) {
         cleanup();
         say(
-          `No slot of ${name} came free in ${minutes} minutes${inBrackets(holdsNow().get(name)?.slots || [])}: nothing was run.`,
+          `No slot of ${name} came free in ${minutes} minutes${inBrackets(holdsNow().get(name)?.slots || [], name)}: nothing was run.`,
         );
         return HOLD_GAVE_UP;
       }
@@ -12369,6 +12410,7 @@ plans init            write .claude/workflow.md for this project
 plans check           lint the catalogues and the deny key the project file names
 plans hold <name> [--wait <minutes>] -- <command>   run a heavy step when a slot of <name> is free
 plans cost [--since yyyy-mm-dd] [<folder>]  what this queue's sessions cost, by agent, from their transcripts
+plans times [--since yyyy-mm-dd] [--until yyyy-mm-dd]  how long builds took from their Building line to their push, the last seven days by default
 plans chat [--dry] [args...]  open the maker (compact) or the assistant here, with the project's mcp and inherits
 plans gh <args...>    gh as the project's own GitHub App (WORKFLOW_APP_ID, WORKFLOW_APP_KEY)
 plans webhook [--stop]  listen for the app's webhook on this container, or stop listening
@@ -12429,6 +12471,20 @@ export function main(args = process.argv.slice(2)) {
     costCommand(rest);
     return;
   }
+  // **`plans times`** (decisions.md#machine-slot).
+  if (mode === "times") {
+    const days = {};
+    for (let i = 0; i < rest.length; i += 2) {
+      const flag = rest[i];
+      if (flag !== "--since" && flag !== "--until") return refuse(`unknown option "${flag}"`);
+      if (!isDay(rest[i + 1] || ""))
+        return refuse(`plans times ${flag} takes a day as yyyy-mm-dd.`);
+      days[flag.slice(2)] = rest[i + 1];
+    }
+    const result = timesOf(transcriptFolders(transcriptsDir()), days);
+    process.stdout.write(`${timesWords(result).join("\n")}\n`);
+    return;
+  }
   if (mode === "check") {
     const written = proj().written.executors;
     const slots = proj().written.resources;
@@ -12443,6 +12499,7 @@ export function main(args = process.argv.slice(2)) {
         : slots && typeof slots === "object" && !Array.isArray(slots)
           ? Object.entries(slots)
               .filter(([name]) => !(name in proj().resources))
+              .filter(([name]) => name !== MACHINE)
               .map(([name, value]) =>
                 RESOURCE_NAME.test(name)
                   ? `resources: ${name}: ${slotsWritten(value)} is no whole number of 1 or more.`
@@ -12451,8 +12508,15 @@ export function main(args = process.argv.slice(2)) {
           : [`resources: ${slotsWritten(slots)} is no map of names to whole numbers.`]),
       ...dailyFaults(proj().written.daily),
     ];
+    // Said, and no fault: the line changes nothing (decisions.md#machine-slot).
+    const machineLine =
+      slots && typeof slots === "object" && !Array.isArray(slots) && Object.hasOwn(slots, MACHINE)
+        ? [
+            `The line ${MACHINE}: ${slotsWritten(slots[MACHINE])} under resources in .claude/workflow.md has no effect: this computer has one machine slot, shared by every project on it, whatever a project's file says.`,
+          ]
+        : [];
     const { text, faults } = checkCatalogues(proj(), treeHere());
-    process.stdout.write(`${[...denied, text].join("\n")}\n`);
+    process.stdout.write(`${[...denied, ...machineLine, text].join("\n")}\n`);
     if (faults || denied.length) process.exitCode = 1;
     return;
   }

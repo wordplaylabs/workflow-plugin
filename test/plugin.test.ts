@@ -5759,3 +5759,54 @@ describe("what an agent writes for another to read is read cold", () => {
     );
   });
 });
+
+describe("the tests' git", () => {
+  it("a repository a test makes has the person's fsmonitor setting turned off", () => {
+    const dir = mkdtempSync(join(tmpdir(), "fsmonitor-"));
+    try {
+      execFileSync("git", ["init", "-q", dir]);
+      const value = spawnSync("git", ["config", "--get", "core.fsmonitor"], {
+        cwd: dir,
+        encoding: "utf8",
+      });
+      expect(value.stdout.trim()).toBe("false");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// plans/resources-and-time-to-done.md: one slot for the whole machine, the load line and plans times.
+describe("the machine's slot in the docs", () => {
+  const read = (path: string) =>
+    readFileSync(new URL(`../plugins/workflow/${path}`, import.meta.url), "utf8").replace(
+      /\s+/g,
+      " ",
+    );
+  it("the handbook and the catalogue say the machine's slot, the load line and plans times", () => {
+    const handbook = read("docs/workflow.md");
+    expect(handbook).toContain(
+      "A resource named `machine` is the machine's own, there without a line in the project file: one slot, whatever number a project file gives it,",
+    );
+    expect(handbook).toContain(
+      "never runs beside another one so written, of this project or another. `plans` says the load average over the last five minutes when it is over twice the machine's cores, and `plans times` how long builds took from their Building line to their push.",
+    );
+    expect(handbook).toContain(
+      "Where a pull request's checks run a suite whole, the project file's **Before the push** is written to run only the tests of what the change touched.",
+    );
+    expect(handbook).toContain(
+      "`machine`, one slot for the whole machine, is every project's without a line here",
+    );
+    const catalogue = read("docs/decisions.md");
+    expect(catalogue).toContain(
+      "- `machine-slot` **A resource named `machine` has one slot that every queue on the machine shares; `plans` says the load over twice the cores, and `plans times` measures a build from its Building line to its push.** (Javi, 3 December)",
+    );
+    expect(catalogue).toContain(
+      "Where the checks run a suite whole the local run is of the touched tests only:",
+    );
+    const project = readFileSync(new URL("../.claude/workflow.md", import.meta.url), "utf8");
+    expect(project.replace(/\s+/g, " ")).toContain(
+      "`npm run format`, `plans hold machine -- npm test`, `npm run validate`.",
+    );
+  });
+});

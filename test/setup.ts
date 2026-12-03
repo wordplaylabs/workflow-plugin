@@ -4,7 +4,11 @@
 // TMPDIR, which os.tmpdir() reads at each call and the spawned hooks inherit, with the
 // plugin's data folder, the plans command's folder and the transcripts' in it, so no
 // test reads the machine's usage.json or sessions, or writes to its home folder. A test
-// file's own WORKFLOW_* settings come after this and stay.
+// file's own WORKFLOW_* settings come after this and stay. Git's fsmonitor is turned off
+// above every settings file (GIT_CONFIG_COUNT), so a repository a test makes, and deletes,
+// leaves no daemon behind when the person's settings turn it on
+// (plans/resources-and-time-to-done.md); a test that sets GIT_CONFIG_COUNT itself carries
+// this pair among its own.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -12,6 +16,11 @@ const dir = process.env.WORKFLOW_TESTS_TMPDIR;
 for (const key of Object.keys(process.env)) {
   if (key.startsWith("WORKFLOW_") && key !== "WORKFLOW_TESTS_TMPDIR") delete process.env[key];
 }
+// No line of plans follows the machine's load: the load line's own test gives one.
+process.env.WORKFLOW_LOAD = "0";
+process.env.GIT_CONFIG_COUNT = "1";
+process.env.GIT_CONFIG_KEY_0 = "core.fsmonitor";
+process.env.GIT_CONFIG_VALUE_0 = "false";
 if (dir) {
   process.env.TMPDIR = dir;
   for (const [key, name] of [

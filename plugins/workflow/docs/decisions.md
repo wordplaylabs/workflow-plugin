@@ -973,10 +973,15 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   hook reads checks with the person's token, then the app's when GitHub
   refuses it, since an app registered by the plugin's line has no
   Checks and the handbook's token does; refused by both, `plans` says
-  so. plans/executor-never-watches-ci.md,
+  so. Where the checks run a suite whole the local run is of the
+  touched tests only: in a project whose checks ran every unit test in
+  eight minutes, four executors also ran them all before each push,
+  and 43 of 49 builds reported timeouts in files they had not changed.
+  plans/executor-never-watches-ci.md,
   plans/failed-runs-the-webhook-misses.md,
   plans/app-old-registration-said.md, plans/checks-read-with-the-app.md,
-  plans/merged-pr-refreshes-the-rest.md.
+  plans/merged-pr-refreshes-the-rest.md,
+  plans/resources-and-time-to-done.md.
   - ~~The checks are watched after every push and fixed before the
     next plan.~~ (Javi, 28 October)
 - `plans-reach-an-executor` **A free plan never waits while an executor
@@ -1179,6 +1184,29 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   step on a copy older than it had printed the usage, exited 0 and
   passed having run nothing.
   plans/parallel-executors-follow-up.md, plans/unknown-subcommand-fails.md.
+- `machine-slot` **A resource named `machine` has one slot that every
+  queue on the machine shares; `plans` says the load over twice the
+  cores, and `plans times` measures a build from its Building line to
+  its push.** (Javi, 3 December) He asked why simple fixes were not
+  done. On a machine of four cores, one project's four executors and
+  another's two ran tests, builds and browser runs at once: load 80
+  to 170 for two days, 43 of 49 builds reporting test timeouts, a
+  build taking 152 minutes at the median where one executor had taken
+  21 two weeks before, for 18 builds a day against 13. A resource's
+  slots were files in one checkout, so nothing ordered two projects.
+  Vitest, a browser runner and a bundler each start as many workers as
+  the machine has cores, so one such command fills it; Jenkins users
+  whose builds use every core give a node one executor. One slot,
+  which no project file changes, since two files would disagree. GNU
+  make's `-l` starts no second job above a load limit; the queue says
+  the load and does not gate on it, since a process left running
+  would then stop every build. The plugin's own tests had left 683 git
+  fsmonitor daemons, one per temporary repository, the person's
+  settings turning `core.fsmonitor` on; git's own test of it stops the
+  daemon before deleting a repository, and the tests now turn it off.
+  Known limits: a machine of many cores still has one slot; two
+  containers on one host share no data folder and so no slot.
+  plans/resources-and-time-to-done.md.
 - `queues-in-parallel` **Each project's queue runs apart from every
   other, in parallel.** (Javi, 27 October) A change to the workflow is
   never held by the project it was noticed in.

@@ -7248,8 +7248,17 @@ console.log(JSON.stringify({ now, later, old }));
               /^planner\.(.*\.)?started$/.test(file),
             ),
           ).toEqual([]);
+          // b is leased to the planner started on it, from the start
+          // (plans/planner-start-holds-its-brief.md); c keeps its own lease.
           const left = read();
-          expect(left.leases).toEqual({ "plans/c.md": c });
+          expect(left.leases).toEqual({
+            "plans/c.md": c,
+            "plans/b.md": expect.objectContaining({
+              by: "start",
+              name: "Lease Planner 2 (lab)",
+              held: true,
+            }),
+          });
           expect(left.until).toBe(c.until);
           // c's end with its holder busy with room: the lease renews thirty
           // minutes, the same words with the new time, and `plans` names it.
@@ -7279,8 +7288,9 @@ console.log(JSON.stringify({ now, later, old }));
             tool_name: "Edit",
             tool_input: { file_path: join(dir, "plans", "c.md") },
           });
-          expect(existsSync(deferred)).toBe(false);
+          expect(Object.keys(read().leases)).toEqual(["plans/b.md"]);
         } finally {
+          rmSync(deferred, { force: true });
           for (const pid of timers)
             try {
               process.kill(pid);
@@ -7291,6 +7301,199 @@ console.log(JSON.stringify({ now, later, old }));
         }
       },
     );
+    // plans/planner-start-holds-its-brief.md: a brief a fresh planner is
+    // started on is its planner's from the start, so no second start takes it.
+    describe("a brief a fresh planner is started on is its planner's", () => {
+      const brief = (title: string) =>
+        `# ${title}\n\nBrief for the planner, 2 December 2026, by the assistant with Javi.\n\nWhat.\n`;
+      /** A project with a brief, a stub `claude`, and a start on the brief by path. */
+      const begin = (name: string, more: Record<string, string> = {}) => {
+        const dir = fixture(name);
+        withOrigin(dir);
+        writeFileSync(join(dir, "plans", "b.md"), brief("B"));
+        const { script, rows } = stub();
+        const env = {
+          WORKFLOW_CLAUDE: script,
+          STUB_ROWS: rows,
+          WORKFLOW_LIVE: "",
+          WORKFLOW_PROJECTS: temp("queue-started-lease-projects-"),
+          WORKFLOW_STARTS_LOG: join(dir, ".claude", "starts.log"),
+          WORKFLOW_USAGE_FILE: join(dir, ".claude", "usage.json"),
+          ...more,
+        };
+        const { WORKFLOW_LIVE: _, ...rest } = process.env;
+        const plans = (args: string[], input?: object) =>
+          execFileSync("node", [join(here, queue), ...args], {
+            input: input ? JSON.stringify(input) : "",
+            encoding: "utf8",
+            env: { ...rest, CLAUDE_PROJECT_DIR: dir, ...env },
+          });
+        const deferred = join(dir, ".claude", "handed.deferred");
+        const timers: number[] = [];
+        const table = () => {
+          const read = JSON.parse(readFileSync(deferred, "utf8"));
+          timers.push(read.pid);
+          return read;
+        };
+        const said = plans(["start", "--agent", "planner", "plans/b.md"]);
+        const end = () => {
+          rmSync(deferred, { force: true });
+          for (const pid of timers)
+            try {
+              process.kill(pid);
+            } catch {
+              // Gone already.
+            }
+        };
+        const startsOn = (path: string) =>
+          readFileSync(join(dir, ".claude", "starts.log"), "utf8")
+            .split("\n")
+            .filter((line) => line.includes(`"paths":["${path}"]`));
+        return { dir, rows, plans, said, table, end, startsOn, deferred };
+      };
+      const at = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
+      /** A start's own line, after any line on the checkout's sync. */
+      const last = (out: string) => out.trim().split("\n").pop();
+
+      it(
+        "plans start --agent planner leases the brief to the planner it starts, plans says so, and a second start by path is refused",
+        { timeout: 60_000 },
+        () => {
+          const before = Date.now();
+          const { rows, plans, said, table, end, startsOn } = begin("Started");
+          try {
+            expect(said).toContain("Started Planner 1 (lab) was started on: plans/b.md.");
+            const id = JSON.parse(readFileSync(rows, "utf8"))[0].sessionId;
+            const one = table().leases["plans/b.md"];
+            expect(one).toMatchObject({
+              holder: id,
+              held: true,
+              by: "start",
+              name: "Started Planner 1 (lab)",
+            });
+            expect(one.started).toBeGreaterThanOrEqual(before);
+            expect(one.until).toBe(one.started + 30 * 60_000);
+            const words = `Started Planner 1 (lab) [${id.slice(0, 8)}] was started on it at ${at(one.started)}. Until ${at(one.until)} no other planner can be started on it; if Started Planner 1 (lab) has not written its Planning line in it by then, a new planner is started on it then, with no command needed.`;
+            // plans says who was started on it, in place of a Deferred line.
+            const listed = plans([]);
+            expect(listed).toContain(`plans/b.md: ${words}\n`);
+            expect(listed).not.toContain("Deferred until");
+            // A second start by path is refused, by the same two sentences.
+            expect(last(plans(["start", "--agent", "planner", "plans/b.md"]))).toBe(
+              `No second planner was started on plans/b.md: ${words}`,
+            );
+            // One with no path finds nothing free.
+            expect(last(plans(["start", "--agent", "planner"]))).toBe(
+              "Nothing is waiting in the queue.",
+            );
+            expect(startsOn("plans/b.md")).toHaveLength(1);
+          } finally {
+            end();
+          }
+        },
+      );
+
+      it(
+        "replays 2 December: a retiring planner's stop starts nobody on a brief a fresh planner was started on 27 seconds before",
+        { timeout: 60_000 },
+        () => {
+          const { dir, rows, plans, table, end, startsOn, deferred } = begin("Replay");
+          const old = "0ld91a77-0000-0000-0000-000000000000";
+          try {
+            // The fresh planner was started 27 seconds ago, and is not yet
+            // listed with a process.
+            const read = table();
+            read.leases["plans/b.md"].started -= 27_000;
+            writeFileSync(deferred, JSON.stringify(read));
+            // The retiring planner: its brief planned and gone from plans/,
+            // its context 248k, listed beside the new one.
+            writeFileSync(
+              stateFile(old),
+              JSON.stringify({ agent: "planner", brief: "plans/planned-before.md", plans: [] }),
+            );
+            const transcript = join(dir, "old.jsonl");
+            writeFileSync(
+              transcript,
+              `${JSON.stringify({
+                type: "assistant",
+                timestamp: new Date().toISOString(),
+                message: { usage: { input_tokens: 10, cache_read_input_tokens: 248_000 } },
+              })}\n`,
+            );
+            const listed = JSON.parse(readFileSync(rows, "utf8"));
+            writeFileSync(
+              rows,
+              JSON.stringify([
+                ...listed,
+                {
+                  sessionId: old,
+                  name: "Replay Planner 0 (lab)",
+                  kind: "background",
+                  status: "idle",
+                  pid: 1,
+                  cwd: dir,
+                },
+              ]),
+            );
+            const stop = plans(["stop"], {
+              session_id: old,
+              agent_type: "planner",
+              transcript_path: transcript,
+            });
+            expect(stop).not.toContain("plans/b.md");
+            // The hook judged the stop, with nothing waiting for it: its end is armed (Codex C7).
+            expect(readFileSync(process.env.WORKFLOW_STOP_LOG as string, "utf8")).toContain(
+              `end ${old} at `,
+            );
+            // Nor does another start take it.
+            expect(last(plans(["start", "--agent", "planner"]))).toBe(
+              "Nothing is waiting in the queue.",
+            );
+            // One planner on the brief, in the starts log and in plans.
+            expect(startsOn("plans/b.md")).toHaveLength(1);
+            expect(plans([]).match(/^plans\/b\.md: .* was started on it at /gm)).toHaveLength(1);
+          } finally {
+            rmSync(stateFile(old), { force: true });
+            end();
+          }
+        },
+      );
+
+      it(
+        "a planner's start whose launch fails leaves the brief unleased",
+        { timeout: 60_000 },
+        () => {
+          const { said, end, deferred } = begin("Failed", { STUB: "untrusted" });
+          try {
+            expect(said).toContain("was not started");
+            expect(existsSync(deferred)).toBe(false);
+          } finally {
+            end();
+          }
+        },
+      );
+
+      it("a Planning line ends the lease a start wrote", { timeout: 60_000 }, () => {
+        const { dir, rows, plans, table, end, deferred } = begin("Planning");
+        try {
+          const id = JSON.parse(readFileSync(rows, "utf8"))[0].sessionId;
+          expect(table().leases["plans/b.md"]).toMatchObject({ holder: id, by: "start" });
+          writeFileSync(
+            join(dir, "plans", "b.md"),
+            `## Planning, 2 December 2026, session ${id}\n\n${brief("B")}`,
+          );
+          plans(["wrote"], {
+            session_id: id,
+            agent_type: "planner",
+            tool_name: "Edit",
+            tool_input: { file_path: join(dir, "plans", "b.md") },
+          });
+          expect(existsSync(deferred)).toBe(false);
+        } finally {
+          end();
+        }
+      });
+    });
   });
 });
 
@@ -8192,6 +8395,69 @@ describe("a brief reaches a free planner", () => {
     expect(
       freeBriefs(plans, { live: null, self: "self", table, now } as never).map((p) => p.path),
     ).not.toContain("plans/e.md");
+  });
+
+  // plans/planner-start-holds-its-brief.md, part 2.
+  it("freeBriefs leaves out a brief a fresh planner was started on: for the start's span while no row lists it, while its row lives after, and no longer once it is gone or retired", () => {
+    const plans = ["a", "b", "c", "d"].map((x) => ({ path: `plans/${x}.md`, state: "brief" }));
+    const later = now + 30 * MIN;
+    const started = (holder: string, ago: number, name = "Docs Planner 12") => ({
+      until: later,
+      why: "",
+      holder,
+      held: true,
+      by: "start",
+      name,
+      started: now - ago,
+    });
+    // a: a minute old, by the id the launch read; b: by its name alone, a
+    // minute old; c: five minutes old, by id; d: five minutes old, by name.
+    const table = {
+      "plans/a.md": started("3fa9c1d2-0000-0000-0000-000000000000", MIN),
+      "plans/b.md": started("", MIN),
+      "plans/c.md": started("3fa9c1d2", 5 * MIN),
+      "plans/d.md": started("", 5 * MIN, "Docs Planner 13"),
+    };
+    const free = (live: object[] | null, more: object = {}, stateFor = () => ({})) =>
+      freeBriefs(plans, { live, table, stateFor, now, ...more } as never).map((p) => p.path);
+    // Within the start's span, held whatever the rows say, and with them unread.
+    expect(free([])).toEqual(["plans/c.md", "plans/d.md"]);
+    expect(free(null)).toEqual([]);
+    // After it, held while a row with a process is the holder's, by id (a
+    // short one by its start) or by name, whatever its state says it runs.
+    const row = (sessionId: string, name: string, status = "busy") => ({
+      sessionId,
+      name,
+      kind: "background",
+      ...(status ? { status } : {}),
+    });
+    const listed = [
+      row("3fa9c1d2-0000-0000-0000-000000000000", "Docs Planner 12"),
+      row("9b9b9b9b-0000-0000-0000-000000000000", "Docs Planner 13"),
+    ];
+    expect(free(listed)).toEqual([]);
+    // A row with no process holds nothing, nor one retired.
+    expect(free(listed.map((one) => ({ ...one, status: undefined })))).toEqual([
+      "plans/c.md",
+      "plans/d.md",
+    ]);
+    expect(free(listed, {}, () => ({ retired: true }))).toEqual(["plans/c.md", "plans/d.md"]);
+    // Gone from the rows: free.
+    expect(free([listed[0]])).toEqual(["plans/d.md"]);
+    // Never kept from the holder itself, nor from the session a start
+    // replaces; a lease known by its name alone is its row's session's,
+    // within the span too (/code-review): b is Docs Planner 12's by name, as
+    // a and c are by id.
+    for (const asking of ["self", "replace"])
+      expect(free(listed, { [asking]: "3fa9c1d2-0000-0000-0000-000000000000" })).toEqual([
+        "plans/a.md",
+        "plans/b.md",
+        "plans/c.md",
+      ]);
+    // Past its until, free.
+    expect(
+      freeBriefs(plans, { live: listed, table, now: later + 1 } as never).map((p) => p.path),
+    ).toEqual(["plans/a.md", "plans/b.md", "plans/c.md", "plans/d.md"]);
   });
 
   // plans/briefs-reach-a-free-planner-follow-up.md: "A chat holds every plan

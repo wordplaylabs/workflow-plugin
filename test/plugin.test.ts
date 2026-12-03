@@ -400,6 +400,22 @@ describe("the plugin's queue in any project", () => {
     );
   });
 
+  // plans/planner-start-holds-its-brief.md, part 4.
+  it("the handbook and the catalogue say a started planner's brief is leased to it", () => {
+    const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
+    const text = (path: string) => readFileSync(join(plugin, path), "utf8").replace(/\s+/g, " ");
+    expect(text("docs/workflow.md")).toContain(
+      "a brief sent by message is named by no other planner's stop while its lease lasts and its holder lives, a brief a fresh planner is started on is leased to it the same way from the start, so no other start takes it before that planner's Planning line,",
+    );
+    const catalogue = text("docs/decisions.md");
+    expect(catalogue).toContain(
+      "A brief a fresh planner is started on is leased to it from the start: two planners were started on one brief 27 seconds apart when a retiring planner's stop took, for its replacement, a brief whose new planner had not yet written its Planning line. The lease holds for the start's first two minutes whether or not the session is listed yet, as an executor's plan is claimed for the session a start launches.",
+    );
+    expect(catalogue).toContain(
+      "plans/briefs-reach-a-free-planner.md, plans/brief-lease-per-brief.md, plans/planner-start-holds-its-brief.md.",
+    );
+  });
+
   // plans/collaborating-when-claude-writes-the-code.md, parts 1, 3 and 4.
   it("keeps another person's commit on a topic's branch, and says what a change is related to", () => {
     const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;

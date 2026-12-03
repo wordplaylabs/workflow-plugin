@@ -1201,8 +1201,15 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   one lease file for every brief overwrote who held each. The queue is
   one line: planners are not the bottleneck, each decides by its context
   at its stop whether to take the next brief or pass it on, and what
-  matters is that no brief is ignored.
-  plans/briefs-reach-a-free-planner.md, plans/brief-lease-per-brief.md.
+  matters is that no brief is ignored. A brief a fresh planner is
+  started on is leased to it from the start: two planners were started
+  on one brief 27 seconds apart when a retiring planner's stop took, for
+  its replacement, a brief whose new planner had not yet written its
+  Planning line. The lease holds for the start's first two minutes
+  whether or not the session is listed yet, as an executor's plan is
+  claimed for the session a start launches.
+  plans/briefs-reach-a-free-planner.md, plans/brief-lease-per-brief.md,
+  plans/planner-start-holds-its-brief.md.
 - `asked-once` **A decision a plan leaves to the owner is asked for its
   planner by the assistant, once, and the plan is the planner's for
   thirty minutes from the planner's `Question for` message.** (Javi, 24 November, `one-chat`) Wait thirty minutes, then decide for

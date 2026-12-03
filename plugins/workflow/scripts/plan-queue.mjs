@@ -4127,9 +4127,41 @@ function writeLeases(table) {
   writeJson(files.deferred("handed"), { until: earliest, pid, paths, leases: table });
 }
 
-/** Leases `path` to `holder` until `until`; a second lease on the same brief replaces the first. */
-export function lease(path, { until, why, holder = "", held = false }) {
-  writeLeases({ ...leases(), [path]: { until, why, holder, held: Boolean(held) } });
+/**
+ * Leases `path` to `holder` until `until`; a second lease on the same brief
+ * replaces the first. A fresh planner's start writes `by: "start"`, with the
+ * session's `name` and the time it was `started`
+ * (plans/planner-start-holds-its-brief.md).
+ */
+export function lease(path, { until, why, holder = "", held = false, by, name, started }) {
+  writeLeases({
+    ...leases(),
+    [path]: {
+      until,
+      why,
+      holder,
+      held: Boolean(held),
+      ...(by ? { by, name: name || "", started: started || Date.now() } : {}),
+    },
+  });
+}
+
+/**
+ * Leases `path` to a fresh planner a start launches, from `started`, for
+ * the thirty minutes a message's lease has; `holder` is the session's id,
+ * or "" when no id long enough to tell its row by is known, which leaves
+ * its `name` (plans/planner-start-holds-its-brief.md).
+ */
+function leaseStart(path, { holder, name, started }) {
+  lease(path, {
+    until: started + ANSWER_WINDOW,
+    why: `${holder ? `${name} [${holder.slice(0, 8)}]` : name} was started on it at ${hhmm(started)}`,
+    holder,
+    held: true,
+    by: "start",
+    name,
+    started,
+  });
 }
 
 /** Ends the leases of `paths`; the rest keep their own times, and the file goes with the last. */
@@ -4139,13 +4171,25 @@ export function releaseLease(paths) {
   writeLeases(Object.fromEntries(Object.entries(table).filter(([path]) => !paths.includes(path))));
 }
 
+/**
+ * What a brief a fresh planner was started on says, in `plans` and in the
+ * refusal of a second start on it: who was started on it and when, then
+ * until when no other is, and what its timer does then.
+ */
+function startedOnWords(one, name = one.name) {
+  const who = one.holder ? `${name} [${String(one.holder).slice(0, 8)}]` : name;
+  return `${who} was started on it at ${hhmm(one.started)}. Until ${hhmm(one.until)} no other planner can be started on it; if ${name} has not written its Planning line in it by then, a new planner is started on it then, with no command needed.`;
+}
+
 /** One line per lease, in `until` order, as `plans` prints the other deferrals. */
 function leaseLines(deferred) {
+  const paused = deferred.pid || deferred.firing ? "" : ", held while the queue is paused";
   return Object.entries(deferred?.leases || {})
     .sort(([, a], [, b]) => a.until - b.until)
-    .map(
-      ([path, one]) =>
-        `Deferred until ${hhmm(one.until)}: ${one.why ? `${one.why}; ` : ""}${path}${deferred.pid || deferred.firing ? "" : ", held while the queue is paused"}`,
+    .map(([path, one]) =>
+      one.by === "start"
+        ? `${path}: ${startedOnWords(one).slice(0, -1)}${paused}.`
+        : `Deferred until ${hhmm(one.until)}: ${one.why ? `${one.why}; ` : ""}${path}${paused}`,
     );
 }
 
@@ -4157,6 +4201,14 @@ function leaseLines(deferred) {
  * A lease waiting for a busy planner leaves its brief free, so whichever
  * planner stops first with room takes it. With the sessions unread, a held
  * lease is kept: its timer settles it.
+ *
+ * **A brief a fresh planner is started on is leased to it from the start**
+ * (plans/planner-start-holds-its-brief.md): a lease `by: "start"` is held
+ * for the start's span whatever the rows say, as the session is coming up,
+ * then while a row with a process is its holder's (by id, or with none by
+ * its name) and that session is not retired. It is not asked whether the
+ * row is a planner's: the queue launched it as one, and its state may not
+ * be written yet.
  */
 export function freeBriefs(
   plans,
@@ -4171,8 +4223,22 @@ export function freeBriefs(
 ) {
   const heldBy = (path) => {
     const one = table[path];
-    if (!one?.held || !one.holder || one.until <= now) return "";
-    if (one.holder === self || one.holder === replace) return "";
+    if (!one || one.until <= now) return "";
+    const asking = (id) => Boolean(id) && (sameSession(id, self) || sameSession(id, replace));
+    if (asking(one.holder)) return "";
+    if (one.by === "start") {
+      const row = live?.find(
+        (r) =>
+          statusOf(r) !== "not running" &&
+          (one.holder ? sameSession(one.holder, r.sessionId) : r.name === one.name),
+      );
+      // A lease known by its name alone is the asking session's when its row is.
+      if (row && asking(row.sessionId)) return "";
+      if (!live || now - (one.started || 0) < STARTING_SPAN)
+        return one.holder || `name:${one.name}`;
+      return row && !stateFor(row.sessionId)?.retired ? row.sessionId : "";
+    }
+    if (!one.held || !one.holder) return "";
     if (!live) return one.holder;
     const row = live.find((r) => r.sessionId === one.holder);
     if (!row) return "";
@@ -5521,6 +5587,11 @@ function startHere(
     // named by path, it is refused while another live planner holds it.
     if (!leaseTimer && !freeBriefs(plans, { live, replace }).some((p) => p.path === asked)) {
       const one = leases()[asked];
+      // A fresh planner's start holds it from the start, by its own sentence.
+      if (one.by === "start") {
+        const row = one.holder && live?.find((r) => sameSession(one.holder, r.sessionId));
+        return `No second planner was started on ${asked}: ${startedOnWords(one, row?.name || one.name)}`;
+      }
       const name = live?.find((row) => row.sessionId === one.holder)?.name || "a planner";
       return `${asked} was sent to ${name} [${String(one.holder).slice(0, 8)}] at ${hhmm(one.until - ANSWER_WINDOW)} and is its until ${hhmm(one.until)}; plans shows the briefs.`;
     }
@@ -5661,10 +5732,11 @@ function startHere(
       writeLeases({
         ...table,
         ...Object.fromEntries(
-          due.map((path) => [
-            path,
-            { ...table[path], until: decision.until, why: decision.why, held: false },
-          ]),
+          due.map((path) => {
+            // No longer a start's: its planner had its thirty minutes.
+            const { by: _by, name: _name, started: _started, ...was } = table[path] || {};
+            return [path, { ...was, until: decision.until, why: decision.why, held: false }];
+          }),
         ),
       });
     }
@@ -5886,6 +5958,40 @@ function startHere(
       }
     }
   }
+  // **A planner's brief is reserved before the launch**, under the lease
+  // table's guard: the leases read again, a brief leased to another since
+  // this start picked it is refused, else the lease is written now under the
+  // planner's name, so a start beside this one finds it held (Codex C1,
+  // /code-review); a failed launch puts back what was there.
+  const started = Date.now();
+  let wasLeased = null;
+  if (kind === "planner") {
+    const guard = `${files.deferred("handed")}.guard`;
+    if (!takeGuard(guard, 12_000)) {
+      giveBack();
+      return `${paths[0]} was taken by another start at this moment; plans shows the queue.`;
+    }
+    try {
+      const table = leases();
+      const one = table[paths[0]];
+      if (
+        !leaseTimer &&
+        !freeBriefs(plans, { live, replace, table }).some((p) => p.path === paths[0])
+      ) {
+        giveBack();
+        if (one?.by === "start") {
+          const row = one.holder && live?.find((r) => sameSession(one.holder, r.sessionId));
+          return `No second planner was started on ${paths[0]}: ${startedOnWords(one, row?.name || one.name)}`;
+        }
+        const holderName = live?.find((row) => row.sessionId === one?.holder)?.name || "a planner";
+        return `${paths[0]} was sent to ${holderName} [${String(one?.holder).slice(0, 8)}] at ${hhmm(one.until - ANSWER_WINDOW)} and is its until ${hhmm(one.until)}; plans shows the briefs.`;
+      }
+      wasLeased = one || null;
+      leaseStart(paths[0], { holder: "", name, started });
+    } finally {
+      dropGuard(guard);
+    }
+  }
   // The rows of the name this start's own read listed are not its session.
   const known = (live || []).filter((row) => row.name === name).map((row) => row.sessionId);
   const seen = launch(args, name, kind, tree || root, known);
@@ -5899,6 +6005,11 @@ function startHere(
     giveBack({ keepName: true });
     // A lease's timer that failed to launch leaves its due briefs free, as a refusal does.
     if (leaseTimer) releaseLease(due);
+    // Any other start puts back the lease its reservation replaced.
+    else if (kind === "planner") {
+      if (wasLeased) writeLeases({ ...leases(), [paths[0]]: wasLeased });
+      else releaseLease([paths[0]]);
+    }
     return seen;
   }
   // **The queue records the open assistant chat**: the one it started last,
@@ -5989,9 +6100,33 @@ function startHere(
         rest.retired || "",
       );
     }
-  // The brief started on ends its lease; a timer's other due briefs are left
-  // free, the new planner's at its stops as any planner's.
-  if (kind === "planner") releaseLease([...paths, ...due]);
+  // **The brief started on is leased to the planner started on it**, so no
+  // other start takes it before its Planning line
+  // (plans/planner-start-holds-its-brief.md), as an executor's plan is
+  // claimed above; a timer's other due briefs are left free, the new
+  // planner's at its stops as any planner's. The reservation made before
+  // the launch is given the session's id: the row's whole one when the
+  // rows list it, else the id the launch read when it is long enough to
+  // tell a row by (Codex C5), else none, its name holding it; and only
+  // while it stands, since its Planning line may have ended it (Codex C4).
+  if (kind === "planner") {
+    releaseLease(due.filter((path) => path !== paths[0]));
+    const own = seen?.id?.length >= 8 ? seen.id : "";
+    // The rows are read again only for an id not whole, and never in a hook,
+    // whose own read and the launch may have spent most of its time
+    // (/code-review).
+    const listed =
+      own.length >= 36 || hookRun()
+        ? []
+        : (liveSessions({ fresh: true }) || []).filter(
+            (one) => one.name === name && !known.includes(one.sessionId),
+          );
+    const row = own ? listed.find((one) => sameSession(own, one.sessionId)) : listed[0];
+    const holder = row?.sessionId || own;
+    const standing = leases()[paths[0]];
+    if (holder && standing?.by === "start" && standing.started === started)
+      leaseStart(paths[0], { holder, name, started });
+  }
   const unread =
     seen === "unread"
       ? ` claude agents could not be read, so it is not confirmed; its output is in .claude/${basename(startOutput(kind))}.`

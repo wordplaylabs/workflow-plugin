@@ -815,16 +815,20 @@ start --agent planner` starts a planner under the executor's bounds.
 
 **A planner with room left takes the next brief**: the oldest brief it
 is under its ceiling for, in a session it may reuse ("A chat is kept
-while it is cheaper than a fresh one"); else it retires, and `plans start`
-leaves a brief with a live planner only
-when it is under its ceiling for that brief and not waiting on a
+while it is cheaper than a fresh one"); else it retires. `plans start`,
+whoever runs it, hands a brief to a live planner only
+when that planner is under its ceiling for the brief and not waiting on a
 question, by message when it is idle and by its Stop hook when it is
-busy, leased for thirty minutes, each brief its own lease: `plans` says
-who holds it and until when, its Planning line ends the lease, a brief
-sent by message is named by no other planner's stop while its holder
-lives, and at the lease's end the timer starts a fresh planner on it
+busy. Either way the brief is leased to that planner, held for it alone
+for thirty minutes, each brief its own lease: `plans` says
+who holds it and until when, the holder's Planning line in it ends the lease, a brief
+sent by message is named by no other planner's stop while its lease
+lasts and its holder lives, a brief a fresh planner is started on is leased to it the same
+way from the start, so no other start takes it before that planner's
+Planning line, and at the lease's end a timer the queue sets with the lease starts a fresh planner on it
 unless its holder is still busy with room, which takes it at its stop
-while the lease renews (decisions.md#brief-leased).
+while the lease renews for another thirty minutes, each time it ends
+with its holder still busy with room (decisions.md#brief-leased).
 (decisions.md#planner-takes-next-brief)
 
 **Asked once.** A decision a plan leaves to the owner is asked for its

@@ -188,7 +188,48 @@ that carries it or names it `Related`, then act once:
   and for one under `another person's, left` only when the owner said so
   in a chat; `plans first` it, on his standing word, and hand it on as
   any short plan. Several `merged` notes not handled are one plan. A refresh plan that waits with no Building
-  line gains the pull requests it lacks, and no second is written;
+  line gains the pull requests it lacks, and no second is written. The
+  queue has already moved each under `stacked on it` to the merged one's
+  base (it ran `plans gh pr edit <n> --base <base>`) before the merged
+  branch could be deleted, since GitHub closes a pull request whose base branch
+  is deleted; one it could not move is an `unretargeted` line;
+- `unretargeted`, a pull request of the queue's own, #<n>, stacked on
+  the merged one, #<m>, and not moved to #<m>'s base, `<base>`: its line
+  names #<n> and its head branch, the line under it the cause; where it
+  says `closed pull requests not read`, list them, `gh pr list --state
+  closed --base <#<m>'s head branch> --json number,closedAt`, and take
+  each of the queue's own closed after #<m> merged as such a line. A
+  hiccup ("Hiccups"). Read `plans gh pr view <n> --json
+  state,headRefName,baseRefName,title,body`. Open, move it, `plans gh pr
+  edit <n> --base <base>`, twice at most. Closed, as it is when the cause
+  says `closed when its base <#<m>'s head branch> was deleted`, it cannot
+  be reopened while that branch is gone. (A cause saying that was not
+  read is read first, `gh api repos/{owner}/{repo}/issues/<n>/events
+  --jq '.[].event'`: with no `base_ref_deleted` a person closed it, and
+  it is left.) Its work is opened again as a new pull request from its
+  own head branch, when `git ls-remote --exit-code origin <its head
+  branch>` finds that branch on origin. An open one from that head,
+  `plans gh pr list --head <its head branch> --state open --json
+  number,url`, is #<new> already, from an earlier try. Else write its
+  body to `plans/github/<n>-body.md`, its `Builds on #<m>; merge that
+  first.` line replaced by `<!-- workflow: stacked on #<m> -->`, under a
+  first line `Opened again from #<n>, closed when its base <#<m>'s head
+  branch> was deleted.`, then `plans gh pr create --draft --head <its
+  head branch> --base <base> --title <its title> --body-file
+  plans/github/<n>-body.md`. Then `plans gh pr comment <n> --body "Opened
+  again as #<new>."`; in each plan whose "Built" names #<n>, the first
+  line of that "Built", `Pull request #<n> (<its address>)`, becomes `Pull request #<new>
+  (<the new address>)` and a line after it says `Opened again <date> as
+  #<new>: #<n> was closed when its base was deleted.`; a waiting plan's
+  `lands in #<n>` or `stacked on #<n>` becomes `lands in #<new>` or
+  `stacked on #<new>`. Either way, the pull request
+  moved, or the new one, #<new>, is added under "Stacked on it" to the
+  refresh plan for #<m>'s merge; with none written yet, that refresh
+  plan is written now, as `merged` above says. A move still refused after two tries is a failure
+  you tell him, `#<n> is still on #<m>'s branch: <the cause>.`; a
+  closed one whose head branch is gone too, or whose create is refused,
+  is one too, `#<n> was closed when #<m>'s branch was deleted and could
+  not be opened again: <the cause>.`;
 - `unclosed`, an issue a merged pull request is linked to, names in
   a `Closes` line or its plans carry, that the queue could not close (a
   number that is a pull request is left open, and noted nowhere): its
@@ -277,7 +318,8 @@ from a person's own account.
 
 Then write `## Handled, <date>, session <id>` with a line of what you did,
 for `failed` which of the four, for
-`unclosed` closed or told.
+`unclosed` closed or told, for `unretargeted` moved, opened again as
+#<new> or told.
 
 ## A refresh plan
 

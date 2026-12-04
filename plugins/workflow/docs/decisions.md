@@ -610,6 +610,29 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   explain on a pull request behind its base is refreshed. Workflow job
   is not read: its run's failure arrives when the run ends, and a
   rerun needs that. plans/merged-pr-refreshes-the-rest.md.
+- `stack-retargeted-on-merge` **The queue moves its own pull requests
+  stacked on a merged one to that one's base as soon as it reads the
+  merge, and one it could not move, or found closed with its base, is
+  an `unretargeted` note; the assistant opens a closed one's work again
+  as a new pull request.** (per GitHub's pull request retargeting, 4
+  December) In the project that asked, a
+  draft stacked on another was closed unmerged when the other merged
+  and its branch was deleted six seconds later, with no word to anyone,
+  and a pull request closed so cannot be reopened while its base is
+  gone. GitHub retargets such pull requests to the merged one's base
+  itself (its changelog, 19 May 2020), but there it did not: the
+  repository's automatic deletion of head branches was off, the branch
+  was deleted by the owner's login, and GitHub recorded
+  `base_ref_deleted` then `closed`, as people report when a branch is
+  deleted other than from the merged pull request's page. Moving it at
+  the merge does not hang on how the branch goes. The edit runs before
+  the merge's issues are closed, since the deletion can follow within
+  seconds; one read late, its head already deleted, is found among the
+  closed pull requests based on the merged head, closed at or after the
+  merge, and kept only when its events hold `base_ref_deleted`, so one a
+  person closed is not opened again. A merge from a fork moves nothing,
+  its head being another repository's branch.
+  plans/stacked-pr-survives-base-merge.md.
 - `draft-until-reviewed` **A topic's pull request opens as a draft and
   stays one until its owner has reviewed it himself; once he marks it
   ready, it stays ready when work is added to it.** (Javi, 15 November,

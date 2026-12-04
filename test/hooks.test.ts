@@ -13416,6 +13416,26 @@ fs.appendFileSync(process.env.STUB_ASKED, args.join(" ") + "\\n");
 const say = (value) => process.stdout.write(JSON.stringify(value));
 if (args[0] === "pr" && args.includes("merged"))
   say(process.env.STUB_MERGED ? JSON.parse(process.env.STUB_MERGED) : []);
+else if (args[0] === "pr" && args.includes("closed")) {
+  if (process.env.STUB_CLOSED === "fail") {
+    process.stderr.write("HTTP 502: Bad Gateway (https://api.github.com/graphql)\\n");
+    process.exit(1);
+  }
+  say(process.env.STUB_CLOSED ? JSON.parse(process.env.STUB_CLOSED) : []);
+}
+else if (args[0] === "api" && /\\/issues\\/\\d+\\/events$/.test(args[2] || "")) {
+  const number = args[2].split("/").at(-2);
+  if (process.env.STUB_EVENTS_FAIL === number) {
+    process.stderr.write("HTTP 502: Bad Gateway\\n");
+    process.exit(1);
+  }
+  if ((process.env.STUB_BASE_DELETED || "").split(",").includes(number))
+    process.stdout.write("2026-11-15T10:26:05Z\\n");
+}
+else if (args[0] === "pr" && args[1] === "edit" && process.env.STUB_NOT_EDITED === args[2]) {
+  process.stderr.write("GraphQL: Pull request is closed (updatePullRequest)\\n");
+  process.exit(1);
+}
 else if (args[0] === "pr" && args.includes("open") && !args.join(" ").includes("baseRefName,author")) say([]);
 else if (args[0] === "pr" && args.includes("open"))
   say([
@@ -13463,11 +13483,13 @@ else say([]);
             const said = run(dir, ["github", "--inbox"], {
               WORKFLOW_STARTS_LOG: join(dir, "starts.log"),
             });
+            // With no app here, the stacked #44 is not retargeted: its note comes first.
             expect(said).toMatch(
-              /^GitHub: #41 merged into test, noted: 2 behind; assistant started\. /,
+              /^GitHub: #44 was not retargeted, #41 merged, noted: The project's Claude has no GitHub App here[^\n]*; assistant started\. /,
             );
+            expect(said).toMatch(/^GitHub: #41 merged into test, noted: 2 behind\.$/m);
             expect(readFileSync(join(dir, "plans", "github", "41.md"), "utf8")).toMatch(
-              /\nmerged, 15 November 2026 \d\d:26, into test by javi: https:\/\/github\.com\/o\/r\/pull\/41\n {4}behind: #43 search-shortcut\n {4}stacked on it: #44 series-order-phone\n\n$/,
+              /\n\nunretargeted, 15 November 2026 \d\d:26, #44 series-order-phone: https:\/\/github\.com\/o\/r\/pull\/41\n {4}The project's Claude has no GitHub App here[^\n]*\n\nmerged, 15 November 2026 \d\d:26, into test by javi: https:\/\/github\.com\/o\/r\/pull\/41\n {4}behind: #43 search-shortcut\n {4}stacked on it: #44 series-order-phone\n\n$/,
             );
             // With issues off a waiting note is still listed.
             writeFileSync(join(stub, "rows.json"), "[]");
@@ -13887,6 +13909,189 @@ else say([]);
           rmSync(dir, { recursive: true, force: true });
         }
       });
+
+      // plans/stacked-pr-survives-base-merge.md: a pull request stacked on a merged one is moved
+      // to its base before the merged head can be deleted, which would close it.
+      it(
+        "a merge retargets the queue's own pull request stacked on it to its base, as the app, before it closes the issues",
+        { timeout: 60_000 },
+        () => {
+          const dir = project(true);
+          try {
+            appToken(dir);
+            deliver(dir, "m1", closesTwo);
+            const said = run(dir, ["github", "--inbox"], {
+              WORKFLOW_APP_ID: "12",
+              WORKFLOW_APP_KEY: "key",
+              WORKFLOW_STARTS_LOG: join(dir, "starts.log"),
+            });
+            expect(said).toContain("GitHub: #44 retargeted to test, #41 merged.");
+            expect(said).toContain("GitHub: #41 merged into test, noted: 2 behind");
+            const asked = readFileSync(join(dir, "asked.log"), "utf8").split("\n");
+            const edit = asked.indexOf("pr edit 44 --base test");
+            expect(edit).toBeGreaterThan(-1);
+            // Before the first close, and only the stacked one: #43 is on test already.
+            expect(edit).toBeLessThan(asked.findIndex((line) => line.startsWith("issue close ")));
+            expect(asked.filter((line) => line.startsWith("pr edit "))).toEqual([
+              "pr edit 44 --base test",
+            ]);
+            const note = readFileSync(join(dir, "plans", "github", "41.md"), "utf8");
+            expect(note).not.toContain("unretargeted, ");
+            // The refresh plan's note still names it, to merge its new base in.
+            expect(note).toContain("    stacked on it: #44 series-order-phone\n");
+            // A merge from a fork whose head shares the name moves nothing (Codex C1).
+            deliver(dir, "m2", {
+              ...merged,
+              pull_request: {
+                ...merged.pull_request,
+                number: 49,
+                head: { ref: "series-order", repo: { full_name: "anton/r" } },
+                base: { ref: "test", repo: { full_name: "o/r" } },
+              },
+            });
+            run(dir, ["github", "--inbox"], {
+              WORKFLOW_APP_ID: "12",
+              WORKFLOW_APP_KEY: "key",
+              WORKFLOW_STARTS_LOG: join(dir, "starts.log"),
+            });
+            const after = readFileSync(join(dir, "asked.log"), "utf8").split("\n");
+            expect(after.filter((line) => line.startsWith("pr edit "))).toEqual([
+              "pr edit 44 --base test",
+            ]);
+          } finally {
+            rmSync(dir, { recursive: true, force: true });
+          }
+        },
+      );
+
+      it(
+        "a stacked pull request of the queue's own closed with its base since the merge is noted for the assistant as unretargeted",
+        { timeout: 60_000 },
+        () => {
+          const dir = project(true);
+          try {
+            appToken(dir);
+            writeFileSync(
+              join(dir, "plans", "line-for-your-ai.md"),
+              "# line-for-your-ai\n\nPlan only, 14 November 2026, for Javi.\n\n## Built, 14 November 2026\n\nPull request #46 (https://github.com/o/r/pull/46) to series-order from branch line-for-your-ai, commit 5a2c3d4e; draft.\n",
+            );
+            const closed = [
+              // The queue's own, closed six seconds after the merge, when its base was deleted.
+              {
+                number: 46,
+                headRefName: "line-for-your-ai",
+                baseRefName: "series-order",
+                author: { login: "javi" },
+                state: "CLOSED",
+                closedAt: "2026-11-15T10:26:06Z",
+              },
+              // The queue's own, closed by a person before the merge: not the deletion's.
+              {
+                number: 43,
+                headRefName: "search-shortcut",
+                baseRefName: "series-order",
+                author: { login: "javi" },
+                state: "CLOSED",
+                closedAt: "2026-11-14T09:00:00Z",
+              },
+              // Another person's, left.
+              {
+                number: 38,
+                headRefName: "block-commands",
+                baseRefName: "series-order",
+                author: { login: "anton" },
+                state: "CLOSED",
+                closedAt: "2026-11-15T10:26:06Z",
+              },
+              // The queue's own, closed by a person after the merge, its base still there:
+              // no base_ref_deleted in its events, left (Codex C3).
+              {
+                number: 40,
+                headRefName: "series-order-tablet",
+                baseRefName: "series-order",
+                author: { login: "javi" },
+                state: "CLOSED",
+                closedAt: "2026-11-15T11:00:00Z",
+              },
+              // The queue's own, its events unread: noted, saying so.
+              {
+                number: 42,
+                headRefName: "series-order-watch",
+                baseRefName: "series-order",
+                author: { login: "javi" },
+                state: "CLOSED",
+                closedAt: "2026-11-15T10:26:06Z",
+              },
+            ];
+            for (const [name, number] of [
+              ["series-order-tablet", 40],
+              ["series-order-watch", 42],
+            ] as const)
+              writeFileSync(
+                join(dir, "plans", `${name}.md`),
+                `# ${name}\n\nPlan only, 14 November 2026, for Javi.\n\n## Built, 14 November 2026\n\nPull request #${number} (https://github.com/o/r/pull/${number}) to series-order from branch ${name}, commit 6b3d4e5f; draft.\n`,
+              );
+            deliver(dir, "m1", merged);
+            const said = run(dir, ["github", "--inbox"], {
+              WORKFLOW_APP_ID: "12",
+              WORKFLOW_APP_KEY: "key",
+              WORKFLOW_STARTS_LOG: join(dir, "starts.log"),
+              STUB_CLOSED: JSON.stringify(closed),
+              // The open #44 was closed between the list and the edit: its edit fails.
+              STUB_NOT_EDITED: "44",
+              STUB_BASE_DELETED: "46",
+              STUB_EVENTS_FAIL: "42",
+            });
+            expect(said).toContain(
+              "GitHub: #44 was not retargeted, #41 merged, noted: GraphQL: Pull request is closed (updatePullRequest)",
+            );
+            expect(said).toContain(
+              "GitHub: #46 was not retargeted, #41 merged, noted: closed when its base series-order was deleted.",
+            );
+            const note = readFileSync(join(dir, "plans", "github", "41.md"), "utf8");
+            expect(note).toMatch(
+              /\nunretargeted, 15 November 2026 \d\d:26, #44 series-order-phone: https:\/\/github\.com\/o\/r\/pull\/41\n {4}GraphQL: Pull request is closed \(updatePullRequest\)\n\n/,
+            );
+            expect(note).toMatch(
+              /\nunretargeted, 15 November 2026 \d\d:26, #46 line-for-your-ai: https:\/\/github\.com\/o\/r\/pull\/41\n {4}closed when its base series-order was deleted\n\n/,
+            );
+            expect(note).toMatch(
+              /\nunretargeted, 15 November 2026 \d\d:26, #42 series-order-watch: https:\/\/github\.com\/o\/r\/pull\/41\n {4}closed after #41 merged; whether its base's deletion closed it was not read: HTTP 502: Bad Gateway\n\n/,
+            );
+            // Neither the one closed before the merge, nor another person's, nor one a person closed.
+            expect(note.match(/^unretargeted, /gm)).toHaveLength(3);
+            expect(note).not.toMatch(/^unretargeted, [^\n]*#(?:40|43|38) /m);
+            const asked = readFileSync(join(dir, "asked.log"), "utf8");
+            expect(asked).toContain(
+              "pr list --state closed --base series-order --limit 100 --json number,headRefName,baseRefName,author,state,closedAt",
+            );
+            // A note whose only event is an unretargeted line waits for the assistant (Codex C8).
+            const alone = join(dir, "plans", "github-alone");
+            mkdirSync(alone, { recursive: true });
+            writeFileSync(
+              join(alone, "41.md"),
+              "# GitHub #41: Series keep their order\n\nunretargeted, 15 November 2026 10:26, #46 line-for-your-ai: https://github.com/o/r/pull/41\n    closed when its base series-order was deleted\n",
+            );
+            expect(notesWaiting(alone)).toEqual(["plans/github/41.md"]);
+            // A closed list that cannot be read is noted, not passed over (Codex C4).
+            deliver(dir, "m2", { ...merged, pull_request: { ...merged.pull_request, number: 51 } });
+            const unread = run(dir, ["github", "--inbox"], {
+              WORKFLOW_APP_ID: "12",
+              WORKFLOW_APP_KEY: "key",
+              WORKFLOW_STARTS_LOG: join(dir, "starts.log"),
+              STUB_CLOSED: "fail",
+            });
+            expect(unread).toContain(
+              "GitHub: #51's closed stacked pull requests were not read, noted: HTTP 502: Bad Gateway.",
+            );
+            expect(readFileSync(join(dir, "plans", "github", "51.md"), "utf8")).toMatch(
+              /\nunretargeted, 15 November 2026 \d\d:26, closed pull requests not read: https:\/\/github\.com\/o\/r\/pull\/41\n {4}HTTP 502: Bad Gateway\n\n/,
+            );
+          } finally {
+            rmSync(dir, { recursive: true, force: true });
+          }
+        },
+      );
     });
   });
 

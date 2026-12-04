@@ -11057,7 +11057,10 @@ export function githubPrompt(path) {
 
 /**
  * **What is done with the events** (decisions.md#github-webhook), in their
- * order, a line printed per thing: `merged` closes each issue it is linked
+ * order, a line printed per thing: `merged` first moves each of the queue's
+ * own open pull requests stacked on it to its base (`retarget`), each it could
+ * not move and each closed with its head (`closedStacks`) an `unretargeted`
+ * note (decisions.md#stack-retargeted-on-merge), then closes each issue it is linked
  * to, its description closes or its plans carry (`linkedIssues`) as the app
  * with `Merged as #<m>.` and writes `Issue #<n> closed <date>.` in its plan's
  * "Built", and a close that fails, and links it could not read, are
@@ -11088,6 +11091,73 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
   };
   for (const event of events) {
     if (event.kind === "merged") {
+      // **What the merge left behind**
+      // (decisions.md#merge-refreshes-the-rest): the open pull requests, read
+      // as they are now, and the queue's own stacked on it moved to its base
+      // first, before the issues are closed, since a branch deleted after the
+      // merge closes every pull request still based on it
+      // (decisions.md#stack-retargeted-on-merge).
+      const stacks = proj().land === "pull-request" && Boolean(event.base);
+      let behind = null;
+      if (stacks) {
+        if (open === undefined) {
+          const { out } = ghAsk(
+            [
+              "pr",
+              "list",
+              "--state",
+              "open",
+              "--limit",
+              "100",
+              "--json",
+              "number,headRefName,baseRefName,author",
+            ],
+            10_000,
+          );
+          open = null;
+          try {
+            const list = out === null ? null : JSON.parse(out || "[]");
+            if (Array.isArray(list)) open = list;
+          } catch {
+            // Unread, as a failed call.
+          }
+          if (!login) login = String(ghRead(["api", "user", "--jq", ".login"], 5000) || "").trim();
+        }
+        // An unread login would leave every person's pull request as another's,
+        // so it is unread as the list is. A merge from the project's own branch
+        // into another (a release) leaves nothing stacked on it, and neither
+        // does one from a fork, whose head is a branch of another repository
+        // that a branch here may share a name with (Codex C1).
+        const merged = event.head === proj().branch || event.fork ? { ...event, head: "" } : event;
+        const own = githubContext(plans).own;
+        behind = open && login ? behindOf(merged, open, own, login) : { unread: true };
+        const failed = [];
+        for (const pull of behind.stacked || []) {
+          const done = await retarget(event, pull, dry);
+          if (done.why) {
+            note({ ...event, kind: "unretargeted", pull, why: done.why });
+            failed.push(pull.number);
+          } else {
+            // The batch's next merge reads the list as it now is (Codex C2).
+            const listed = open.find((one) => one.number === pull.number);
+            if (listed) listed.baseRefName = event.base;
+          }
+          said.push(done.said);
+        }
+        const closed = closedStacks(merged, own, login, failed, dry);
+        if (closed.why) {
+          note({ ...event, kind: "unretargeted", why: closed.why });
+          said.push(
+            `GitHub: #${event.number}'s closed stacked pull requests were not read, noted: ${closed.why}.`,
+          );
+        }
+        for (const pull of closed.pulls) {
+          note({ ...event, kind: "unretargeted", pull, why: pull.why });
+          said.push(
+            `GitHub: #${pull.number} was not retargeted, #${event.number} merged, noted: ${pull.why}.`,
+          );
+        }
+      }
       // Links not read, then each issue in turn, whatever the last one's close
       // did; a failure is noted first, so the line said is that note's.
       const linked = linkedIssues(event, plans, dry);
@@ -11100,45 +11170,7 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
         if (done.why) note({ ...event, kind: "unclosed", issue, why: done.why });
         said.push(done.said);
       }
-      // **What the merge left behind**
-      // (decisions.md#merge-refreshes-the-rest): the open pull requests, read
-      // as they are now.
-      if (proj().land !== "pull-request" || !event.base) continue;
-      if (open === undefined) {
-        const { out } = ghAsk(
-          [
-            "pr",
-            "list",
-            "--state",
-            "open",
-            "--limit",
-            "100",
-            "--json",
-            "number,headRefName,baseRefName,author",
-          ],
-          10_000,
-        );
-        open = null;
-        try {
-          const list = out === null ? null : JSON.parse(out || "[]");
-          if (Array.isArray(list)) open = list;
-        } catch {
-          // Unread, as a failed call.
-        }
-        if (!login) login = String(ghRead(["api", "user", "--jq", ".login"], 5000) || "").trim();
-      }
-      // An unread login would leave every person's pull request as another's,
-      // so it is unread as the list is. A merge from the project's own branch
-      // into another (a release) leaves nothing stacked on it.
-      const behind =
-        open && login
-          ? behindOf(
-              event.head === proj().branch ? { ...event, head: "" } : event,
-              open,
-              githubContext(plans).own,
-              login,
-            )
-          : { unread: true };
+      if (!stacks) continue;
       if (!behind.unread && !behind.own.length && !behind.stacked.length) {
         said.push(
           `GitHub: #${event.number} merged into ${event.base}: none of the queue's own is behind.`,
@@ -11247,20 +11279,11 @@ async function closeIssue(event, issue, plans, dry) {
   let ran = null;
   // Read here, since the runs below keep no output for `repoHere` to read.
   const repo = dry ? "" : repoHere(spawnSync, process.env, false);
-  // gh's output is kept: its words are the read's answer, or the cause of a
-  // failed read or close.
-  const gh = (args) =>
-    ghCommand(args, {
-      run: (bin, given, options) =>
-        (ran = spawnSync(bin, given, {
-          ...options,
-          stdio: ["ignore", "pipe", "pipe"],
-          encoding: "utf8",
-          // A stalled gh would hold the read's guard and every delivery after it.
-          timeout: 30_000,
-        })),
-      repo,
-    });
+  const gh = async (args) => {
+    const done = await ghAsApp(args, repo);
+    ran = done.ran;
+    return done;
+  };
   // What the number is, first: `gh issue close` closes a pull request given
   // its number, and a Closes line closes issues only, so a typo or a person's
   // own line closes nobody's pull request (plans/merge-closes-no-pull-request.md).
@@ -11308,20 +11331,145 @@ async function closeIssue(event, issue, plans, dry) {
   }
   if (done.status === 0)
     return { said: `GitHub: #${issue} closed, merged as #${event.number}.`, why: "" };
-  // One line, whatever it says, since the note indents only its first.
-  const words = String(ran?.stderr || "")
-    .split("\n")
-    .map((line) => line.replace(/\s+/g, " ").trim())
-    .filter(Boolean);
-  const why = (
-    done.said.replace(/\s+/g, " ").trim() ||
-    words.at(-1)?.slice(0, 200) ||
-    "gh said nothing"
-  ).replace(/\.$/, "");
+  const why = ghWhy(done, ran);
   return {
     said: `GitHub: #${issue} was not closed, merged as #${event.number}, noted: ${why}.`,
     why,
   };
+}
+
+/**
+ * `plans gh <args>` run from the queue's own code, as the app: `ghCommand`'s
+ * `{ said, status }` with `ran`, gh's run, its output kept, since its words
+ * are a read's answer or the cause of a failed call.
+ */
+async function ghAsApp(args, repo) {
+  let ran = null;
+  const done = await ghCommand(args, {
+    run: (bin, given, options) =>
+      (ran = spawnSync(bin, given, {
+        ...options,
+        stdio: ["ignore", "pipe", "pipe"],
+        encoding: "utf8",
+        // A stalled gh would hold the read's guard and every delivery after it.
+        timeout: 30_000,
+      })),
+    repo,
+    // gh finds the pull request or issue in the checkout's repository, wherever
+    // the listener was started (/code-review).
+    cwd: root,
+  });
+  return { ...done, ran };
+}
+
+/**
+ * Why a call of `ghAsApp` failed, on one line, since a note indents only its
+ * first: `plans gh`'s own refusal whole, else gh's last line of words (cut at
+ * 200), else "gh said nothing", with no full stop at its end.
+ */
+function ghWhy(done, ran) {
+  const words = String(ran?.stderr || "")
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  return (
+    String(done.said || "")
+      .replace(/\s+/g, " ")
+      .trim() ||
+    words.at(-1)?.slice(0, 200) ||
+    "gh said nothing"
+  ).replace(/\.$/, "");
+}
+
+/**
+ * **A pull request stacked on a merged one is moved to its base**
+ * (decisions.md#stack-retargeted-on-merge): `plans gh pr edit <n> --base
+ * <base>`, the merged one's base, as the app, before the merged head can be
+ * deleted, since GitHub closes a pull request whose base branch is deleted
+ * unless it retargets it itself, and one so closed cannot be reopened.
+ * `{ said, why }`: the line `plans github` says, and why it was not moved, ""
+ * when it was or in a dry run, for the `unretargeted` note.
+ */
+async function retarget(event, pull, dry) {
+  if (dry) return { said: `GitHub: #${pull.number} retargeted to ${event.base}.`, why: "" };
+  const repo = repoHere(spawnSync, process.env, false);
+  const done = await ghAsApp(["pr", "edit", String(pull.number), "--base", event.base], repo);
+  if (done.status === 0)
+    return {
+      said: `GitHub: #${pull.number} retargeted to ${event.base}, #${event.number} merged.`,
+      why: "",
+    };
+  const why = ghWhy(done, done.ran);
+  return {
+    said: `GitHub: #${pull.number} was not retargeted, #${event.number} merged, noted: ${why}.`,
+    why,
+  };
+}
+
+/**
+ * **The queue's own stacked on a merged pull request, closed with its base**
+ * (decisions.md#stack-retargeted-on-merge): the closed pull requests whose
+ * base is the merged head, sorted by `behindOf` as the open ones are, closed
+ * at or after the merge, and not among `failed`, already noted. A merge read
+ * late, its head already deleted, finds them here, since GitHub closed them
+ * with it. Each is kept only when its events hold `base_ref_deleted`, so one a
+ * person closed is left (Codex C3, /code-review); events that cannot be read
+ * keep it, its `why` saying so. `{ pulls, why }`, `pulls` each with its `why`,
+ * `why` the cause when the list could not be read (Codex C4); nothing in a dry
+ * run, or when the merge left nothing stacked on it or its time is unknown.
+ */
+function closedStacks(event, own, login, failed, dry) {
+  if (dry || !event.head || !event.at || !login) return { pulls: [], why: "" };
+  const { out, why } = ghAsk(
+    [
+      "pr",
+      "list",
+      "--state",
+      "closed",
+      "--base",
+      event.head,
+      "--limit",
+      "100",
+      "--json",
+      "number,headRefName,baseRefName,author,state,closedAt",
+    ],
+    10_000,
+  );
+  let list = null;
+  try {
+    list = out === null ? null : JSON.parse(out || "[]");
+  } catch {
+    // Unread, as a failed call.
+  }
+  if (!Array.isArray(list)) return { pulls: [], why: why || "gh's answer was not a list" };
+  const merged = Date.parse(event.at);
+  const closed = list.filter(
+    (pull) =>
+      pull.state === "CLOSED" &&
+      !failed.includes(pull.number) &&
+      Date.parse(pull.closedAt || "") >= merged,
+  );
+  const pulls = [];
+  for (const pull of behindOf({ ...event, base: "" }, closed, own, login).stacked) {
+    const events = ghAsk(
+      [
+        "api",
+        "--paginate",
+        `repos/{owner}/{repo}/issues/${pull.number}/events`,
+        "--jq",
+        '.[] | select(.event == "base_ref_deleted") | .created_at',
+      ],
+      10_000,
+    );
+    if (events.out === null)
+      pulls.push({
+        ...pull,
+        why: `closed after #${event.number} merged; whether its base's deletion closed it was not read: ${events.why || "no answer"}`,
+      });
+    else if (events.out.trim())
+      pulls.push({ ...pull, why: `closed when its base ${event.head} was deleted` });
+  }
+  return { pulls, why: "" };
 }
 
 /**
@@ -11370,10 +11518,13 @@ export function notesWaiting(dir = join(root, "plans", "github")) {
  * A note's event line, as `noteFor` writes it: what `noteState` reads for
  * `notesWaiting` and `writtenAt`. `unclosed`, an issue a merge did not close
  * or the links it could not read, waits as any event
- * (decisions.md#closes-its-issues), and so does `prompt`
+ * (decisions.md#closes-its-issues), and so do `unretargeted`, a pull request
+ * stacked on a merged one that was not moved to its base
+ * (decisions.md#stack-retargeted-on-merge), and `prompt`
  * (decisions.md#label-prompt).
  */
-const NOTE_EVENT = /^(?:plan|mention|comment|review|ready|failed|merged|unclosed|prompt), /;
+const NOTE_EVENT =
+  /^(?:plan|mention|comment|review|ready|failed|merged|unclosed|unretargeted|prompt), /;
 
 /**
  * "waiting" when a note's last event line comes after its last `## Handled`
@@ -12462,7 +12613,7 @@ async function githubRead({
           "100",
           ...searched("merged"),
           "--json",
-          "number,title,url,body,mergedAt,mergedBy,headRefName,baseRefName",
+          "number,title,url,body,mergedAt,mergedBy,headRefName,baseRefName,isCrossRepository",
         ],
         10_000,
       ) || [];
@@ -12476,6 +12627,7 @@ async function githubRead({
         pull: true,
         head: pull.headRefName,
         base: pull.baseRefName || "",
+        fork: Boolean(pull.isCrossRepository),
         kind: "closed",
         merged: true,
         author: pull.mergedBy?.login || "",

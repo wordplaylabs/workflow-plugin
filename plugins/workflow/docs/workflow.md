@@ -442,7 +442,12 @@ refresh.`, put first on the owner's standing word, and the executor
 merges the base into each and pushes it to its own branch; another
 person's is left until the owner says so. The owner hears which were
 refreshed at his next message in his own assistant chat.
-(decisions.md#merge-refreshes-the-rest)
+(decisions.md#merge-refreshes-the-rest) The queue's own stacked on the
+merged one are first moved to its base by the queue, as soon as it reads
+the merge, since a branch deleted after its merge closes every pull
+request still based on it; one it could not move, or found already
+closed because its base branch was deleted, reaches the assistant, which
+moves it or opens its work again as a new pull request. (decisions.md#stack-retargeted-on-merge)
 
 **A topic's pull request opens as a draft and stays one until its owner
 has reviewed it himself, and ready once he marks it**: he marks it ready

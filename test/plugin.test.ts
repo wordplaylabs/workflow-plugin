@@ -4961,7 +4961,7 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
       "- `unclosed`, an issue a merged pull request is linked to, names in a `Closes` line or its plans carry, that the queue could not close (a number that is a pull request is left open, and noted nowhere): its line names the issue, the line under it the cause. A hiccup (\"Hiccups\"). Read `plans gh issue view <i> --json state,url,comments --jq '.state, .url, .comments[-1].body'`: `CLOSED`, nothing more; an address with `/pull/` is a pull request's, never closed this way, told as below. An open issue, `plans gh issue close <i> --reason completed --comment \"Merged as #<m>.\"`, without `--comment` when the last comment already says it, twice at most. One still open then, a number that is no issue here or is a pull request's, or a cause that is his step (no app here, a permission the app lacks) is a failure you tell him: `#<i> was not closed when #<m> merged: <the cause>.`;",
     );
     expect(reaches).toContain(
-      "Then write `## Handled, <date>, session <id>` with a line of what you did, for `failed` which of the four, for `unclosed` closed or told.",
+      "Then write `## Handled, <date>, session <id>` with a line of what you did, for `failed` which of the four, for `unclosed` closed or told, for `unretargeted` moved, opened again as #<new> or told.",
     );
     // plans/lost-issue-link-at-merge.md, part 2.
     expect(reaches).toContain(
@@ -6031,6 +6031,28 @@ describe("the token review in the docs", () => {
     );
     expect(catalogue).toContain(
       "A Built section holding a placeholder (`@@SHA@@`) and naming no commit by the word nor a pull request, or naming no commit, no pull request and no other landing while a Building line stands, is a draft and makes the plan no built one",
+    );
+  });
+
+  // plans/stacked-pr-survives-base-merge.md.
+  it("the handbook, the GitHub steps and the catalogue say a stacked pull request is retargeted at its base's merge", () => {
+    const flat = (path: string) => read(path).replace(/\s+/g, " ");
+    expect(flat("docs/workflow.md")).toContain(
+      "The queue's own stacked on the merged one are first moved to its base by the queue, as soon as it reads the merge, since a branch deleted after its merge closes every pull request still based on it; one it could not move, or found already closed because its base branch was deleted, reaches the assistant, which moves it or opens its work again as a new pull request. (decisions.md#stack-retargeted-on-merge)",
+    );
+    const github = flat("docs/github.md");
+    expect(github).toContain(
+      "- `unretargeted`, a pull request of the queue's own, #<n>, stacked on the merged one, #<m>, and not moved to #<m>'s base, `<base>`: its line names #<n> and its head branch, the line under it the cause;",
+    );
+    expect(github).toContain(
+      "Closed, as it is when the cause says `closed when its base <#<m>'s head branch> was deleted`, it cannot be reopened while that branch is gone.",
+    );
+    expect(github).toContain(
+      "with no `base_ref_deleted` a person closed it, and it is left.) Its work is opened again as a new pull request from its own head branch,",
+    );
+    expect(github).toContain("for `unretargeted` moved, opened again as #<new> or told.");
+    expect(flat("docs/decisions.md")).toContain(
+      "- `stack-retargeted-on-merge` **The queue moves its own pull requests stacked on a merged one to that one's base as soon as it reads the merge,",
     );
   });
 

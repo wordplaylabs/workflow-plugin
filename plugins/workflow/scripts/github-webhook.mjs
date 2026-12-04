@@ -164,6 +164,15 @@ export function itemsOfDelivery(event, payload = {}, deliveryId = "") {
         ...base(pr, true),
         head: pr.head?.ref || "",
         base: pr.base?.ref || "",
+        // From a fork: its head names a branch of another repository, and a
+        // fork deleted since leaves `head.repo` null.
+        fork:
+          pr.head?.repo === null ||
+          Boolean(
+            pr.head?.repo?.full_name &&
+            pr.base?.repo?.full_name &&
+            pr.head.repo.full_name !== pr.base.repo.full_name,
+          ),
         kind: "closed",
         merged: Boolean(pr.merged),
         author: payload.sender?.login || "",
@@ -565,6 +574,7 @@ export function githubEvents(seen = NOTHING_SEEN, items = [], context = {}) {
         issues: context.issuesOff ? [] : closesOf(item.text),
         base: item.base || "",
         head: item.head || "",
+        fork: Boolean(item.fork),
         by: item.author || "",
         at: item.at || "",
         url: item.url || "",
@@ -720,6 +730,12 @@ export function noteFor(event, { first = false } = {}) {
   // A failed run's line names its workflow, run and commit; nobody wrote it.
   if (event.kind === "failed")
     return `${head}failed, ${noteTime(event.at)}, ${event.by} run ${event.run} on ${event.sha}: ${event.url}\n\n`;
+  // A pull request stacked on the merged one that was not moved to its base:
+  // its number and head, or `closed pull requests not read` in their place
+  // when the event has none, the merged one's address, and under it why
+  // (decisions.md#stack-retargeted-on-merge).
+  if (event.kind === "unretargeted")
+    return `${head}unretargeted, ${noteTime(event.at)}, ${event.pull ? `#${event.pull.number} ${event.pull.head}` : "closed pull requests not read"}: ${event.url}\n    ${event.why}\n\n`;
   // An issue a merge did not close, or `linked issues not read` in its place
   // when the event has none: the pull request's address, and under it why
   // (decisions.md#closes-its-issues).

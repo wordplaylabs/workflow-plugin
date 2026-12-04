@@ -115,11 +115,12 @@ on no result still to come: one that reads what "Built" needs and you
 do not have yet (the `run`'s id, `usage.json`, `ListAgents`); one that
 writes "Built", the memory note and a `For` section's brief, and runs
 `plans add`; one for the commit its line asks for, the `Built:` message,
-`ReadNotifications` and `plans`; and a fourth, the final message. A step
-that waits on a result, a `run` watched to its end or a planner started
-for a `For` section, is a response of its own, and what needs its
-result goes in the response after it: with a `For` section, `plans add`
-waits for the planner's start, whose line "Built" gives.
+`ReadNotifications` when the session lists it, and `plans`; and a
+fourth, the final message. A step that waits on a result, a `run`
+watched to its end or a planner started for a `For` section, is a
+response of its own, and what needs its result goes in the response
+after it: with a `For` section, `plans add` waits for the planner's
+start, whose line "Built" gives.
 
 - **"Built"**: write `## Built, <date>` under "Decided" by "An agent's
   report is short": the landing line (branch and commit, or the landing's

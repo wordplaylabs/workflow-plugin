@@ -6090,14 +6090,14 @@ describe("the token review in the docs", () => {
   it("the executor's file, the push steps, the handbook and the catalogue say a response does all that waits on no result", () => {
     const executor = read("agents/executor.md");
     expect(executor).toContain(
-      "- A response takes in the whole context again, so each does all that waits on no result still to come, as several calls or one chained command (several commands joined in one shell call). Reading: first the outline of every file the plan names (a grep for its functions or headings), then the ranges you need of all of them, not file by file. Editing: a step's edits together, then their tests, the output cut by tail or grep so that the failing tests' lines come back whole and no second run is needed. Deferred tools, which Claude Code lists by name only until they are loaded, are loaded once, the first time one is needed, by one call of ToolSearch, the tool that loads them, sent beside other calls and naming every deferred tool the build will call from then on (SendMessage and ReadNotifications among them).",
+      "- A response takes in the whole context again, so each does all that waits on no result still to come, as several calls or one chained command (several commands joined in one shell call). Reading: first the outline of every file the plan names (a grep for its functions or headings), then the ranges you need of all of them, not file by file. Editing: a step's edits together, then their tests, the output cut by tail or grep so that the failing tests' lines come back whole and no second run is needed. Deferred tools, which Claude Code lists by name only until they are loaded, are loaded once, the first time one is needed, by one call of ToolSearch, the tool that loads them, sent beside other calls and naming every deferred tool the build will call from then on (SendMessage among them, and ReadNotifications when the session lists it).",
     );
     expect(executor).toContain(
       "- Cut long output before it comes back: pipe a command through tail, head or grep, or write it to a file and search that, so no result is over about 20,000 characters.",
     );
     expect(executor).not.toContain("Send reads that do not depend on each other");
     expect(read("docs/push.md")).toContain(
-      '## After What follows the push takes few responses, each doing all that waits on no result still to come: one that reads what "Built" needs and you do not have yet (the `run`\'s id, `usage.json`, `ListAgents`); one that writes "Built", the memory note and a `For` section\'s brief, and runs `plans add`; one for the commit its line asks for, the `Built:` message, `ReadNotifications` and `plans`; and a fourth, the final message. A step that waits on a result, a `run` watched to its end or a planner started for a `For` section, is a response of its own, and what needs its result goes in the response after it: with a `For` section, `plans add` waits for the planner\'s start, whose line "Built" gives. - **"Built"**:',
+      '## After What follows the push takes few responses, each doing all that waits on no result still to come: one that reads what "Built" needs and you do not have yet (the `run`\'s id, `usage.json`, `ListAgents`); one that writes "Built", the memory note and a `For` section\'s brief, and runs `plans add`; one for the commit its line asks for, the `Built:` message, `ReadNotifications` when the session lists it, and `plans`; and a fourth, the final message. A step that waits on a result, a `run` watched to its end or a planner started for a `For` section, is a response of its own, and what needs its result goes in the response after it: with a `For` section, `plans add` waits for the planner\'s start, whose line "Built" gives. - **"Built"**:',
     );
     const handbook = read("docs/workflow.md");
     expect(handbook).toContain(
@@ -6113,6 +6113,20 @@ describe("the token review in the docs", () => {
       "The executors' signal counts commands, a chained shell call by each it runs (Javi, 4 December): 74 percent of an executor's shell calls chain, and a count of tool calls read a full turn as one call; its limit asks what 1.2 asked of tool calls, a tenth fewer turns.",
     ])
       expect(catalogue).toContain(line);
+  });
+
+  // plans/executor-fuller-turns-follow-up.md
+  it("the executor calls ReadNotifications only when its session lists it", () => {
+    for (const path of ["agents/executor.md", "docs/push.md"]) {
+      const text = read(path);
+      const at = [...text.matchAll(/ReadNotifications/g)].map((m) => m.index!);
+      expect(at.length, path).toBeGreaterThan(0);
+      for (const i of at) {
+        const after = text.slice(i, i + "ReadNotifications".length + 60);
+        expect(after, path).toContain("when the session lists it");
+        expect(after, path).toMatch(/^ReadNotifications`? when the session lists it/);
+      }
+    }
   });
 
   // plans/connectors-by-agent.md

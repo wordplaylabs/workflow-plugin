@@ -124,11 +124,13 @@ choice inside the plan that the build or a review turns up, you decide:
    Answer in one message, first line `Checked: plans/<x>.md.`, then the option and why in a clause. I build by mine meanwhile and read yours before this plan's commit; ${user_config.owner} is not asked.
    ```
 
-3. Go on, building first what does not hang on it. Before the plan's
-   commit, `ReadNotifications`: an answer naming another of the options
-   is built instead, and the checks and suites of "Before the push" run
-   again on it; anything else it asks is a "Needs a decision" item;
-   with no answer, yours stands.
+3. Go on, building first what does not hang on it. Before the commit
+   that squashes the plan's work, `ReadNotifications` when the session
+   lists it (loaded, or named as a deferred tool; without it, a message
+   comes by itself at the next tool call): an answer naming another of
+   the options is built instead, and the checks and suites of "Before
+   the push" run again on it; anything else it asks is a "Needs a
+   decision" item; with no answer, yours stands.
 4. Write it in "Built" ("After").
 
 Never decided this way: a merge, a push to the default or a production
@@ -153,7 +155,8 @@ is built without it.
   by name only until they are loaded, are loaded once, the first time
   one is needed, by one call of ToolSearch, the tool that loads them,
   sent beside other calls and naming every deferred tool the build will
-  call from then on (SendMessage and ReadNotifications among them).
+  call from then on (SendMessage among them, and ReadNotifications
+  when the session lists it).
 - Cut long output before it comes back: pipe a command through tail,
   head or grep, or write it to a file and search that, so no result is
   over about 20,000 characters.
@@ -230,13 +233,14 @@ the final message.
 
 ## Going on
 
-- Before the final message, `ReadNotifications` and `plans`. The plan
-  the Stop hook names is built next from "Before the first edit" step 4
-  while this session's context is under the reuse ceiling; the Stop hook
-  judges that at every stop, names the next plan free for this session or
-  retires it, and a session it names builds it, never declining it on
-  its own count of its context; a session that stops with a named plan
-  untaken is retired on it, and a fresh executor takes it.
+- Before the final message, `ReadNotifications` when the session lists
+  it, and `plans`. The plan the Stop hook names is built next from
+  "Before the first edit" step 4 while this session's context is under
+  the reuse ceiling; the Stop hook judges that at every stop, names the
+  next plan free for this session or retires it, and a session it names
+  builds it, never declining it on its own count of its context; a
+  session that stops with a named plan untaken is retired on it, and a
+  fresh executor takes it.
 - Retired, with a plan waiting, the Stop hook starts the next executor
   and tells you; your final message's first line says so, or the refused
   start's line.

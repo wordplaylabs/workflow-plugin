@@ -48,7 +48,12 @@ import {
   measure,
   measureFile,
 } from "../plugins/workflow/scripts/cost.mjs";
-import { nextReview, tokensOf, tokensWords } from "../plugins/workflow/scripts/tokens.mjs";
+import {
+  commandsIn,
+  nextReview,
+  tokensOf,
+  tokensWords,
+} from "../plugins/workflow/scripts/tokens.mjs";
 import {
   allowedWhileLocked,
   ceilingFor,
@@ -21358,7 +21363,68 @@ describe("several executors build at once", () => {
     expect(numbers.pushed).toBe(1);
     expect(numbers.signals.long).toBe(1);
     // Three turns with calls: one, two and one.
-    expect(numbers.signals.calls).toBeCloseTo(4 / 3, 6);
+    expect(numbers.signals.commands).toBeCloseTo(4 / 3, 6);
+  });
+
+  // plans/executor-fuller-turns.md
+  it("plans tokens counts a shell call by the commands it runs and any other tool call as one", () => {
+    const folder = temp("tokens-commands-");
+    const bash = (id: string, command: string) => ({
+      type: "tool_use",
+      id,
+      name: "Bash",
+      input: { command },
+    });
+    tokensLog(join(folder, "ex.jsonl"), [
+      { type: "agent-setting", agentSetting: "workflow:executor" },
+      // Three: the two reads and git's, the echo none and the pipe one command.
+      turnAt("c1", "2026-11-27T10:00:00Z", {}, [
+        bash("b1", "cat a.md && echo ---- && cat b.md; git status --porcelain | head"),
+      ]),
+      // One: a heredoc's body holds no command of the shell's.
+      turnAt("c2", "2026-11-27T10:01:00Z", {}, [
+        bash("b2", "python3 - <<'EOF'\nimport os; print(1)\nfor x in []:\n    pass\nEOF"),
+      ]),
+      // Two: a Read and a shell call beside it.
+      turnAt("c3", "2026-11-27T10:02:00Z", {}, [
+        { type: "tool_use", id: "r3", name: "Read", input: { file_path: "a.md" } },
+        bash("b3", "sed -n 1,5p a.md"),
+      ]),
+      // One: the loop's words none, a quoted `;` no split.
+      turnAt("c4", "2026-11-27T10:03:00Z", {}, [
+        bash("b4", 'for f in a b; do grep -n x "$f; y"; done'),
+      ]),
+      // One: an assignment alone and cd none.
+      turnAt("c5", "2026-11-27T10:04:00Z", {}, [
+        bash("b5", "M=/tmp/m; cd /x && timeout 5 npm test 2>&1 | tail -4"),
+      ]),
+      // Text alone: not counted.
+      turnAt("c6", "2026-11-27T10:05:00Z", {}, [{ type: "text", text: "Done." }]),
+    ]);
+    const numbers = tokensOf([folder], { since: "2026-11-26", until: "2026-12-02" });
+    expect(numbers.signals.commands).toBeCloseTo(8 / 5, 6);
+    // Each call by itself, and what the reviews of the build found (Codex C2 to C5 and C8,
+    // /code-review): a loop's body counted, heredocs and quotes read as the shell reads them.
+    for (const [command, n] of [
+      ["cat a.md && echo ---- && cat b.md; git status --porcelain | head", 3],
+      ["python3 - <<'EOF'\nimport os; print(1)\nfor x in []:\n    pass\nEOF", 1],
+      ['for f in a b; do grep -n x "$f; y"; done; git status', 2],
+      ["M=/tmp/m; cd /x && timeout 5 npm test 2>&1 | tail -4", 1],
+      ['git status\nrg "<<EOF marker" a\ngit diff\ngit log -1', 4],
+      ["cat <<A; cat <<B\nx\nA\ny; z\nB\ngit status", 3],
+      ["cat <<\\EOF\nfoo bar\n  EOF\nEOF\nls", 2],
+      ["cat > f <<'END-X'\na\nb\nEND-X", 1],
+      ["cat a\\;b && git status", 2],
+      ["git status # saved; nothing else", 1],
+      ["# read\ncat a\n# then\ncat b", 2],
+      ["git status |\n  head && git diff", 2],
+      ["printf '%s\\n' x | rg x && git status", 2],
+      ["npm test \\\n  --run \\\n  --reporter dot", 1],
+      ["echo $((1<<4)); ls\ncat a\ngit log", 3],
+      ["cat a <<<'x'\nls\ncat b", 3],
+      ["cd /x", 1],
+    ] as const)
+      expect([command, commandsIn(command)]).toEqual([command, n]);
   });
 
   // plans/connectors-by-agent.md
@@ -21492,7 +21558,7 @@ describe("several executors build at once", () => {
         reviews: 15.9,
         start: 9.8,
         afterPush: 8,
-        calls: 1.06,
+        commands: 2.43,
         long: 2,
         listing: 2.9,
         coldReaders: 3.5,
@@ -21527,7 +21593,7 @@ describe("several executors build at once", () => {
       "reviews",
       "start",
       "afterPush",
-      "calls",
+      "commands",
       "long",
       "listing",
       "idle",
@@ -21556,7 +21622,7 @@ describe("several executors build at once", () => {
       "within its limit  cold readers, the agents that read a plan or a doc knowing nothing else: 3.5% of the week's dollars (limit 5%).",
     );
     expect(lines).toContain(
-      "flagged  tool calls per turn by executors (fewer, fuller turns cost less): 1.06 (limit: at least 1.2). The fix would be in the workflow plugin.",
+      "flagged  commands and other tool calls per turn by executors, a shell call that runs three commands counting as three (fewer, fuller turns cost less): 2.43 (limit: at least 2.7). The fix would be in the workflow plugin.",
     );
     expect(lines).toContain(
       "within its limit  the cost to build a plan against the review before, of 26 November: down 2% (limit: up 15%).",
@@ -21977,7 +22043,7 @@ else if (args[0] === "-p") {
         dir.replace(/[^a-zA-Z0-9]/g, "-"),
       );
       mkdirSync(folder, { recursive: true });
-      // An executor making one call a turn, under the 1.2 its signal asks for, and
+      // An executor making one call a turn, under the 2.7 its signal asks for, and
       // building nothing.
       const turn = (n: number, day: number) =>
         JSON.stringify({
@@ -22010,8 +22076,8 @@ else if (args[0] === "-p") {
           at: at(29, 9),
           since: "2026-11-22",
           until: "2026-11-28",
-          flags: ["calls", "idle"],
-          fresh: ["calls", "idle"],
+          flags: ["commands", "idle"],
+          fresh: ["commands", "idle"],
           told: true,
         });
         expect(sent(dir)).toHaveLength(1);
@@ -22031,7 +22097,7 @@ else if (args[0] === "-p") {
         queue(dir, ["cost", "--summary"], later);
         expect(review()).toMatchObject({
           at: later,
-          flags: ["calls", "idle"],
+          flags: ["commands", "idle"],
           fresh: [],
           told: true,
         });

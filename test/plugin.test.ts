@@ -5973,7 +5973,7 @@ describe("the token review in the docs", () => {
     for (const lead of [
       "- `token-review` **The queue prices its own week from the transcripts every seven days, with no model call, and tells the assistant only a signal newly past its threshold.** (Javi, 3 December)",
       "- `listing-given-once` **The prompt hook gives the queue's listing whole once a session, then only the lines that changed.** (Javi, 3 December)",
-      "- `reads-together` **The executor sends reads that do not depend on each other in one response and cuts long output before it enters the chat.** (Javi, 3 December)",
+      "- `reads-together` **The executor does in one response all that waits on no result still to come: the outline of every file a plan names, then the ranges of all; a step's edits, then their tests; and it cuts long output before it enters the chat.** (Javi, 4 December)",
       "read on 3 December 2026; a model is priced at its own prices",
     ])
       expect(catalogue).toContain(lead);
@@ -6086,13 +6086,33 @@ describe("the token review in the docs", () => {
     expect(setup).toContain("`tools`, `mcp`, `reviews`, `sensitive`), the commented lines");
   });
 
-  it("the executor's file says reads go together and long output is cut", () => {
-    expect(read("agents/executor.md")).toContain(
-      "- Send reads that do not depend on each other in one response: several Read, grep and git calls together, never one a response. Cut long output before it comes back: pipe a command through tail, head or grep, or write it to a file and search that, so no result is over about 20,000 characters.",
+  // plans/executor-fuller-turns.md
+  it("the executor's file, the push steps, the handbook and the catalogue say a response does all that waits on no result", () => {
+    const executor = read("agents/executor.md");
+    expect(executor).toContain(
+      "- A response takes in the whole context again, so each does all that waits on no result still to come, as several calls or one chained command (several commands joined in one shell call). Reading: first the outline of every file the plan names (a grep for its functions or headings), then the ranges you need of all of them, not file by file. Editing: a step's edits together, then their tests, the output cut by tail or grep so that the failing tests' lines come back whole and no second run is needed. Deferred tools, which Claude Code lists by name only until they are loaded, are loaded once, the first time one is needed, by one call of ToolSearch, the tool that loads them, sent beside other calls and naming every deferred tool the build will call from then on (SendMessage and ReadNotifications among them).",
     );
-    expect(read("docs/workflow.md")).toContain(
-      "so the executor puts the tool calls that read a file or ask git and do not depend on each other in one response, and cuts a command's long output before it comes back. (decisions.md#one-thread, decisions.md#reads-together)",
+    expect(executor).toContain(
+      "- Cut long output before it comes back: pipe a command through tail, head or grep, or write it to a file and search that, so no result is over about 20,000 characters.",
     );
+    expect(executor).not.toContain("Send reads that do not depend on each other");
+    expect(read("docs/push.md")).toContain(
+      '## After What follows the push takes few responses, each doing all that waits on no result still to come: one that reads what "Built" needs and you do not have yet (the `run`\'s id, `usage.json`, `ListAgents`); one that writes "Built", the memory note and a `For` section\'s brief, and runs `plans add`; one for the commit its line asks for, the `Built:` message, `ReadNotifications` and `plans`; and a fourth, the final message. A step that waits on a result, a `run` watched to its end or a planner started for a `For` section, is a response of its own, and what needs its result goes in the response after it: with a `For` section, `plans add` waits for the planner\'s start, whose line "Built" gives. - **"Built"**:',
+    );
+    const handbook = read("docs/workflow.md");
+    expect(handbook).toContain(
+      "Each response of the model takes in the whole context again, so in each response the executor does all that waits on no result still to come, as several tool calls or one chained command: it reads the outline of every file a plan names before the ranges of any, writes a step's edits together before it runs their tests, takes few responses for what follows a build's push, and cuts a command's long output before it comes back. (decisions.md#one-thread, decisions.md#reads-together)",
+    );
+    expect(handbook).toContain(
+      "each a measure of waste such as how little an executor's turn (one response of the model with its tool calls) does or the share of the week spent on reviews, against a limit set in `scripts/tokens.mjs`. In the signal of what an executor's turn does, a shell call counts by the commands it runs one after another (those joined by `;`, `&&`, `||` or a line break; a pipe is one command, and `cd`, `echo`, an assignment alone and the like, which only set up or print, are none, though a shell call counts one at least) and any other tool call counts one, since an executor fills a turn by chaining commands more often than by several calls.",
+    );
+    const catalogue = read("docs/decisions.md");
+    for (const line of [
+      "So the rule names the order that ends a run. Known limit: nothing checks a build's turns as it runs; the weekly review is the check.",
+      "- ~~The executor sends reads that do not depend on each other in one response and cuts long output before it enters the chat.~~ (Javi, 3 December)",
+      "The executors' signal counts commands, a chained shell call by each it runs (Javi, 4 December): 74 percent of an executor's shell calls chain, and a count of tool calls read a full turn as one call; its limit asks what 1.2 asked of tool calls, a tenth fewer turns.",
+    ])
+      expect(catalogue).toContain(line);
   });
 
   // plans/connectors-by-agent.md

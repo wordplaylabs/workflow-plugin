@@ -59,12 +59,15 @@ export const SIGNALS = [
     limit: 6,
     where: "plugin",
   },
-  // 1.06, 1.06.
+  // 1.06, 1.06, as tool calls. Counted as commands since 4 December: 2.40
+  // for a second project's week of 27 November, 1.08 as calls there; the
+  // limit asks a tenth fewer turns for the same commands, as 1.2 did for calls
+  // (plans/executor-fuller-turns.md).
   {
-    key: "calls",
-    name: "tool calls per turn by executors (fewer, fuller turns cost less)",
+    key: "commands",
+    name: "commands and other tool calls per turn by executors, a shell call that runs three commands counting as three (fewer, fuller turns cost less)",
     unit: "ratio",
-    limit: 1.2,
+    limit: 2.7,
     atLeast: true,
     where: "plugin",
   },
@@ -170,12 +173,112 @@ function resultSize(content) {
   );
 }
 
-/** A read: the Read tool, or a shell command that only reads or asks git. */
-function isRead(name, command) {
-  if (name === "Read" || name === "Grep" || name === "Glob") return true;
-  if (name !== "Bash") return false;
-  if (/\b(vitest|playwright|npm|tsc|gh)\b/.test(command)) return false;
-  return /\b(git|grep|rg|sed -n|cat|head|tail|ls|find|wc)\b/.test(command);
+/** The words that begin a part of a shell call that runs nothing of its own. */
+const NO_COMMAND =
+  /^(?:(?:cd|echo|printf|export|set|true|sleep|for|while|until|if|elif|case|esac|fi|done|test|:)(?=\s|$)|[[})])/;
+
+/** Whether one stage of a pipeline runs a command: not empty, an assignment alone or `cd` and the like. */
+function runs(stage) {
+  let text = stage;
+  for (let rest = ""; rest !== text;) {
+    rest = text;
+    text = text.trim().replace(/^(?:[({!]|(?:do|then|else)(?=\s|$))/, "");
+  }
+  text = text.trim();
+  return !(!text || /^(?:[A-Za-z_]\w*=\S*\s*)+$/.test(text) || NO_COMMAND.test(text));
+}
+
+/** The index of the character that closes what opens at `i` (a quote, a backtick or `$(`), else the end. */
+function closing(s, i) {
+  const open = s[i];
+  if (open === "'") {
+    const j = s.indexOf("'", i + 1);
+    return j < 0 ? s.length : j;
+  }
+  if (open === '"' || open === "`") {
+    for (let j = i + 1; j < s.length; j++) {
+      if (s[j] === "\\") j++;
+      else if (s[j] === open) return j;
+    }
+    return s.length;
+  }
+  // `$(`, nested parentheses and quotes inside it skipped.
+  let depth = 0;
+  for (let j = i + 1; j < s.length; j++) {
+    if (s[j] === "\\") j++;
+    else if (s[j] === "'" || s[j] === '"' || s[j] === "`") j = closing(s, j);
+    else if (s[j] === "(") depth++;
+    else if (s[j] === ")" && --depth === 0) return j;
+  }
+  return s.length;
+}
+
+/**
+ * The commands a shell call runs one after another, 1 at least, read left to
+ * right as the shell would: heredoc bodies, quoted text, substitutions and
+ * comments taken out, a backslash before a line break joining the lines,
+ * what is left split on `;`, `&&`, `||` and line breaks (a pipe, and a line
+ * break after one, joins its stages into one command; a lone `&` splits
+ * nothing), and a part counted none when none of its stages runs a command.
+ */
+export function commandsIn(command) {
+  const s = String(command);
+  const parts = [];
+  let stages = [];
+  let stage = "";
+  let heredocs = [];
+  const end = () => {
+    parts.push([...stages, stage]);
+    stages = [];
+    stage = "";
+  };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "\\") {
+      i++;
+      stage += s[i] === "\n" ? " " : "_";
+    } else if (c === "'" || c === '"' || c === "`" || (c === "$" && s[i + 1] === "(")) {
+      i = closing(s, c === "$" ? i + 1 : i);
+      stage += "''";
+    } else if (c === "#" && (!stage || /[\s;&|(]$/.test(stage))) {
+      const j = s.indexOf("\n", i);
+      i = (j < 0 ? s.length : j) - 1;
+    } else if (c === "<" && s[i + 1] === "<" && s[i + 2] !== "<" && s[i - 1] !== "<") {
+      const word = /^<<(-?)[\t ]*(?:\\?([^\s'"`;&|<>()]+)|'([^']+)'|"([^"]+)")/.exec(s.slice(i));
+      if (!word) {
+        stage += "<<";
+        i++;
+        continue;
+      }
+      heredocs.push({ word: word[2] || word[3] || word[4], tabs: word[1] === "-" });
+      i += word[0].length - 1;
+      stage += " ";
+    } else if (c === "\n") {
+      // A line break after a pipe goes on with the pipeline.
+      if (!(stages.length && !stage.trim())) end();
+      // The heredocs opened on this line: their bodies, in order, to each closing word.
+      let at = i + 1;
+      for (const { word, tabs } of heredocs) {
+        while (at < s.length) {
+          const j = s.indexOf("\n", at);
+          const line = s.slice(at, j < 0 ? s.length : j);
+          at = j < 0 ? s.length : j + 1;
+          if ((tabs ? line.replace(/^\t+/, "") : line) === word) break;
+        }
+      }
+      if (heredocs.length) i = at - 1;
+      heredocs = [];
+    } else if (c === ";" || (c === "&" && s[i + 1] === "&") || (c === "|" && s[i + 1] === "|")) {
+      if (c !== ";" || s[i + 1] === ";") i++;
+      end();
+    } else if (c === "|") {
+      if (s[i + 1] === "&") i++;
+      stages.push(stage);
+      stage = "";
+    } else stage += c;
+  }
+  end();
+  return Math.max(1, parts.filter((part) => part.some(runs)).length);
 }
 
 /** What a call writes: an Edit's new text, a Write's content, a command. */
@@ -268,7 +371,7 @@ function readTranscript(path, meta = null) {
           at: Date.parse(entry.timestamp) || 0,
           compacted,
           warm,
-          calls: [],
+          commands: 0,
           segment,
           stretch,
         };
@@ -292,7 +395,7 @@ function readTranscript(path, meta = null) {
             : "";
         const command = part.name === "Bash" ? text : "";
         calls.set(part.id, { name: part.name, command, marks, turn: one.turns.length - 1 });
-        turn.calls.push(isRead(part.name, command));
+        turn.commands += part.name === "Bash" ? commandsIn(command) : 1;
       }
     } else if (entry.type === "user") {
       const content = entry.message?.content;
@@ -349,7 +452,7 @@ function readTranscript(path, meta = null) {
  */
 function priced(one, from, end) {
   const kinds = { read: 0, new: 0, output: 0, start: 0, rewrite: 0, compaction: 0 };
-  const row = { kinds, cost: 0, turns: 0, calls: 0, withCalls: 0, turnCost: [] };
+  const row = { kinds, cost: 0, turns: 0, commands: 0, withCalls: 0, turnCost: [] };
   const tally = () => ({ n: 0, cost: 0 });
   Object.assign(row, { pauses: tally(), compactions: tally(), warm: tally() });
   let before = null;
@@ -397,9 +500,9 @@ function priced(one, from, end) {
         row.warm.cost += row.turnCost[i];
       }
       row.turns++;
-      if (turn.calls.length) {
+      if (turn.commands) {
         row.withCalls++;
-        row.calls += turn.calls.length;
+        row.commands += turn.commands;
       }
     }
     before = turn;
@@ -566,7 +669,7 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
     ),
     start: share(sum(rows, (r) => r.startParts)),
     afterPush: share(sum(executors, (r) => r.afterPush)),
-    calls: withCalls ? sum(executors, (r) => r.calls) / withCalls : null,
+    commands: withCalls ? sum(executors, (r) => r.commands) / withCalls : null,
     long: pushed.size ? sum(executors, (r) => r.long) / pushed.size : null,
     listing: share(
       sum(
@@ -680,7 +783,7 @@ function signalLine(signal, { value, flagged }, before) {
   const number =
     signal.unit === "share"
       ? `${signal.about ? "about " : ""}${value.toFixed(1)}% of the week's dollars`
-      : signal.key === "calls"
+      : signal.key === "commands"
         ? value.toFixed(2)
         : value.toFixed(1);
   return `${head}: ${number} (${limit}).${flagged ? ` ${WHERE[signal.where]}` : ""}`;

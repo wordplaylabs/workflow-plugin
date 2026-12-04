@@ -1306,8 +1306,12 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   its transcripts are gone. Tool names are counted once between two
   compactions and at their length as read, not as JSON at every
   announcement, and a fresh chat's first turn, which holds the tools
-  given whole, has its own line. plans/token-efficiency-review.md,
-  plans/connectors-by-agent.md.
+  given whole, has its own line. The executors' signal counts commands,
+  a chained shell call by each it runs (Javi, 4 December): 74 percent of
+  an executor's shell calls chain, and a count of tool calls read a full
+  turn as one call; its limit asks what 1.2 asked of tool calls, a tenth
+  fewer turns. plans/token-efficiency-review.md,
+  plans/connectors-by-agent.md, plans/executor-fuller-turns.md.
 - `listing-given-once` **The prompt hook gives the queue's listing
   whole once a session, then only the lines that changed.** (Javi, 3
   December) The listing, about 1,900 tokens, was 2.6 percent of the
@@ -1317,14 +1321,30 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   a line gone is said as gone, so no chat acts on work that left the
   queue; a compaction takes the listing out, so it is given whole again.
   plans/token-efficiency-review.md.
-- `reads-together` **The executor sends reads that do not depend on
-  each other in one response and cuts long output before it enters the
-  chat.** (Javi, 3 December) A turn reads the whole context again:
-  executors made 1.06 calls a turn where planners made 1.86, 37 percent
-  of their turns a lone read straight after a lone read, and 368
-  results a week were over 20,000 characters. Claude Code's cost page:
-  a hook or a command filters output before the model reads it.
-  plans/token-efficiency-review.md.
+- `reads-together` **The executor does in one response all that waits
+  on no result still to come: the outline of every file a plan names,
+  then the ranges of all; a step's edits, then their tests; and it cuts
+  long output before it enters the chat.** (Javi, 4 December) A turn
+  reads the whole context again: executors made 1.06 calls a turn where
+  planners made 1.86, and 368 results a week were over 20,000
+  characters. Claude Code's cost page: a hook or a command filters
+  output before the model reads it. The rule of 3 December named reads
+  alone, and the five builds after it made 1.08, 1.05, 1.03, 1.08 and
+  1.55 calls a turn: an executor already chained its reads in one shell
+  call, about 2.4 commands a turn, and what was left was runs of turns that
+  each did one thing, file after file and edit after edit. In a second
+  project's week of 27 November a third of executor turns did one thing
+  (planners' 18 percent), 38 percent one read alone and 20 percent one
+  edit alone, in 351 runs of lone reads and 189 of lone edits; halving
+  each run saves about a fifth of the turns, and a turn read $0.026 of
+  cache there, so a tenth fewer is about $13 a week; 163 turns were a lone ToolSearch, and
+  one build took nine turns after its push. So the rule names the order
+  that ends a run. Known limit: nothing checks a build's turns as it
+  runs; the weekly review is the check. plans/token-efficiency-review.md,
+  plans/executor-fuller-turns.md.
+  - ~~The executor sends reads that do not depend on each other in one
+    response and cuts long output before it enters the chat.~~ (Javi, 3
+    December)
 - `kept-warm` **The queue keeps warm a chat waiting in the middle of
   its work: an executor with its build under way and the open
   assistant chat are sent a message fifty minutes after they go quiet,

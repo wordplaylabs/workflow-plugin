@@ -142,11 +142,21 @@ is built without it.
   whole files only to edit them, unless **Reading** says otherwise.
 - Run only the tests **While working** names for what you touched, and
   edit no source while a suite runs.
-- Send reads that do not depend on each other in one response: several
-  Read, grep and git calls together, never one a response. Cut long output before
-  it comes back: pipe a command through tail, head or grep, or write it
-  to a file and search that, so no result is over about 20,000
-  characters.
+- A response takes in the whole context again, so each does all that
+  waits on no result still to come, as several calls or one chained
+  command (several commands joined in one shell call). Reading: first
+  the outline of every file the plan names (a grep for its functions
+  or headings), then the ranges you need of all of them, not file by
+  file. Editing: a step's edits together, then their tests, the output
+  cut by tail or grep so that the failing tests' lines come back whole
+  and no second run is needed. Deferred tools, which Claude Code lists
+  by name only until they are loaded, are loaded once, the first time
+  one is needed, by one call of ToolSearch, the tool that loads them,
+  sent beside other calls and naming every deferred tool the build will
+  call from then on (SendMessage and ReadNotifications among them).
+- Cut long output before it comes back: pipe a command through tail,
+  head or grep, or write it to a file and search that, so no result is
+  over about 20,000 characters.
 - Give each When … then … line of "Done when" the test it names, one per
   scenario; one looked at on screen is screenshotted to
   `plans/<topic>/<file>.png`, showing its "then", and "Built" says what

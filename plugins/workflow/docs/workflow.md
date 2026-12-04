@@ -842,8 +842,16 @@ context paid for again after a pause, compactions) and by agent, a
 subagent's cost added to the chat that started it, with the cost to
 build and to plan a plan, who paid for pauses and compactions and what
 keeping chats warm cost; and it checks eleven signals, each a measure of
-waste such as tool calls per turn or the share of the week spent on
+waste such as how little an executor's turn (one response of the
+model with its tool calls) does or the share of the week spent on
 reviews, against a limit set in `scripts/tokens.mjs`. In the signal of
+what an executor's turn does, a shell call counts by the commands it
+runs one after another (those joined by `;`, `&&`, `||` or a line
+break; a pipe is one command, and `cd`, `echo`, an assignment alone
+and the like, which only set up or print, are none, though a shell
+call counts one at least) and any other tool call counts one, since an
+executor fills a turn by chaining commands more often than by several
+calls. In the signal of
 what a chat loads at its start, the list of tool names Claude Code
 gives a chat, and the text its connectors add, count once in each
 stretch between two compactions, so again after each compaction, at
@@ -1133,10 +1141,13 @@ suite, each with a four-part brief; beside them only the cold readers of
 the docs a plan changed, where the project file asks for them ("What an
 agent writes for another to read is read cold"); never a second executor;
 `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` is 1. Each response of the model
-takes in the whole context again, so the executor puts the tool calls
-that read a file or ask git and do not depend on each other in one
-response, and cuts a command's long output before it comes back.
-(decisions.md#one-thread, decisions.md#reads-together)
+takes in the whole context again, so in each response the executor
+does all that waits on no result still to come, as several tool calls
+or one chained command: it reads the outline of every file a plan names before
+the ranges of any, writes a step's edits together before it runs their
+tests, takes few responses for what follows a build's push, and cuts a
+command's long output before it comes back. (decisions.md#one-thread,
+decisions.md#reads-together)
 
 **A small build runs the plan review alone.** Once a plan's work is
 committed, the executor runs `plans reviews <start> plans/<topic>.md`,

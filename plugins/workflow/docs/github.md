@@ -8,6 +8,12 @@ For every agent: a plan or a brief quoted anywhere on GitHub, in an
 issue, a comment or a pull request, is inside `<details>` under a
 one-line summary, never open.
 
+Every text posted here is written as `github-writing.md` says, the
+file beside this one, read whole before the first text of a session. A
+short plan that has an executor post a review, a summary or another
+comment names `github-writing.md` after "Read with", as `the plugin's
+docs/github-writing.md ("The rules", "<the kind's heading>")`.
+
 A text posted here for people to read is read cold before it is
 posted, by the `cold-read` skill's "A text posted on GitHub": an
 issue's title and body by the skill's three readers; by its one reader, the
@@ -25,9 +31,11 @@ note `plans/github/<n>.md`. When the reading rewords an issue's title,
 the brief's title is changed to match, since "Its shape" gives the
 issue the brief's title.
 
-What the queue adds later to a comment of its own, an answer to a
-point that comment itself raised or a decision on one, is written into
-that comment, never posted as a second one. The comment is edited as
+What corrects or settles something a comment of the queue's own
+already says, a mistake in it, an answer to a point it left open or a
+decision on one, is written into that comment; something new and
+different, such as a finding on a later push, is a comment of its own.
+The comment is edited as
 step 2 of "A plan with an `Issue` line" patches the plan comment
 (`plans gh api -X PATCH "repos/{owner}/{repo}/issues/comments/<id>" -F
 body=@<file>`), and the lines added are read cold as a body written

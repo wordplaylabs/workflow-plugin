@@ -40,7 +40,7 @@ lists under "Asking <the owner>" is not sent; say when it is
 free.
 
 ```
-# <Title: what the project does after the change>
+# <Title: what the project does after the change, 70 characters at most>
 
 Short plan, <date>, by the assistant with <the owner>; the executor builds it.
 Read with <a doc's path> ("<first words of the part to follow>"), <another doc's path>.
@@ -88,7 +88,7 @@ Its `Lands` line only when the **Pull requests** heading sends it into
 an open pull request of the queue's own; the planner carries it.
 
 ```
-# <Title: what the project does after the change>
+# <Title: what the project does after the change, 70 characters at most>
 
 Brief for the planner, <date>, by the assistant with <the owner>. The planner's plan replaces this file.
 

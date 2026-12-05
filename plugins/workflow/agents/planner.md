@@ -115,10 +115,10 @@ what the line says and nothing else here.
 
 ## The plan's shape
 
-Hand-wrapped at about 78 characters, in the project's language, sentence
+Wrapped at 78 characters, in the project's language, sentence
 case, plain words, no em or en dashes; what was decided and why, no one
 quoted; nothing the executor finds by opening a file the plan names; over
-thirty thousand characters is two plans. The plan is a prompt for the
+30,000 characters is two plans. The plan is a prompt for the
 executor ("A brief or a plan is a prompt for the agent that reads it"):
 What was asked, Decided and Done when first, What is there now and
 Sources as its "Where to look".
@@ -131,7 +131,7 @@ Sources as its "Where to look".
    one of this queue's marked ready by the **Pull requests** heading, stacked without it.
    Then, each on its own line, as they apply:
    - With `land: pull-request`, `Lands: fix.` or `Lands: topic <name>.` by "A fix", optionally `; lands in #<n>.` or `; stacked on #<n>.` after the name. `<name>` is the topic's branch, lower-case
-     words joined by hyphens. A plan's title may become a pull request's:
+     words joined by hyphens. A plan's title, 70 characters at most, may become a pull request's:
      what the project does after the plan. A brief's `Lands` line is carried.
    - `Related: #31.` (or `Related: #31 and branch <name>.`) for each open pull
      request or branch the brief or the context names, a different thing on

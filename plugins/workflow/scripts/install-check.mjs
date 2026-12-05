@@ -24,6 +24,7 @@ export const FILES = [
   "bin/plans",
   "docs/decisions.md",
   "docs/description.md",
+  "docs/github-writing.md",
   "docs/github.md",
   "docs/handing-on.md",
   "docs/landing.md",

@@ -5,7 +5,8 @@ description or title, or writes one again, where `land: pull-request`
 (decisions.md#step-file-length). `landing.md`, beside it, has the
 commands that send them, and a rule named here in quotation marks that
 is no lead-in of this file ("A topic's base", "Each issue it closes is
-linked") is that file's.
+linked") is that file's. Your own words in a description and a title
+follow `github-writing.md`, beside this file, read whole first.
 
 **The description** is a short list of what changed
 (decisions.md#short-description): the main changes shown, the smaller
@@ -94,7 +95,9 @@ to a Claude session left out>
   plan's, then what the title it has names, then what a person meets
   before what is behind it, then the older; the title is judged after
   the five are picked ("The title"). The bold lead is the thing; the sentence, plain and one line of what it does, has no tier, date, struck rule or
-  catalogue id. A bullet whose change replaces a rule with another
+  catalogue id. A figure, a limit or a name the change replaced is
+  written before → after in that sentence (`1 → 3 a day`); what was
+  there already is said only as that "before" (decisions.md#github-writing). A bullet whose change replaces a rule with another
   person's name says so in its sentence, `replacing <name>'s call`, is a
   main change whatever its size and goes first, past five if more than
   five do (decisions.md#decision-has-a-name). A decision taken after
@@ -141,11 +144,13 @@ to a Claude session left out>
   bullet is no longer a main one leaves the body.
 - **To try it**: a line from the project file's "After the push", else
   "Check out the branch."
-- **The title** is one sentence saying what the whole pull request
+- **The title** is one sentence, one line of 70 characters at most
+  (decisions.md#github-writing), saying what the whole pull request
   does now (decisions.md#pull-request-title), in the words of the
   leads under Changes, with no number and no plan's name. A plan alone
   in it gives its own title, as "Read cold before it is sent" leaves
-  it. On a join (a plan landing in a pull request already open) or a
+  it; one over 70 characters is shortened before that reading, and is
+  then a title the executor sets. On a join (a plan landing in a pull request already open) or a
   rewrite, read the one it has
   (`gh pr view <n> --json title`). One that is not the queue's last, the
   `Title:` line of the topic's latest "Built" that has one, else its

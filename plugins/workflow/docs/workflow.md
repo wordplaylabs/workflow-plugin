@@ -69,8 +69,9 @@ and a string the scripts parse (a section heading, a line `plans`
 reads, a message's first line) is written out exactly, in backticks.
 The step files are `docs/push.md` (the executor's push and what follows
 it), `docs/handing-on.md` (the assistant's short plan and brief, what
-follows a build, and the daily prompt), `docs/github.md`, `docs/landing.md` and
-`docs/description.md`. The prompt the queue starts a chat with is one line: the path and what
+follows a build, and the daily prompt), `docs/github.md`, `docs/landing.md`,
+`docs/description.md`, and `docs/github-writing.md`, which says how a
+text for GitHub and a commit message are worded. The prompt the queue starts a chat with is one line: the path and what
 it is (`Plan plans/<x>.md: it is a brief.`, `Build plans/<x>.md.`, `Built: plans/<x>.md.`, `Daily: .claude/workflow.md.`), and a hook's words
 are the state and the facts, with the rule named by its heading in the
 agent file where the agent must act. (decisions.md#agent-file-is-instructions)
@@ -193,7 +194,8 @@ on `sonnet`, once, when it answers a person or adds lines to the
 standing issue of rare cases; a comment's readers are
 given the issue or pull request it goes on, a flag on what its reader
 knows is refused, no definition is added and the text is never longer
-after its reading; what its reading found is a line of
+after its reading; the readers of any text on GitHub also report each
+line that breaks the rules of `docs/github-writing.md`; what its reading found is a line of
 `plans/github/read-cold.md`, never in the text. A plan, a short plan or a brief ends with a last
 section, `## Read cold, <date>`, saying what its reading found, and is
 read as a draft the queue does not see, written to its place in
@@ -507,11 +509,13 @@ push** (what to watch), **Reading** (which tools read code and docs),
 **Products** (the product people know for each kind of thing, which
 `design-research` follows first), **People** (whose calls are theirs,
 what each decides, and each one's GitHub login in backticks, whose clear
-tasks on GitHub the queue acts on wherever they write them) and **Issues** (`Detail:`, a skill or command that
+tasks on GitHub the queue acts on wherever they write them), **Issues** (`Detail:`, a skill or command that
 turns a plan into an address an issue links, and `Check:`, a command that
 fails on what may not leave the repository; its presence turns issues on
-with `land: pull-request`, since issues need pull requests)
-and **Pull requests** (how plans group into pull requests); the body may
+with `land: pull-request`, since issues need pull requests),
+**Pull requests** (how plans group into pull requests) and **Writing**
+(texts the project's people wrote, which what the queue writes on
+GitHub follows first); the body may
 also name the tools that publish under the owner's name, which no agent
 calls. (decisions.md#body-headings)
 
@@ -1129,6 +1133,21 @@ the issue's address. (decisions.md#issue-alone)
 gh`, pull requests included; the push and a picture's upload alone are
 the person's token. (decisions.md#project-app)
 
+**What the queue writes on GitHub is short and leads with its
+point**: an issue, a pull request's title and description, a
+comment, a review, a summary and a commit message are written as
+`docs/github-writing.md` says, read by every agent before it writes
+one: the point first, for people already on the project, one idea a
+sentence of 20 words at most, a comment or a review 800 characters
+at most outside collapsed blocks, names from the code in backticks, figures as
+before → after, nothing that adds nothing, a correction as an edit,
+the project's own words and none of the workflow's; a title and a
+commit message's first line 70 characters at most, a commit message
+that line, five bullets at most and its plan's path. A project's
+own examples, under its project file's **Writing** heading, are
+followed first. The cold readers of a text posted on GitHub report
+each line that breaks that file's rules. (decisions.md#github-writing)
+
 **A plan with an issue is built once planned**: the planner writes its
 Ready section on the owner's standing word, labels the issue `status:
 ready` and starts it, unless he said to hold that one, which `plans`
@@ -1161,10 +1180,10 @@ issue a brief or a plan carries or names goes where the plan is, to
 the planner that holds it or into a follow-up once it is being
 built, and its writer is answered once as the app; once the plan is
 written, the planner answers again, as the app too, when the plan
-changed on their word or differs from what they asked. What the queue
-adds later to a comment of its own, an answer to a point that comment
-raised or a decision on one, is written into that comment, never posted as a second
-one (decisions.md#comment-answered).
+changed on their word or differs from what they asked. What corrects or
+settles something a comment of the queue's own already says is written
+into that comment, and something new and different is a comment of its
+own (decisions.md#comment-answered).
 (decisions.md#github-webhook, decisions.md#note-sent-to-open-chat,
 decisions.md#people-act-on-github)
 

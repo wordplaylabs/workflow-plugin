@@ -64,9 +64,14 @@ the landing the agent file names.
    `plans hold <name> -- <command>` is run as written, in the background
    as a suite is; while it waits or runs, edit no source ("A heavy step
    takes a slot").
-4. Commit and push: one commit a plan, with the session's attribution
-   (`git reset --soft <start>`, step 2's `<start>`: another executor may
-   have pushed since, and a squash onto its push would undo it). Stage the plan's files by path, the
+4. Commit and push: one commit a plan, squashed by `git reset --soft
+   <start>` (step 2's `<start>`: another executor may have pushed
+   since, and a squash onto its push would undo it). Its message is
+   as the "A commit message" part of `<the plugin>/docs/github-writing.md`
+   gives it, that file read whole before the first commit of a
+   session: a first line of 70 characters at most, five bullets at
+   most, then `Plan: plans/<topic>.md` and the session's attribution.
+   Stage the plan's files by path, the
    ones its diff touched, never `git add -A` or `git add .`; before
    committing, read `git status --porcelain`: an untracked file you did
    not write stays untracked. `git push origin HEAD:<branch>` as a
@@ -77,8 +82,8 @@ the landing the agent file names.
    origin/<branch>`, `git rebase origin/<branch>` and push again. A
    conflict the rebase stops on is settled from the two plans: this one,
    and the plan of the commit on `origin/<branch>` that changed the same
-   lines, which that commit's message names at its end, as every commit
-   of the queue does; a commit that names no plan is settled from its
+   lines, which that commit's message names, as every commit of the
+   queue does (on its `Plan:` line, or at its end in an older one); a commit that names no plan is settled from its
    diff. Then `git rebase --continue`. One you cannot settle is left:
    `git rebase --abort`, `Not pushed: <file> conflicts with <sha> (<its
    plan>)` in "Built" and the final message, and the commit stays,

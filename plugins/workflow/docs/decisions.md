@@ -92,9 +92,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   context grew far too long with definitions of the project's own
   words, so a comment's readers are given the page it goes on, a flag
   on what its reader knows is refused, and a reading never lengthens
-  the text. plans/cold-reader-loop.md, plans/short-plan-one-read.md,
+  the text. The readers of a text posted on GitHub also report where it
+  breaks the rules it is written by (`github-writing`).
+  plans/cold-reader-loop.md, plans/short-plan-one-read.md,
   plans/cold-reader-context.md, plans/cold-reader-context-follow-up.md,
-  plans/github-text-read-cold.md.
+  plans/github-text-read-cold.md, plans/github-writing-short.md.
   - ~~What an agent writes for another to read is read cold, by more
     readers the more people read it and the longer it lasts: a plan, a
     short plan or a brief by one, once; a project's own doc by two, two
@@ -172,6 +174,30 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   context engineering post has a sub-agent return one to two thousand
   tokens of a run that spent tens of thousands; its Claude 4 best
   practices say to prompt explicitly for conciseness. plans/simpler-agents.md.
+- `github-writing` **What the queue writes on GitHub and in a commit
+  message is short and leads with its point: seven rules and a shape
+  for each kind of text, in one doc every agent reads first; a title 70
+  characters at most, a sentence 20 words, a comment or a review 800
+  characters; a project's own examples first.** (Javi, 5 December)
+  Every text posted on GitHub was read cold from that day, and none had
+  rules to be written by: a review went up long, with an intro and
+  definitions, and he had it cut to 594 characters, the model of a
+  review; this repository's commit first lines ran to 4,388
+  characters. Google's guide to change descriptions has a first line
+  that is a short summary and stands alone, the details under it: the
+  title, the commit's first line and the point first. The common git
+  convention is a first line of about 50 characters, 72 at most, a
+  blank line, then the body: 70 and the message's shape. Conventional
+  Comments has a comment say whether it blocks: Before merge and Can
+  wait, its labels left as new jargon. Digital.gov's plain-language
+  guide has one idea a sentence and the main point first, and the US
+  Medicare agency's guidelines sentences of 20 words or fewer. GitHub
+  marks an edited comment and keeps its history open to anyone with
+  read access, so a correction is an edit. The examples are
+  look-alikes, since the repository holds nothing of a project
+  (`public-names-no-project`), a project's own being under its
+  **Writing** heading; the rules name no person.
+  plans/github-writing-short.md.
 - `behavior-as-scenario` **A behavior a person sees is written as a
   scenario, When <what they do>, then <what they see>, one per line, each
   in a plan's Done when naming its test.** (Javi, 2 November) As OpenSpec's
@@ -701,11 +727,14 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/deny-key-review-findings.md.
 - `body-headings` **The project file's body headings are the executor's
   steps for this project: Before a build, While working, Before the push,
-  After the push, Reading, Products, People, Issues, Pull requests.**
-  (Javi, 27 October) A project's own steps belong in its file, so no
-  agent or script names a project's specifics.
-  plans/sizes-and-decisions.md, plans/land-by-pull-request.md,
-  plans/related-plans-share-a-pull-request.md.
+  After the push, Reading, Products, People, Issues, Pull requests,
+  Writing.** (Javi, 27 October, and the Writing heading, 5 December) A
+  project's own steps belong in its file, so no agent or script names a
+  project's specifics; a project's own examples of good writing are its
+  specifics too. plans/sizes-and-decisions.md,
+  plans/land-by-pull-request.md,
+  plans/related-plans-share-a-pull-request.md,
+  plans/github-writing-short.md.
 - `setup-interview` **A project is set up in a short interview,
   `/workflow:setup`, with the defaults of its kind.** (Javi, 27 October)
   A project file written by hand drifted from what the queue reads; the
@@ -1735,9 +1764,10 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
 - `comment-answered` **Whoever comments on an issue the queue is
   planning or building is answered once as the app, and the comment
   goes where the plan is: to the planner that holds it, else into
-  the plan or a follow-up. What the queue adds later to a comment of
-  its own goes into that comment, never a second one.** (Javi, 2
-  December, and one comment for what is added, 5 December) A named person's
+  the plan or a follow-up. What corrects or settles something a
+  comment of the queue's own already says goes into that comment;
+  something new and different is a comment of its own.** (Javi, 2
+  December, and an edit for a correction, 5 December) A named person's
   comment on an issue being planned reached nobody, and the owner
   found it himself; he wants people told what the plan does with
   what they said, and the planner told while the plan can still
@@ -1748,8 +1778,19 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   (`project-app`), and talk between people that bears on nothing in
   the plan still gets no reply (`people-act-on-github`). Javi asked
   on 5 December that his answers to a review's open points go into
-  the review comment itself, not into more comments.
-  plans/issue-comments-reach-assistant.md, plans/github-text-read-cold.md.
+  the review comment itself, not into more comments; later that day
+  he said the one-comment rule need not be hard, a second comment
+  being fine for new and different information. GitHub marks an
+  edited comment and keeps its history for anyone who can read the
+  repository, so an edit hides nothing.
+  plans/issue-comments-reach-assistant.md, plans/github-text-read-cold.md,
+  plans/github-writing-short.md.
+  - ~~Whoever comments on an issue the queue is planning or building
+    is answered once as the app, and the comment goes where the plan
+    is: to the planner that holds it, else into the plan or a
+    follow-up. What the queue adds later to a comment of its own goes
+    into that comment, never a second one.~~ (Javi, 2 December, and
+    one comment for what is added, 5 December)
   - ~~Whoever comments on an issue the queue is planning or building
     is answered once as the app, and the comment goes where the plan
     is: to the planner that holds it, else into the plan or a

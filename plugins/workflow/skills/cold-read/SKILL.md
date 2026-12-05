@@ -86,7 +86,8 @@ The people of a project read an issue, a pull request and a comment on
 GitHub with none of the chats, plans or agents' words behind them. A
 step file is a doc of the plugin you post by, such as its
 `docs/github.md` or `docs/description.md`; the posted file is the file
-the text is posted from.
+the text is posted from. You have written the text by the plugin's
+`docs/github-writing.md`, beside the handbook (its `docs/workflow.md`).
 
 - **When**: before the command that posts the text, and before the
   project's `Check` of its file (the command the project file's
@@ -124,8 +125,19 @@ the text is posted from.
   the last file of the `Context` line. A new issue and a pull request's
   description go on no page and have none.
 - **The `For` line**: `For: a person on <the project> who reads this on
-  GitHub as <an issue | a pull request's description | a comment | the
-  answer to their comment>, and has seen no plan or chat behind it.`
+  GitHub as <an issue | a pull request's description | a review | a
+  summary | a comment | the answer to their comment>, and has seen no
+  plan or chat behind it.`
+- **The `Rules` line**: `Rules: <the plugin's docs/github-writing.md>`,
+  and after it `, .claude/workflow.md lines <first>-<last>` when the
+  project file has a `## Writing` heading, that heading's part. A line
+  two readers report against the same rule is rewritten so that it
+  keeps the rule; one a single reader reports, when you see the rule
+  broken too. The fix is a cut, a split or a new order, never added
+  words. Refused: a report on a line the step file gives word for
+  word, or on a person's words. The readers count nothing; you count
+  a title's characters, a comment's or a review's open copy, the words
+  a sentence and the bullets.
 - **A word of the workflow itself** (an agent's name, the queue, a
   plan's section) is replaced by an everyday word here, never refused,
   the sentence shortened elsewhere when the word is longer:
@@ -159,11 +171,13 @@ tool refuses a reader's model, that reader runs on `opus`, and a flag
 that only it and the reader already on `opus` share counts as one
 reader's. Give each these lines and nothing more, least of all what you
 expect it to trip on: a `Text` line for each file of the text, then one
-`Context` line and one `For` line.
+`Context` line, one `For` line and, for a text posted on GitHub, one
+`Rules` line.
 
     Text: <path>, whole.
     Context: <paths, in reading order | none>.
     For: <who reads it and what they do with it, in a line>.
+    Rules: <paths>.
 
 For passages, a file's `Text` line is `Text: <path>, only the passages
 beginning "<first words>", "<first words>".` Several docs changed by
@@ -209,7 +223,8 @@ round).
   what it flagged, by the rules of "A round" for one reader's flag,
   and rewrite any sentence its "In my words" gets wrong; then stop.
 - With two or three readers, two share a flag when they name the same
-  word or the same sentence, or misread the same thing the same way.
+  word or the same sentence, misread the same thing the same way, or
+  report the same line against the same rule.
   A refused flag counts as no flag.
 - A round in which no two readers share a flag is the last: fix what
   single readers flagged, by the rules above, and stop.

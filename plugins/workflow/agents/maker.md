@@ -48,9 +48,12 @@ what the line says and nothing else here.
   made everywhere the thing appears, with the project's word for it, and
   its catalogue entry in the same change.
 - With a `branch`, one commit per request once it works, with the
-  session's attribution; with none, commit nothing and say what changed
-  on disk. Push when asked, or when **After the push** names a run and
-  the day's changes are done; then read the run.
+  session's attribution, its message by the "A commit message" part
+  of `${CLAUDE_PLUGIN_ROOT}/docs/github-writing.md`, less the plan's
+  line;
+  with none, commit nothing and say what changed on disk. Push when
+  asked, or when **After the push** names a run and the day's changes
+  are done; then read the run.
 - Before a push, run each review the project file names (`reviews`) on
   what changed since the last push (a plugin skill such as
   `writing:review` invoked on the changed files; `code-review` as

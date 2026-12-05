@@ -3116,7 +3116,7 @@ describe("a pull request per topic", () => {
       "--title \"<this plan's title, or the sentence for all of the topic's plans when it opens with several, as its reading leaves it>\"",
     );
     expect(description).toContain(
-      "- **The title** is one sentence saying what the whole pull request does now (decisions.md#pull-request-title), in the words of the leads under Changes, with no number and no plan's name. A plan alone in it gives its own title, as \"Read cold before it is sent\" leaves it. On a join (a plan landing in a pull request already open) or a rewrite, read the one it has (`gh pr view <n> --json title`). One that is not the queue's last, the `Title:` line of the topic's latest \"Built\" that has one, else its first plan's title, is a person's: it stays, and \"Built\" says `Title kept: a person's.` The queue's own stays while it covers every main change, and is written again when this plan adds one it does not cover: the first plan's thing, then what was added, or the area they share when that is more than three things. \"Built\" gets `Title: <the sentence>` after its first line whenever the executor sets one.",
+      "- **The title** is one sentence, one line of 70 characters at most (decisions.md#github-writing), saying what the whole pull request does now (decisions.md#pull-request-title), in the words of the leads under Changes, with no number and no plan's name. A plan alone in it gives its own title, as \"Read cold before it is sent\" leaves it; one over 70 characters is shortened before that reading, and is then a title the executor sets. On a join (a plan landing in a pull request already open) or a rewrite, read the one it has (`gh pr view <n> --json title`). One that is not the queue's last, the `Title:` line of the topic's latest \"Built\" that has one, else its first plan's title, is a person's: it stays, and \"Built\" says `Title kept: a person's.` The queue's own stays while it covers every main change, and is written again when this plan adds one it does not cover: the first plan's thing, then what was added, or the area they share when that is more than three things. \"Built\" gets `Title: <the sentence>` after its first line whenever the executor sets one.",
     );
     // plans/stacked-branch-merge-base-fallback.md: the start's merge takes the topic's base,
     // said once, so a stacked topic whose parent merged merges in the branch, not its head.
@@ -3403,7 +3403,7 @@ describe("a pull request per topic", () => {
     expect(read("docs/handing-on.md")).toContain("Lands: topic <name>; lands in #<n>.");
     expect(read("docs/handing-on.md")).toContain("`Lands: fix, now.` only when");
     expect(read("agents/planner.md")).toContain(
-      "With `land: pull-request`, `Lands: fix.` or `Lands: topic <name>.` by \"A fix\", optionally `; lands in #<n>.` or `; stacked on #<n>.` after the name. `<name>` is the topic's branch, lower-case words joined by hyphens. A plan's title may become a pull request's: what the project does after the plan. A brief's `Lands` line is carried.",
+      "With `land: pull-request`, `Lands: fix.` or `Lands: topic <name>.` by \"A fix\", optionally `; lands in #<n>.` or `; stacked on #<n>.` after the name. `<name>` is the topic's branch, lower-case words joined by hyphens. A plan's title, 70 characters at most, may become a pull request's: what the project does after the plan. A brief's `Lands` line is carried.",
     );
     expect(read("agents/planner.md")).toContain(
       "or the refusal, and its `Lands` line, if any. One message per plan.",
@@ -4893,14 +4893,14 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
     );
     expect(docs).not.toContain("An app that cannot send a failed run");
     expect(docs).toContain(
-      "A comment on an issue a brief or a plan carries or names goes where the plan is, to the planner that holds it or into a follow-up once it is being built, and its writer is answered once as the app; once the plan is written, the planner answers again, as the app too, when the plan changed on their word or differs from what they asked. What the queue adds later to a comment of its own, an answer to a point that comment raised or a decision on one, is written into that comment, never posted as a second one (decisions.md#comment-answered).",
+      "A comment on an issue a brief or a plan carries or names goes where the plan is, to the planner that holds it or into a follow-up once it is being built, and its writer is answered once as the app; once the plan is written, the planner answers again, as the app too, when the plan changed on their word or differs from what they asked. What corrects or settles something a comment of the queue's own already says is written into that comment, and something new and different is a comment of its own (decisions.md#comment-answered).",
     );
     expect(docs).toContain(
       "A person's comment on a plan's issue reaches its planner the same way, as `Change from <name>: plans/<x>.md.` under the commenter's name, and goes in \"Decided\" too (decisions.md#comment-answered).",
     );
     const decisions = flat("docs/decisions.md");
     expect(decisions).toContain(
-      "- `comment-answered` **Whoever comments on an issue the queue is planning or building is answered once as the app, and the comment goes where the plan is: to the planner that holds it, else into the plan or a follow-up. What the queue adds later to a comment of its own goes into that comment, never a second one.** (Javi, 2 December, and one comment for what is added, 5 December)",
+      "- `comment-answered` **Whoever comments on an issue the queue is planning or building is answered once as the app, and the comment goes where the plan is: to the planner that holds it, else into the plan or a follow-up. What corrects or settles something a comment of the queue's own already says goes into that comment; something new and different is a comment of its own.** (Javi, 2 December, and an edit for a correction, 5 December)",
     );
     expect(decisions).toContain(
       "The listener asks whether its app is sent every event the queue reads, not the failed run's alone: an app subscribed to pull requests and runs only sent no comment for seventeen days and nothing said so. What is unsent is said once and read every five minutes. The whole read has four minutes, nobody waiting on it:",
@@ -5091,7 +5091,7 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
   const read = (path: string) => readFileSync(join(plugin, path), "utf8");
   const flat = (path: string) => read(path).replace(/\s+/g, " ");
 
-  it("holds landing.md, description.md, github.md, handing-on.md, push.md and the skills' files to thirty thousand characters", () => {
+  it("holds landing.md, description.md, github.md, github-writing.md, handing-on.md, push.md and the skills' files to thirty thousand characters", () => {
     // plans/step-file-cap-follow-up.md: a skill's files are read whole when it runs.
     const skills = readdirSync(join(plugin, "skills"), { recursive: true, encoding: "utf8" })
       .filter((name) => name.endsWith(".md"))
@@ -5109,9 +5109,14 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
     expect(writing).toContain("plugins/writing/skills/draft/SKILL.md");
     for (const [path, text] of [
       ...[
-        ...["landing.md", "description.md", "github.md", "handing-on.md", "push.md"].map(
-          (name) => `docs/${name}`,
-        ),
+        ...[
+          "landing.md",
+          "description.md",
+          "github.md",
+          "github-writing.md",
+          "handing-on.md",
+          "push.md",
+        ].map((name) => `docs/${name}`),
         ...skills,
       ].map((path) => [path, read(path)]),
       ...writing.map((path) => [path, readFileSync(join(repo, path), "utf8")]),
@@ -5129,6 +5134,7 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
     expect(readdirSync(join(plugin, "docs")).sort()).toEqual([
       "decisions.md",
       "description.md",
+      "github-writing.md",
       "github.md",
       "handing-on.md",
       "landing.md",
@@ -5154,7 +5160,7 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
     );
     const description = read("docs/description.md");
     expect(description.replace(/\s+/g, " ")).toMatch(
-      /^# A pull request's description The executor reads this whole before it writes a pull request's description or title, or writes one again, where `land: pull-request` \(decisions\.md#step-file-length\)\. `landing\.md`, beside it, has the commands that send them, and a rule named here in quotation marks that is no lead-in of this file \("A topic's base", "Each issue it closes is linked"\) is that file's\. \*\*The description\*\* is a short list of what changed/,
+      /^# A pull request's description The executor reads this whole before it writes a pull request's description or title, or writes one again, where `land: pull-request` \(decisions\.md#step-file-length\)\. `landing\.md`, beside it, has the commands that send them, and a rule named here in quotation marks that is no lead-in of this file \("A topic's base", "Each issue it closes is linked"\) is that file's\. Your own words in a description and a title follow `github-writing\.md`, beside this file, read whole first\. \*\*The description\*\* is a short list of what changed/,
     );
     const raw = read("docs/landing.md");
     for (const moved of ["## Changes", "- **Changes**:", "**The day's fixes pull request**"]) {
@@ -5261,7 +5267,7 @@ describe("an agent file is fifteen thousand characters at most", () => {
       "an agent file is fifteen thousand characters at most, which a test holds, and one over it gives a procedure to the step file read at that step or loses a repeat (decisions.md#agent-file-length);",
     );
     expect(handbook).toContain(
-      "The step files are `docs/push.md` (the executor's push and what follows it), `docs/handing-on.md` (the assistant's short plan and brief, what follows a build, and the daily prompt), `docs/github.md`, `docs/landing.md` and `docs/description.md`.",
+      "The step files are `docs/push.md` (the executor's push and what follows it), `docs/handing-on.md` (the assistant's short plan and brief, what follows a build, and the daily prompt), `docs/github.md`, `docs/landing.md`, `docs/description.md`, and `docs/github-writing.md`, which says how a text for GitHub and a commit message are worded.",
     );
     expect(flat("docs/decisions.md")).toContain(
       "- `agent-file-length` **An agent file is fifteen thousand characters at most, held by a test; one over it gives a procedure to the step file read at that step, or loses a repeat, and a bigger cap is the owner's call.** (Javi, 28 November)",
@@ -5294,7 +5300,9 @@ describe("a review reads the plan's own commits, and a finding is followed up by
       expect(step, said).toContain(said);
     expect(step).not.toContain("@{upstream}");
     expect(step).not.toContain("codex-review.sh origin/<branch>");
-    expect(flat("docs/push.md")).toContain("(`git reset --soft <start>`, step 2's `<start>`:");
+    expect(flat("docs/push.md")).toContain(
+      "squashed by `git reset --soft <start>` (step 2's `<start>`:",
+    );
   });
 
   it("push.md leaves a finding in code the plan did not change", () => {
@@ -5585,7 +5593,7 @@ describe("what an agent writes for another to read is read cold", () => {
       "In my words: <the sentences>",
     ])
       expect(reader.split("\n"), line).toContain(line);
-    expect(reader).toContain("`Words: none.` or `Sentences: none.`");
+    expect(reader).toContain("`Words: none.`, `Sentences: none.` or `Rules: none.`");
   });
 
   it("the skill holds the limits, the stopping rule, the three models and the line it writes down", () => {
@@ -5780,10 +5788,10 @@ describe("what an agent writes for another to read is read cold", () => {
       "one `Context` line, the files its reader already knows, some given as `<path> lines <first>-<last>`, or none;",
     );
     expect(reader).toContain(
-      "a context file given with lines at those lines only (the Read tool's `offset` is the first line and its `limit` the number of lines, `<last> - <first> + 1`, one call for each range), every other file to its end, a text's file even when passages are named.",
+      "a file given with lines at those lines only (the Read tool's `offset` is the first line and its `limit` the number of lines, `<last> - <first> + 1`, one call for each range), every other file to its end, a text's file even when passages are named.",
     );
     expect(reader).toContain(
-      "Open no other file, and no other line of a context file given with lines, though the text names many:",
+      "Open no other file, and no other line of a file given with lines, though the text names many:",
     );
     const rule = ruleOf();
     expect(rule).toContain(
@@ -5941,7 +5949,7 @@ describe("what an agent writes for another to read is read cold", () => {
     );
     expect(steps).toContain("`plans/github/<n>-answer.md`");
     expect(steps).toContain(
-      "What the queue adds later to a comment of its own, an answer to a point that comment itself raised or a decision on one, is written into that comment, never posted as a second one.",
+      "What corrects or settles something a comment of the queue's own already says, a mistake in it, an answer to a point it left open or a decision on one, is written into that comment; something new and different, such as a finding on a later push, is a comment of its own.",
     );
     expect(read("docs/github.md")).not.toMatch(/\n\nFor every agent[\s\S]*\n\nFor every agent/);
     const description = flat(read("docs/description.md"));
@@ -5960,7 +5968,7 @@ describe("what an agent writes for another to read is read cold", () => {
     expect(rule).toContain("no definition is added and the text is never longer after its reading");
     expect(rule).toContain("a line of `plans/github/read-cold.md`, never in the text.");
     expect(flat(read("docs/workflow.md"))).toContain(
-      "What the queue adds later to a comment of its own, an answer to a point that comment raised or a decision on one, is written into that comment, never posted as a second one (decisions.md#comment-answered).",
+      "What corrects or settles something a comment of the queue's own already says is written into that comment, and something new and different is a comment of its own (decisions.md#comment-answered).",
     );
     const decisions = flat(read("docs/decisions.md"));
     expect(decisions).toContain(
@@ -5970,13 +5978,111 @@ describe("what an agent writes for another to read is read cold", () => {
       "- ~~What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most. No reader is given the handbook.~~ (Javi, 1 December)",
     );
     expect(decisions).toContain(
-      "What the queue adds later to a comment of its own goes into that comment, never a second one.** (Javi, 2 December, and one comment for what is added, 5 December)",
+      "What corrects or settles something a comment of the queue's own already says goes into that comment; something new and different is a comment of its own.** (Javi, 2 December, and an edit for a correction, 5 December)",
     );
     expect(decisions).toContain(
       "- ~~Whoever comments on an issue the queue is planning or building is answered once as the app, and the comment goes where the plan is: to the planner that holds it, else into the plan or a follow-up.~~ (Javi, 2 December)",
     );
     expect(read("agents/cold-reader.md")).toMatch(
       /^description: .*or a text before it is posted on GitHub; read-only\.$/m,
+    );
+  });
+});
+
+// plans/github-writing-short.md: what the queue writes on GitHub has rules, a shape for each kind
+// and readers that report a broken one.
+describe("what the queue writes on GitHub", () => {
+  const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
+  const read = (path: string) => readFileSync(join(plugin, path), "utf8");
+  const flat = (path: string) => read(path).replace(/\s+/g, " ");
+
+  it("what the queue writes on GitHub is short and leads with its point", () => {
+    const doc = flat("docs/github-writing.md");
+    let at = -1;
+    for (const lead of [
+      "1. **Lead with the point.**",
+      "2. **For people already on the project.**",
+      "3. **Short.**",
+      "4. **Concrete.**",
+      "5. **Nothing that adds nothing.**",
+      "6. **A correction is an edit.**",
+      "7. **The project's own words, and plain everyday ones.**",
+    ]) {
+      const next = doc.indexOf(lead);
+      expect(next, lead).toBeGreaterThan(at);
+      at = next;
+    }
+    for (const words of [
+      "20 words at most",
+      "800 characters at most",
+      "70 characters at most",
+      "five bullets at most",
+      "Plan: plans/",
+      "**Before merge**",
+      "**Can wait**",
+      "**Next steps**",
+    ])
+      expect(doc, words).toContain(words);
+    // Codex C5: the examples keep the limits they teach.
+    const raw = read("docs/github-writing.md");
+    const commit = /### A commit message\n[\s\S]*?\n\n {4}(.+)\n/.exec(raw)![1];
+    expect([...commit].length, commit).toBeLessThanOrEqual(70);
+    const review = /### A review\n[\s\S]*?\n\n((?:>.*\n)+)/.exec(raw)![1].replace(/^> ?/gm, "");
+    expect([...review].length).toBeLessThanOrEqual(800);
+    expect(review).toContain("**Before merge:**");
+    for (const path of [
+      "docs/github.md",
+      "docs/description.md",
+      "docs/push.md",
+      "agents/maker.md",
+      "skills/cold-read/SKILL.md",
+    ])
+      expect(read(path), path).toContain("github-writing.md");
+    const skill = flat("skills/cold-read/SKILL.md");
+    expect(skill).toContain(
+      "- **The `Rules` line**: `Rules: <the plugin's docs/github-writing.md>`",
+    );
+    expect(skill).toContain(
+      "`Context` line, one `For` line and, for a text posted on GitHub, one `Rules` line.",
+    );
+    expect(skill).toContain("or report the same line against the same rule.");
+    const reader = read("agents/cold-reader.md");
+    expect(flat("agents/cold-reader.md")).toContain(
+      "4. **Rules.** Only with a `Rules` line: each line of the text that breaks a numbered rule of those files, or the shape they give its kind",
+    );
+    expect(reader.split("\n")).toContain(
+      '- "<its first eight words>": <the rule\'s number and lead, or the kind>',
+    );
+    expect(flat("docs/github.md")).toContain(
+      "is written into that comment; something new and different, such as a finding on a later push, is a comment of its own.",
+    );
+    const handbook = flat("docs/workflow.md");
+    expect(handbook).toContain(
+      "What corrects or settles something a comment of the queue's own already says is written into that comment, and something new and different is a comment of its own (decisions.md#comment-answered).",
+    );
+    expect(handbook).toContain(
+      "**What the queue writes on GitHub is short and leads with its point**: an issue, a pull request's title and description, a comment, a review, a summary and a commit message are written as `docs/github-writing.md` says",
+    );
+    expect(handbook).toContain(
+      "The cold readers of a text posted on GitHub report each line that breaks that file's rules. (decisions.md#github-writing)",
+    );
+    const decisions = flat("docs/decisions.md");
+    expect(decisions).toContain(
+      "something new and different is a comment of its own.** (Javi, 2 December, and an edit for a correction, 5 December)",
+    );
+    expect(decisions).toContain(
+      "- `github-writing` **What the queue writes on GitHub and in a commit message is short and leads with its point:",
+    );
+    expect(
+      read("docs/handing-on.md")
+        .split("\n")
+        .filter((line) => line.startsWith("# <Title")),
+    ).toEqual([
+      "# <Title: what the project does after the change, 70 characters at most>",
+      "# <Title: what the project does after the change, 70 characters at most>",
+    ]);
+    expect(flat("agents/planner.md")).toContain(
+      "A plan's title, 70 characters at most, may become a pull request's",
     );
   });
 });

@@ -1484,6 +1484,27 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   Two, not more; a twin plan with an `Issue` line posts nothing on its
   issue until it is the one kept, or the second plan comment would
   replace the first's. plans/two-takers-on-one-brief.md.
+- `model-limit-falls-back` **A session cut off by its own model's
+  limit starts again at once on Opus, and every start of an agent on
+  that model is on Opus until the limit's reset; only Opus's own limit,
+  or the account's, waits for a reset.** (Javi, 5 December) On 5
+  December a planner answered its first turn with `You've hit your
+  Fable limit · resets Dec 10, 5am (UTC)` while the account's weekly
+  window was at 48 percent: the limit was one model's, and the queue,
+  reading every cutoff as the account's, would have started the brief
+  again five days on. `claude --fallback-model` is not the way: its
+  help says it covers a model that is "busy or unavailable", not a
+  limit reached. The limit is read from the cutoff's own words, and
+  kept with its reset beside the usage file (`limits.json`), so a later
+  start of an agent on that model, a lease's or a stop's, passes
+  `--model opus` too; the planner's cutoff hands on the brief it was
+  started on even before its Planning line, read at a Stop as well as
+  at the StopFailure hook, and only from Claude Code's own cutoff entry,
+  never a reply that quotes the line. A start on the fallback is not
+  refused as a quick death: usage was the cause; a start with no model
+  free, Opus's limit held too, waits for the first reset. One fallback for every project,
+  and none for the assistant chat, which the owner's own app runs.
+  plans/planner-falls-back-to-opus.md.
 - `asked-once` **A decision a plan leaves to the owner is asked for its
   planner by the assistant, once, and the plan is the planner's for
   thirty minutes from the planner's `Question for` message.** (Javi, 24 November, `one-chat`) Wait thirty minutes, then decide for

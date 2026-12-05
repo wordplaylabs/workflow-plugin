@@ -712,7 +712,13 @@ off, `plans end --now` ends, or whose executor a start finds with no
 process, is handed over (work committed, a
 "Handing over" section naming the branch and the worktree, stop) and
 is resumed in the worktree it was built in; twice at the same step, or six times, it
-is written "Built" with the item and handed to the assistant. When
+is written "Built" with the item and handed to the assistant. A
+cutoff by one model's limit alone (`You've hit your Fable limit · resets
+<when>`), not the whole account's, goes at once to a new Opus session:
+an executor's plan handed over as above, a planner's brief even before
+its Planning line. Until that reset each start of an agent on that model
+is on Opus, as the line of `plans` listing the planners says; a cutoff
+by Opus's limit, or the account's, waits for its reset. When
 the Stop hook retires a session whose Building line still stands on a
 plan that is not built, the hook writes that plan's "Handing over"
 section first, committing nothing: it names the branch, the worktree,
@@ -732,7 +738,7 @@ the plan stays unbuilt once the Building line is out and while it is
 resumed. `plans` lists such a plan by its other lines:
 building while its Building line's session lives, handed over with a
 Handing over section, else ready.
-(decisions.md#executor-pool)
+(decisions.md#executor-pool, decisions.md#model-limit-falls-back)
 
 **A plan waits on another** when it rests on a plan not yet built, which
 its header paragraph names, or lands on the topic of a plan being built;

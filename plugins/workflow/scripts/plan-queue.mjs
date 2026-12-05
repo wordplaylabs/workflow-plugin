@@ -218,6 +218,9 @@ const files = {
   // never moves a usage limit's restart.
   deferred: (kind = "executor") => join(root, ".claude", `${kind}.deferred`),
   usage: () => process.env.WORKFLOW_USAGE_FILE || join(data(), "usage.json"),
+  // The models whose own limit is reached, each with its reset, beside the
+  // usage file (decisions.md#model-limit-falls-back).
+  limits: () => join(dirname(files.usage()), "limits.json"),
   starts: () => process.env.WORKFLOW_STARTS_LOG || join(data(), "starts.log"),
   // The names starts hold from their numbering until they are logged, or,
   // their launch failed, until their span lapses, beside the log, so for
@@ -3107,6 +3110,8 @@ export function canStart({
   elsewhere = [],
   unread = false,
   apart = false,
+  limited = false,
+  limitHeld = null,
 }) {
   // **Session names carry the project and the machine** (`Docs Executor 2
   // (lab)`), and the count is per project and per machine (the log is this
@@ -3308,6 +3313,9 @@ export function canStart({
       };
     }
   }
+  // No model free for the agent: the start waits for the first reset
+  // (decisions.md#model-limit-falls-back).
+  if (limitHeld) return { defer: true, until: limitHeld.until, why: limitHeld.why };
   // **The two refusals the owner decides** (decisions.md#starts-bounded): a
   // quick death, and the last five starts of the kind in a day all made
   // since the newest progress, a circuit breaker's failures in a row. A
@@ -3325,7 +3333,8 @@ export function canStart({
   // Nor an executor at work in another number.
   const going = new Set([...beside.map((one) => one.name), ...elsewhere]);
   const last = log.filter((line) => !going.has(line.name)).at(-1);
-  if (last && now - last.at < QUICK_DEATH && progressAt <= last.at)
+  // A session its model's own limit cut off ended by usage (`limited`).
+  if (last && now - last.at < QUICK_DEATH && progressAt <= last.at && !limited)
     findings.push(
       `The last ${kind} (${last.name}) ended within ten minutes with nothing ${done}, and usage was not the cause; starting another would repeat it.`,
     );
@@ -3497,15 +3506,252 @@ function headerEnd(lines, pattern) {
   ];
 }
 
-/** When a session cut off at a usage limit is started again: just past its window's reset, in milliseconds. */
-function startAfterReset(transcriptPath) {
-  let transcript = "";
+/** The last 200,000 characters of a transcript; "" when it cannot be read. */
+function transcriptTail(transcriptPath) {
   try {
-    transcript = readFileSync(transcriptPath, "utf8").slice(-200_000);
+    return readFileSync(transcriptPath, "utf8").slice(-200_000);
   } catch {
-    // No transcript: the usage file alone says when.
+    return "";
   }
-  return (resetTime(readJson(files.usage()), transcript) + AFTER_RESET) * 1000;
+}
+
+/**
+ * When a session cut off at a usage limit is started again: just past its
+ * window's reset, or past its model's own limit's when that is later, in
+ * milliseconds.
+ */
+function startAfterReset(transcriptPath, limit = null) {
+  const usage = readJson(files.usage());
+  // A model's own limit waits for its own reset, later only by a window over.
+  if (limit?.resets && !windowOver(usage).length) return limit.resets + AFTER_RESET * 1000;
+  // No transcript: the usage file alone says when.
+  const reset = resetTime(usage, transcriptTail(transcriptPath));
+  return (Math.max(reset, Math.round((limit?.resets || 0) / 1000)) + AFTER_RESET) * 1000;
+}
+
+/** The models a cutoff can name as its own limit, as `--model` takes them. */
+const MODELS = ["fable", "opus", "sonnet", "haiku"];
+/** The model a session whose own model's limit is reached is started on. */
+const FALLBACK_MODEL = "opus";
+/** How long a model's limit is held when its line names no reset. */
+const LIMIT_UNTIMED = 60 * MINUTE;
+
+/**
+ * **A model's own limit** (decisions.md#model-limit-falls-back), from a
+ * cutoff's words, `You've hit your Fable limit · resets Dec 10, 5am (UTC)`:
+ * `{ model, name, resets }`, the model as `--model` takes it, as the line
+ * writes it, and its reset in milliseconds, 0 when the line names none or
+ * one that cannot be read; null for any other line, the account's whole
+ * window (`You've hit your limit`, `your weekly limit`) included.
+ */
+export function limitLine(text, now = Date.now()) {
+  // The line opens the text: words that quote it are no cutoff.
+  const found = /^\s*You(?:'|\u2019)ve hit your ((?:[\w.-]+ ){1,3}?)limit\b(.*)/.exec(
+    String(text || ""),
+  );
+  // A model among the words before `limit`, as `Opus 4.5` or `weekly Fable`.
+  const model = found?.[1]
+    .toLowerCase()
+    .split(" ")
+    .find((word) => MODELS.includes(word));
+  if (!model) return null;
+  // The reset runs to its zone's parentheses, else to the sentence's end.
+  const reset = /^\s*\S\s*resets\s+([^(\n]+?)\s*(?:\(([^)]+)\)|\.\s+(?=[A-Z])|\.?\s*$)/.exec(
+    found[2],
+  );
+  return {
+    model,
+    name: model[0].toUpperCase() + model.slice(1),
+    resets: reset ? resetOf(reset[1], reset[2] || "UTC", now) : 0,
+  };
+}
+
+/**
+ * A reset as a cutoff writes it, `Dec 10, 5am` or `5:30pm`, in the time zone
+ * its parentheses name: the next such moment after `now` (a day may be a
+ * year on), in milliseconds; 0 when it cannot be read.
+ */
+function resetOf(when, zone, now) {
+  const at =
+    /^(?:([A-Za-z]{3,9})\.? (\d{1,2}),?\s*(?:at\s+)?)?(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\.?$/i.exec(
+      when.trim(),
+    );
+  if (!at) return 0;
+  const month = at[1]
+    ? MONTHS.findIndex((m) => m.slice(0, 3).toLowerCase() === at[1].slice(0, 3).toLowerCase())
+    : -1;
+  if (at[1] && month < 0) return 0;
+  let hour = Number(at[3]) % (at[5] ? 12 : 24);
+  if (at[5]?.toLowerCase() === "pm") hour += 12;
+  const minute = Number(at[4] || 0);
+  const local = zoned(now, zone);
+  if (!local) return 0;
+  if (month >= 0) {
+    // A day named: this year's, else next year's once it is a day past.
+    for (const year of [local.year, local.year + 1]) {
+      const t = fromZoned(year, month, Number(at[2]), hour, minute, zone);
+      if (t > now - 24 * 60 * MINUTE) return t;
+    }
+    return 0;
+  }
+  const t = fromZoned(local.year, local.month, local.day, hour, minute, zone);
+  return t > now ? t : fromZoned(local.year, local.month, local.day + 1, hour, minute, zone);
+}
+
+/** The wall clock in a time zone at `ms`: `{ year, month, day, hour, minute }`, month from 0; null for a zone not known. */
+function zoned(ms, zone) {
+  try {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: zone,
+        hourCycle: "h23",
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+      })
+        .formatToParts(new Date(ms))
+        .map((part) => [part.type, Number(part.value)]),
+    );
+    return {
+      year: parts.year,
+      month: parts.month - 1,
+      day: parts.day,
+      hour: parts.hour,
+      minute: parts.minute,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** The moment a wall clock in a time zone reads the given time, in milliseconds. */
+function fromZoned(year, month, day, hour, minute, zone) {
+  const wall = Date.UTC(year, month, day, hour, minute);
+  let t = wall;
+  // Twice, so an offset that changes between the guess and the moment is followed.
+  for (let i = 0; i < 2; i++) {
+    const seen = zoned(t, zone);
+    if (!seen) return wall;
+    t += wall - Date.UTC(seen.year, seen.month, seen.day, seen.hour, seen.minute);
+  }
+  return t;
+}
+
+/**
+ * A transcript's cutoff by its model's own limit: `limitLine` of its last
+ * assistant text, the reset it does not name taken from that entry's
+ * `resetsAt`, else an hour on; null when the last assistant text is no such
+ * line.
+ */
+export function modelLimit(transcriptText, now = Date.now()) {
+  const lines = String(transcriptText || "").split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"assistant"')) continue;
+    let entry;
+    try {
+      entry = JSON.parse(lines[i]);
+    } catch {
+      continue;
+    }
+    if (entry?.type !== "assistant") continue;
+    const content = entry.message?.content;
+    const text = Array.isArray(content)
+      ? content
+          .filter((part) => part?.type === "text")
+          .map((part) => part.text)
+          .join("\n")
+      : String(content || "");
+    if (!text.trim()) continue;
+    // Only Claude Code's own cutoff, never a reply that quotes one.
+    const cutoff =
+      entry.apiError ||
+      entry.isApiErrorMessage ||
+      entry.error ||
+      entry.message?.model === "<synthetic>";
+    const limit = cutoff ? limitLine(text, now) : null;
+    if (!limit) return null;
+    if (!limit.resets) {
+      const at = Number(
+        entry.apiErrorParams?.rate_limit_info?.resetsAt || entry.quotaLimits?.resetsAt || 0,
+      );
+      limit.resets = at * 1000 > now ? at * 1000 : now + LIMIT_UNTIMED;
+    }
+    return limit;
+  }
+  return null;
+}
+
+/** The models' limits held now: `{ <model>: { name, resets } }`, those past their reset left out. */
+export function heldLimits(now = Date.now(), table = readJson(files.limits())) {
+  return Object.fromEntries(
+    Object.entries(table || {}).filter(([, one]) => Number(one?.resets) > now),
+  );
+}
+
+/** Holds a model's limit until its reset, the ones past theirs let go. */
+function holdLimit(limit) {
+  // Under its guard, so two cutoffs at one moment keep both limits.
+  const guard = `${files.limits()}.guard`;
+  try {
+    if (!takeGuard(guard)) return;
+  } catch {
+    return;
+  }
+  try {
+    writeJson(files.limits(), {
+      ...heldLimits(),
+      [limit.model]: { name: limit.name, resets: limit.resets },
+    });
+  } catch {
+    // Not written: this cutoff still falls back, later starts do not know.
+  } finally {
+    rmSync(guard, { force: true });
+  }
+}
+
+/**
+ * Why a start of an agent whose file names `model` waits, and until when:
+ * its model's limit held with no fallback free (Opus's own, or Opus's too),
+ * the wait ending at the first reset that frees a model; null otherwise.
+ */
+export function limitWait(model, held = heldLimits()) {
+  if (!model || !held[model] || fallbackModel(model, held)) return null;
+  const ends = [...new Set([model, FALLBACK_MODEL])]
+    .filter((one) => held[one])
+    .map((one) => held[one]);
+  const names = ends.map((one) => `${one.name}'s`).join(" and ");
+  return {
+    until: Math.min(...ends.map((one) => one.resets)) + AFTER_RESET * 1000,
+    why: `${names} limit${ends.length > 1 ? "s are" : " is"} reached`,
+  };
+}
+
+/**
+ * The model a session of an agent whose file names `model` is started on:
+ * Opus while that model's own limit is held and Opus's is not; "" for the
+ * agent file's own.
+ */
+export function fallbackModel(model, held = heldLimits()) {
+  return model && model !== FALLBACK_MODEL && held[model] && !held[FALLBACK_MODEL]
+    ? FALLBACK_MODEL
+    : "";
+}
+
+/** A cut-off session's model limit, read from its transcript and held; null for any other cutoff. */
+function cutByModel(transcriptPath) {
+  const limit = modelLimit(transcriptTail(transcriptPath));
+  if (limit) holdLimit(limit);
+  return limit;
+}
+
+/** The words `plans` adds to the planners' line while their model falls back. */
+export function fallbackWords(model, held = heldLimits()) {
+  if (!fallbackModel(model, held)) return "";
+  const d = new Date(held[model].resets);
+  const time = `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+  return `on Opus until ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}, ${time} UTC: ${held[model].name}'s limit is reached`;
 }
 
 /** When a cut-off session's window resets: the usage file's window over its threshold, else the transcript's last `resetsAt`. */
@@ -5720,10 +5966,19 @@ function executorsTable(rows, plans, live) {
 
 /** The effort an agent's frontmatter names (`effort: high`), or "". */
 export function agentEffort(agent, dir = join(here, "..", "agents")) {
+  return agentField(agent, "effort", dir);
+}
+
+/** The model an agent file names, as `--model` takes it; "" with none. */
+export function agentModel(agent, dir = join(here, "..", "agents")) {
+  return agentField(agent, "model", dir);
+}
+
+function agentField(agent, field, dir) {
   try {
     const text = readFileSync(join(dir, `${agent}.md`), "utf8");
     const front = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] || "";
-    return /^effort:\s*(\w+)/m.exec(front)?.[1] || "";
+    return new RegExp(`^${field}:\\s*(\\w+)`, "m").exec(front)?.[1] || "";
   } catch {
     return "";
   }
@@ -6166,6 +6421,7 @@ function startHere(
     lately = [],
     daily = false,
     message = "",
+    model = "",
   } = {},
 ) {
   if (!proj().found) return NO_PROJECT;
@@ -6510,6 +6766,14 @@ function startHere(
   const briefText = kind === "planner" ? plans.find((p) => p.path === paths[0])?.text || "" : "";
   const fallback = kind === "planner" ? proj().reuse.planner : proj().reuse.executor;
   const inputs = kind === "assistant" ? {} : reuseNow();
+  // **A model's own limit falls back to Opus**
+  // (decisions.md#model-limit-falls-back): the model a cutoff gave, else
+  // Opus while the agent file's model is held; with no model free the start
+  // waits for the first reset. Not the assistant's, which the owner's app runs.
+  const ownModel = kind === "assistant" ? "" : agentModel(agent);
+  const held = heldLimits();
+  const onModel = model || fallbackModel(ownModel, held);
+  const limitHeld = model ? null : limitWait(ownModel, held);
   const decision = canStart({
     kind,
     lock: readJson(files.lock(number)),
@@ -6570,6 +6834,8 @@ function startHere(
     unwatched: net || (timer && (deferral === "asking" || deferral === "handed")),
     said,
     apart: kind === "planner" && Boolean(plans.find((p) => p.path === paths[0])?.twin?.stands),
+    limited: Boolean(model),
+    limitHeld,
   });
   if (decision.refuse) {
     // A number whose session refused a usage reset's start is passed over by the next.
@@ -6706,6 +6972,7 @@ function startHere(
     "--agent",
     // The plugin's agents are scoped by its name.
     `workflow:${agent}`,
+    ...(onModel ? ["--model", onModel] : []),
     ...(effort ? ["--effort", effort] : []),
     ...(window ? ["--autocompact", String(window)] : []),
     prompt,
@@ -7911,24 +8178,26 @@ export function list({ all = false, live, related = true, readers = null } = {})
   out.push(...resourceLines(holds));
   const load = loadLine();
   if (load) out.push(load);
-  // **The planner line**: the queue's planners only.
-  if (live)
-    out.push(
-      sessionsLine(
-        "planner",
-        withShare(
-          sessionsOf("planner", live, locks, {
-            trees,
-            plans,
-            fallback: proj().reuse.planner,
-            inputs: reuseNow(),
-          }),
-          "planner",
+  // **The planner line**: the queue's planners only, and the model they
+  // start on while their own is at its limit (decisions.md#model-limit-falls-back).
+  if (live) {
+    const planners = sessionsLine(
+      "planner",
+      withShare(
+        sessionsOf("planner", live, locks, {
+          trees,
           plans,
-          live,
-        ),
+          fallback: proj().reuse.planner,
+          inputs: reuseNow(),
+        }),
+        "planner",
+        plans,
+        live,
       ),
     );
+    const onOpus = fallbackWords(agentModel("planner"), heldLimits(Number(now)));
+    out.push(onOpus ? `${planners.slice(0, -1)}; ${onOpus}.` : planners);
+  }
   // **The ceilings, and why the last fresh session of each kind
   // started**, with a project file.
   if (proj().found)
@@ -9433,20 +9702,37 @@ function plannerHook(mode, input, sessionId, statePath) {
     plans.find((p) => p.state === "planning" && sameSession(p.session, sessionId)) || null;
   if (current) state.brief = current.path;
   state = noteFinished(state, plans);
-  if (mode === "cutoff") {
-    if (input.error && input.error !== "rate_limit") return;
+  // **A model's own limit falls back to Opus**
+  // (decisions.md#model-limit-falls-back): read at the cutoff, and at a stop
+  // whose last words are the cutoff's, should no StopFailure come.
+  if (mode === "cutoff" && input.error && input.error !== "rate_limit") return;
+  const limit =
+    mode === "cutoff" || (mode === "stop" && !state.retired)
+      ? cutByModel(input.transcript_path)
+      : null;
+  // A model's limit: the brief it was started on is in hand before its
+  // Planning line.
+  const brief =
+    current ||
+    (limit ? plans.find((p) => p.path === state.brief && p.state === "brief") : null) ||
+    null;
+  if (mode === "cutoff" || (limit && brief)) {
     // Only a brief in hand, unfinished, is handed on: an idle planner cut off
     // while talking about its plans stays the warm chat it is.
-    if (!current || state.retired) return;
+    if (!brief || state.retired) return;
+    const model = limit
+      ? fallbackModel(limit.model, { ...heldLimits(), [limit.model]: limit })
+      : "";
+    const at = model ? 0 : startAfterReset(input.transcript_path, limit);
+    // The brief stands, without this session's Planning line, for the next
+    // planner, before the session is retired.
+    if (current)
+      writeFileSync(current.file, current.text.replace(/^## Planning, [^\n]*\n\n?/m, ""));
     state.retired = true;
     // The plans written before the limit stay this session's own; the
     // unfinished brief goes to the next planner, whose plan this one may not write.
     writeJson(statePath, state);
-    const at = startAfterReset(input.transcript_path);
-    // The brief stands, without this session's Planning line, for the next
-    // planner.
-    writeFileSync(current.file, current.text.replace(/^## Planning, [^\n]*\n\n?/m, ""));
-    start([current.path], { agent: "planner", replace: sessionId, at });
+    start([brief.path], { agent: "planner", replace: sessionId, at, model });
     armEnd(sessionId, live);
     return;
   }
@@ -9464,7 +9750,9 @@ function plannerHook(mode, input, sessionId, statePath) {
     const decision = decidePlannerStop({
       current,
       waiting,
-      told: state.told,
+      // Cut off by its model's limit, it is named no brief: each goes to a
+      // fresh planner, on Opus.
+      told: limit ? [...state.told, ...waiting.map((p) => p.path)] : state.told,
       paused: Boolean(pausedSince()),
       retired: state.retired,
       usage: sessionUsage(input.transcript_path),
@@ -10539,6 +10827,9 @@ function hook(mode, input) {
   }
   if (mode === "cutoff") {
     if (input.error && input.error !== "rate_limit") return;
+    // A model's own limit is held whether or not a plan is in hand
+    // (decisions.md#model-limit-falls-back).
+    const limit = cutByModel(input.transcript_path);
     release(sessionId);
     state.retired = true;
     writeJson(statePath, state);
@@ -10556,8 +10847,13 @@ function hook(mode, input) {
           (executorNumber(input) ? `executor-${executorNumber(input)}` : ""),
       }),
     );
-    const at = startAfterReset(input.transcript_path);
-    start([plan.path], { replace: sessionId, at });
+    // A model's own limit, the executor's on any model but Opus, starts
+    // it again now on Opus.
+    const model = limit
+      ? fallbackModel(limit.model, { ...heldLimits(), [limit.model]: limit })
+      : "";
+    const at = model ? 0 : startAfterReset(input.transcript_path, limit);
+    start([plan.path], { replace: sessionId, at, model });
     return;
   }
   if (mode === "stop") {

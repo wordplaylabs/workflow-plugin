@@ -157,6 +157,12 @@ import {
   stopTakenPlanners,
   whoTook,
   resetTime,
+  limitLine,
+  modelLimit,
+  heldLimits,
+  fallbackModel,
+  fallbackWords,
+  limitWait,
   stateOf,
   draftBuilt,
   retiredEdit,
@@ -2123,6 +2129,125 @@ describe("plan-queue", () => {
     };
     expect(resetTime(high)).toBe(2000);
     expect(resetTime(null, '{"rate_limit_info":{"resetsAt":1500}}\n{"resetsAt":1700}')).toBe(1700);
+  });
+
+  // plans/planner-falls-back-to-opus.md: a model's own limit, read from the cutoff's words.
+  it("reads a model's own limit from a cutoff's line, with and without a reset, and not the account's", () => {
+    const now = Date.UTC(2026, 11, 5, 19, 48);
+    const fable =
+      "You've hit your Fable limit · resets Dec 10, 5am (UTC). Run /usage-credits to continue or switch models with /model.";
+    expect(limitLine(fable, now)).toEqual({
+      model: "fable",
+      name: "Fable",
+      resets: Date.UTC(2026, 11, 10, 5, 0),
+    });
+    expect(limitLine("You've hit your Fable limit", now)).toEqual({
+      model: "fable",
+      name: "Fable",
+      resets: 0,
+    });
+    // A time with no day is the next one; a zone is read as its wall clock.
+    expect(
+      limitLine("You\u2019ve hit your Opus limit · resets 9:30pm (Europe/Madrid).", now),
+    ).toEqual({ model: "opus", name: "Opus", resets: Date.UTC(2026, 11, 5, 20, 30) });
+    expect(limitLine("You've hit your Opus limit · resets 5am (UTC)", now)?.resets).toBe(
+      Date.UTC(2026, 11, 6, 5, 0),
+    );
+    // A day already past this year is next year's.
+    expect(limitLine("You've hit your Sonnet limit · resets Jan 2, 5am (UTC)", now)?.resets).toBe(
+      Date.UTC(2027, 0, 2, 5, 0),
+    );
+    // The account's whole window names no model.
+    expect(limitLine("You've hit your limit · resets 5am (UTC)", now)).toBeNull();
+    expect(limitLine("You've hit your weekly limit · resets Dec 10, 5am (UTC)", now)).toBeNull();
+    expect(limitLine("Plan written.", now)).toBeNull();
+    // Words that quote the line are no cutoff.
+    expect(limitLine(`The log says: ${fable}`, now)).toBeNull();
+    // A model among the words before "limit", and a reset written with dots.
+    expect(limitLine("You've hit your Opus 4.5 limit · resets 5.30pm (UTC)", now)).toEqual({
+      model: "opus",
+      name: "Opus",
+      resets: Date.UTC(2026, 11, 6, 17, 30),
+    });
+    expect(limitLine("You've hit your weekly Fable limit", now)?.model).toBe("fable");
+    expect(limitLine("You've hit your Fable limit · resets Dec. 10, 5am (UTC).", now)?.resets).toBe(
+      Date.UTC(2026, 11, 10, 5, 0),
+    );
+    expect(
+      limitLine("You've hit your Fable limit · resets Dec 10, 5am. Run /usage-credits.", now)
+        ?.resets,
+    ).toBe(Date.UTC(2026, 11, 10, 5, 0));
+    // A transcript's last assistant text; a reset the line lacks from its entry, else an hour on.
+    // Claude Code's own cutoff, as its transcript marks it.
+    const entry = (text: string, extra: object = {}) =>
+      JSON.stringify({
+        type: "assistant",
+        message: { role: "assistant", model: "<synthetic>", content: [{ type: "text", text }] },
+        apiError: "usage_limit_reached",
+        ...extra,
+      });
+    // A reply of the model's own that is only the line is no cutoff.
+    expect(
+      modelLimit(
+        JSON.stringify({
+          type: "assistant",
+          message: {
+            role: "assistant",
+            model: "claude-fable-5-2",
+            content: [{ type: "text", text: fable }],
+          },
+        }),
+        now,
+      ),
+    ).toBeNull();
+    const user = JSON.stringify({ type: "user", message: { role: "user", content: "Go on." } });
+    expect(modelLimit([entry("Working."), user, entry(fable)].join("\n"), now)?.model).toBe(
+      "fable",
+    );
+    expect(
+      modelLimit(
+        entry("You've hit your Fable limit", {
+          apiErrorParams: { rate_limit_info: { resetsAt: 1796878800 } },
+        }),
+        now,
+      )?.resets,
+    ).toBe(1796878800 * 1000);
+    expect(modelLimit(entry("You've hit your Fable limit"), now)?.resets).toBe(now + 3_600_000);
+    // Later words after the cutoff: no cutoff now.
+    expect(modelLimit([entry(fable), user, entry("Planned.")].join("\n"), now)).toBeNull();
+    expect(modelLimit("", now)).toBeNull();
+  });
+
+  it("falls back to Opus while a model's limit is held, and not past its reset", () => {
+    const now = Date.UTC(2026, 11, 5, 19, 48);
+    const resets = Date.UTC(2026, 11, 10, 5, 0);
+    const table = { fable: { name: "Fable", resets } };
+    expect(fallbackModel("fable", heldLimits(now, table))).toBe("opus");
+    expect(fallbackModel("opus", heldLimits(now, table))).toBe("");
+    expect(fallbackModel("fable", heldLimits(now, {}))).toBe("");
+    // Past the reset the agent file's own model again.
+    expect(heldLimits(resets + 1, table)).toEqual({});
+    expect(fallbackModel("fable", heldLimits(resets + 1, table))).toBe("");
+    // Opus held too: no fallback, the start waits for a reset.
+    expect(
+      fallbackModel("fable", heldLimits(now, { ...table, opus: { name: "Opus", resets } })),
+    ).toBe("");
+    expect(fallbackWords("fable", heldLimits(now, table))).toBe(
+      "on Opus until 10 December, 05:00 UTC: Fable's limit is reached",
+    );
+    expect(fallbackWords("fable", heldLimits(resets + 1, table))).toBe("");
+    // No model free: a start waits for the first reset that frees one.
+    const opus = { name: "Opus", resets: resets - 3_600_000 };
+    expect(limitWait("fable", heldLimits(now, { ...table, opus }))).toEqual({
+      until: opus.resets + 120_000,
+      why: "Fable's and Opus's limits are reached",
+    });
+    expect(limitWait("opus", heldLimits(now, { opus }))).toEqual({
+      until: opus.resets + 120_000,
+      why: "Opus's limit is reached",
+    });
+    expect(limitWait("fable", heldLimits(now, table))).toBeNull();
+    expect(limitWait("fable", heldLimits(now, {}))).toBeNull();
   });
 
   // plans/handed-plan-stays-in-queue.md: the hook's hand-over goes after the
@@ -7356,6 +7481,178 @@ describe("the queue's faults, closed", () => {
       });
     };
 
+    // plans/planner-falls-back-to-opus.md
+    const cutoffLine = (model: string) =>
+      JSON.stringify({
+        type: "assistant",
+        apiError: "usage_limit_reached",
+        message: {
+          role: "assistant",
+          model: "<synthetic>",
+          content: [
+            {
+              type: "text",
+              text: `You've hit your ${model} limit · resets Dec 10, 5am (UTC). Run /usage-credits to continue or switch models with /model.`,
+            },
+          ],
+        },
+      }) + "\n";
+    const cutOff = (
+      dir: string,
+      agent: string,
+      id: string,
+      transcript: string,
+      env: Record<string, string>,
+      mode = "cutoff",
+    ) => {
+      const path = join(dir, `${id}.jsonl`);
+      writeFileSync(path, transcript);
+      const { WORKFLOW_LIVE: _, ...rest } = process.env;
+      return execFileSync("node", [join(here, queue), mode], {
+        input: JSON.stringify({
+          session_id: id,
+          agent_type: agent,
+          transcript_path: path,
+          cwd: dir,
+          ...(mode === "cutoff" ? { error: "rate_limit" } : {}),
+        }),
+        encoding: "utf8",
+        env: {
+          ...rest,
+          CLAUDE_PROJECT_DIR: dir,
+          WORKFLOW_STARTS_LOG: join(dir, ".claude", "starts.log"),
+          WORKFLOW_USAGE_FILE: join(dir, ".claude", "usage.json"),
+          ...env,
+        },
+      });
+    };
+    it(
+      "a planner its model's own limit cut off is replaced at once by one on Opus, with or without its Planning line, and later planners start on Opus until the reset",
+      { timeout: 60_000 },
+      () => {
+        for (const [i, planning] of [false, true].entries()) {
+          const dir = fixture(`Fallback${i}`);
+          withOrigin(dir);
+          const id = `fallback-planner-${i}-${process.pid}`;
+          const header =
+            "# B\n\nBrief for the planner, 5 December 2026, by the assistant with Javi.\n\n";
+          writeFileSync(
+            join(dir, "plans", "b.md"),
+            `${header}${planning ? `## Planning, 5 December 2026, session ${id}\n\n` : ""}What.\n`,
+          );
+          const calls = join(dir, "calls.log");
+          const claudeDir = temp("queue-claude-");
+          const script = fakeClaude(claudeDir, { calls, whole: true });
+          const rows = join(claudeDir, "rows.json");
+          const name = `Fallback${i} Planner 1 (lab)`;
+          writeFileSync(
+            rows,
+            JSON.stringify([{ sessionId: id, name, kind: "background", cwd: dir, status: "idle" }]),
+          );
+          // Started a minute ago and cut off in its first turn: usage was the cause.
+          writeFileSync(
+            join(dir, ".claude", "starts.log"),
+            JSON.stringify({ at: Date.now() - 60_000, name, plans: ["plans/b.md"] }) + "\n",
+          );
+          writeFileSync(
+            stateFile(id),
+            JSON.stringify({ agent: "planner", brief: "plans/b.md", plans: [] }),
+          );
+          const env = { WORKFLOW_CLAUDE: script, STUB_ROWS: rows };
+          try {
+            cutOff(dir, "planner", id, cutoffLine("Fable"), env, planning ? "cutoff" : "stop");
+            const ran = readFileSync(calls, "utf8");
+            expect(ran).toContain("--agent workflow:planner --model opus");
+            expect(ran).toContain("plans/b.md");
+            expect(readFileSync(join(dir, "plans", "b.md"), "utf8")).not.toContain("## Planning");
+            expect(JSON.parse(readFileSync(stateFile(id), "utf8")).retired).toBe(true);
+            const held = JSON.parse(readFileSync(join(dir, ".claude", "limits.json"), "utf8"));
+            expect(held.fable.name).toBe("Fable");
+            // A later planner's start falls back too, and `plans` says so.
+            const listed = execFileSync(
+              "node",
+              [
+                "--input-type=module",
+                "-e",
+                `import { list } from ${JSON.stringify(join(here, queue))}; console.log(list({ live: [] }));`,
+              ],
+              {
+                encoding: "utf8",
+                env: {
+                  ...process.env,
+                  CLAUDE_PROJECT_DIR: dir,
+                  WORKFLOW_USAGE_FILE: join(dir, ".claude", "usage.json"),
+                },
+              },
+            );
+            expect(listed).toMatch(
+              /The planner: none alive; on Opus until 10 December, 05:00 UTC: Fable's limit is reached\./,
+            );
+            // A later planner's start while the limit holds is on Opus too.
+            writeFileSync(
+              join(dir, "plans", "c.md"),
+              "# C\n\nBrief for the planner, 5 December 2026, by the assistant with Javi.\n\nWhat.\n",
+            );
+            writeFileSync(join(dir, ".claude", "starts.log"), "");
+            expect(startIn(dir, {}, ["--agent", "planner", "--dry", "plans/c.md"])).toContain(
+              '"--agent" "workflow:planner" "--model" "opus"',
+            );
+            // Past the reset, the agent file's model again.
+            held.fable.resets = Date.now() - 1000;
+            writeFileSync(join(dir, ".claude", "limits.json"), JSON.stringify(held));
+            const dry = startIn(dir, {}, ["--agent", "planner", "--dry", "plans/c.md"]);
+            expect(dry).toContain('"--agent" "workflow:planner" "--effort"');
+            expect(dry).not.toContain('"--model"');
+          } finally {
+            rmSync(stateFile(id), { force: true });
+          }
+        }
+      },
+    );
+    it(
+      "an executor its model's own limit cut off waits for the reset when that model is Opus, and an account's cutoff as before",
+      { timeout: 60_000 },
+      () => {
+        for (const [i, line] of [cutoffLine("Opus"), ""].entries()) {
+          const dir = fixture(`Waits${i}`);
+          withOrigin(dir);
+          const id = `waits-executor-${i}-${process.pid}`;
+          writeFileSync(
+            join(dir, "plans", "x.md"),
+            `# X\n\n## Building, 5 December 2026, session ${id}\n\nPlan only, 5 December 2026, for Javi.\n`,
+          );
+          const calls = join(dir, "calls.log");
+          const claudeDir = temp("queue-claude-");
+          const script = fakeClaude(claudeDir, { calls, whole: true });
+          const rows = join(claudeDir, "rows.json");
+          writeFileSync(
+            rows,
+            JSON.stringify([
+              { sessionId: id, name: `Waits${i} Executor 1 (lab)`, kind: "background", cwd: dir },
+            ]),
+          );
+          writeFileSync(stateFile(id), JSON.stringify({ agent: "executor" }));
+          try {
+            cutOff(dir, "executor", id, line, { WORKFLOW_CLAUDE: script, STUB_ROWS: rows });
+            // Nothing launched now: the start is deferred to a reset.
+            expect(existsSync(calls) ? readFileSync(calls, "utf8") : "").not.toContain("--bg");
+            const deferred = JSON.parse(
+              readFileSync(join(dir, ".claude", "executor.deferred"), "utf8"),
+            );
+            expect(deferred.until).toBeGreaterThan(Date.now());
+            if (i === 0) {
+              expect(deferred.until).toBeGreaterThanOrEqual(Date.UTC(2026, 11, 10, 5, 0));
+              // An executor's own model held, a later start waits for its reset.
+              const dry = startIn(dir, {}, ["--dry", "plans/x.md"]);
+              expect(dry).not.toContain('"--model"');
+              expect(dry).toContain("Opus's limit is reached");
+            }
+          } finally {
+            rmSync(stateFile(id), { force: true });
+          }
+        }
+      },
+    );
     it("says why an untrusted start did not start, and logs nothing", { timeout: 30_000 }, () => {
       const dir = fixture("Untrusted");
       const { script, rows } = stub();

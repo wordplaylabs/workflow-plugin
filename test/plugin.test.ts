@@ -6137,6 +6137,20 @@ describe("the token review in the docs", () => {
     );
   });
 
+  // plans/planner-falls-back-to-opus.md
+  it("the handbook and the catalogue say a model's own limit falls back to Opus until its reset", () => {
+    const flat = (path: string) => read(path).replace(/\s+/g, " ");
+    expect(flat("docs/workflow.md")).toContain(
+      "A cutoff by one model's limit alone (`You've hit your Fable limit · resets <when>`), not the whole account's, goes at once to a new Opus session: an executor's plan handed over as above, a planner's brief even before its Planning line. Until that reset each start of an agent on that model is on Opus, as the line of `plans` listing the planners says; a cutoff by Opus's limit, or the account's, waits for its reset.",
+    );
+    expect(flat("docs/workflow.md")).toContain(
+      "(decisions.md#executor-pool, decisions.md#model-limit-falls-back)",
+    );
+    expect(flat("docs/decisions.md")).toContain(
+      "- `model-limit-falls-back` **A session cut off by its own model's limit starts again at once on Opus,",
+    );
+  });
+
   // plans/two-takers-on-one-brief.md
   it("the handbook, handing-on.md, the GitHub steps, the assistant, the reviewer and the catalogue say how a brief is planned twice", () => {
     const flat = (path: string) => read(path).replace(/\s+/g, " ");

@@ -185,7 +185,16 @@ project's own agents and contributors read: two readers, on `opus` and
 strings of a plan's "The words" table and the docs the project file
 names as a user's): three readers, on `fable`, `opus` and `sonnet`,
 three rounds at most; they screen the words and do not stand in for a
-test with users. A plan, a short plan or a brief ends with a last
+test with users. A text posted on GitHub for people to read is read
+before it is posted, its title and what is outside a collapsed block,
+the writer's own words only: by those three readers when it is an
+issue, a pull request or a comment that answers nobody's, by one reader
+on `sonnet`, once, when it answers a person or adds lines to the
+standing issue of rare cases; a comment's readers are
+given the issue or pull request it goes on, a flag on what its reader
+knows is refused, no definition is added and the text is never longer
+after its reading; what its reading found is a line of
+`plans/github/read-cold.md`, never in the text. A plan, a short plan or a brief ends with a last
 section, `## Read cold, <date>`, saying what its reading found, and is
 read as a draft the queue does not see, written to its place in
 `plans/` once its reading has ended. A project's docs are read cold
@@ -1146,8 +1155,10 @@ issue a brief or a plan carries or names goes where the plan is, to
 the planner that holds it or into a follow-up once it is being
 built, and its writer is answered once as the app; once the plan is
 written, the planner answers again, as the app too, when the plan
-changed on their word or differs from what they asked
-(decisions.md#comment-answered).
+changed on their word or differs from what they asked. What the queue
+adds later to a comment of its own, an answer to a point that comment
+raised or a decision on one, is written into that comment, never posted as a second
+one (decisions.md#comment-answered).
 (decisions.md#github-webhook, decisions.md#note-sent-to-open-chat,
 decisions.md#people-act-on-github)
 
@@ -1169,7 +1180,8 @@ against the plan (`workflow:reviewer`), a sweep that would flood its
 context (`Explore`), a failure unexplained after two attempts, or one long
 verbose read (`general-purpose`), at most four a plan, never during a
 suite, each with a four-part brief; beside them only the cold readers of
-the docs a plan changed, where the project file asks for them ("What an
+the docs a plan changed, where the project file asks for them, and of
+what it posts on GitHub ("What an
 agent writes for another to read is read cold"); never a second executor;
 `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` is 1. Each response of the model
 takes in the whole context again, so in each response the executor

@@ -284,7 +284,7 @@ retried as for a merge. Then, by the topic:
 
     ```
     gh pr create --draft --base <base> \
-      --title "<this plan's title, or the sentence for all of the topic's plans when it opens with several>" \
+      --title "<this plan's title, or the sentence for all of the topic's plans when it opens with several, as its reading leaves it>" \
       --body-file plans/<this plan>/pull-request.md \
       --attach plans/<topic>/<file>.png#<the line> ...
     ```

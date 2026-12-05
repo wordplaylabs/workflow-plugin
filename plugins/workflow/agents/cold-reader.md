@@ -1,6 +1,6 @@
 ---
 name: cold-reader
-description: Reads one text cold, knowing only that text and the context named for it, and reports each word it cannot define from what it has read so far, each sentence it can read two ways, and what the text says in its own words. Used one to four at a time by the cold-read skill, on a plan, a brief or a doc before it is handed on; read-only.
+description: Reads one text cold, knowing only that text and the context named for it, and reports each word it cannot define from what it has read so far, each sentence it can read two ways, and what the text says in its own words. Used one to four at a time by the cold-read skill (a plan's reader beside its strings' three), on a plan, a brief or a doc before it is handed on, or a text before it is posted on GitHub; read-only.
 model: opus
 effort: medium
 tools: Read

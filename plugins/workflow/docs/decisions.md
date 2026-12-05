@@ -30,7 +30,10 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   by more readers the more people read it and the longer it lasts: a
   plan, a short plan or a brief by one, once; a project's own doc by
   two, two rounds at most; what a user reads by three, three rounds at
-  most. No reader is given the handbook.** (Javi, 1 December) A writer
+  most; a text posted on GitHub by those three when everyone on the
+  project reads it and by one, once, when it answers a person. No
+  reader is given the handbook.** (Javi, 1 December, and the texts
+  posted on GitHub, 5 December) A writer
   cannot unknow what it knows, so its own reading finds nothing: the
   curse of knowledge (Camerer, Loewenstein and Weber, 1989; Pinker's The
   Sense of Style). The loop is Anthropic's evaluator-optimizer workflow,
@@ -74,9 +77,29 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   executor counts its readers per text by the skill's table, with no
   count for a plan: the nine it once allowed a plan was the single
   loop's most, before readers went by who reads, and a plan changing
-  two kinds of doc is rare. plans/cold-reader-loop.md,
-  plans/short-plan-one-read.md, plans/cold-reader-context.md,
-  plans/cold-reader-context-follow-up.md.
+  two kinds of doc is rare. The people of a project read GitHub with
+  none of the chat, the plans or the agents' words; an issue, a
+  description and a review are opened by everyone and kept, a reply is
+  read once by the person it answers with their comment above it.
+  GitHub hides a collapsed section until it is clicked, so only the
+  open part is read; the title is read with the body, since Google's
+  guide to change descriptions asks that a first line stand alone; only
+  the writer's own words are read, a step file's line having been read
+  with that file; a description written again is read at its new lines,
+  so a push is not slowed by a folded line; the record is by the text's
+  address in one file, the text being for the people. Javi found on 5
+  December that a review read by three readers in three rounds with no
+  context grew far too long with definitions of the project's own
+  words, so a comment's readers are given the page it goes on, a flag
+  on what its reader knows is refused, and a reading never lengthens
+  the text. plans/cold-reader-loop.md, plans/short-plan-one-read.md,
+  plans/cold-reader-context.md, plans/cold-reader-context-follow-up.md,
+  plans/github-text-read-cold.md.
+  - ~~What an agent writes for another to read is read cold, by more
+    readers the more people read it and the longer it lasts: a plan, a
+    short plan or a brief by one, once; a project's own doc by two, two
+    rounds at most; what a user reads by three, three rounds at most.
+    No reader is given the handbook.~~ (Javi, 1 December)
   - ~~What an agent writes for another to read is read cold by three
     readers, in rounds, until no two share a flag, three rounds at
     most.~~ (Javi, 30 November)
@@ -1691,7 +1714,9 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
 - `comment-answered` **Whoever comments on an issue the queue is
   planning or building is answered once as the app, and the comment
   goes where the plan is: to the planner that holds it, else into
-  the plan or a follow-up.** (Javi, 2 December) A named person's
+  the plan or a follow-up. What the queue adds later to a comment of
+  its own goes into that comment, never a second one.** (Javi, 2
+  December, and one comment for what is added, 5 December) A named person's
   comment on an issue being planned reached nobody, and the owner
   found it himself; he wants people told what the plan does with
   what they said, and the planner told while the plan can still
@@ -1700,8 +1725,14 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   is written, when it changed on their word or differs from what
   they asked. Nothing is posted under a person's name
   (`project-app`), and talk between people that bears on nothing in
-  the plan still gets no reply (`people-act-on-github`).
-  plans/issue-comments-reach-assistant.md.
+  the plan still gets no reply (`people-act-on-github`). Javi asked
+  on 5 December that his answers to a review's open points go into
+  the review comment itself, not into more comments.
+  plans/issue-comments-reach-assistant.md, plans/github-text-read-cold.md.
+  - ~~Whoever comments on an issue the queue is planning or building
+    is answered once as the app, and the comment goes where the plan
+    is: to the planner that holds it, else into the plan or a
+    follow-up.~~ (Javi, 2 December)
 - `note-sent-to-open-chat` **A note from GitHub reaches an open
   assistant chat by a message the queue sends itself, within a
   minute.** (Javi, 24 November) A failed run sat forty minutes in a
@@ -1800,7 +1831,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   strands, and a multi-agent run costs about fifteen times a chat; the
   owner's own trial cost more than it saved. Instructions are advisory, a
   setting is not, hence the spawn depth of 1. The cold readers of a
-  changed doc stand beside the four (`read-cold`): each reads a few
+  changed doc and of a text posted on GitHub stand beside the four (`read-cold`): each reads a few
   files with one tool and returns a list, so it shares none of the
   plan's context and costs a fraction of a chat.
 - `reviews-by-size` **A build of 30 changed lines or fewer, outside

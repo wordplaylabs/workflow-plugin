@@ -8,6 +8,33 @@ For every agent: a plan or a brief quoted anywhere on GitHub, in an
 issue, a comment or a pull request, is inside `<details>` under a
 one-line summary, never open.
 
+A text posted here for people to read is read cold before it is
+posted, by the `cold-read` skill's "A text posted on GitHub": an
+issue's title and body by the skill's three readers; by its one reader, the
+issue of rare cases ("Rare cases the reviews left for later", below),
+when it is made and when lines are added to it, and each comment that answers a person: an answer
+or a question asked back on an event (a comment or other thing the
+app's webhook brings from GitHub), an `On it:` line (the one-line
+reply that says a person's task was taken), and the lines that tell
+the people who commented what the plan does. Not read: `Merged as
+#<m>.`, `Opened again as #<new>.`, the line of a plan's `## Dropped`
+section posted when its issue is closed, the body of a pull request
+opened again, and the plan comment. An answer this file names no file
+for is written to `plans/github/<n>-answer.md`, beside the event's
+note `plans/github/<n>.md`. When the reading rewords an issue's title,
+the brief's title is changed to match, since "Its shape" gives the
+issue the brief's title.
+
+What the queue adds later to a comment of its own, an answer to a
+point that comment itself raised or a decision on one, is written into
+that comment, never posted as a second one. The comment is edited as
+step 2 of "A plan with an `Issue` line" patches the plan comment
+(`plans gh api -X PATCH "repos/{owner}/{repo}/issues/comments/<id>" -F
+body=@<file>`), and the lines added are read cold as a body written
+again, by the readers the skill's table gives that comment; the file
+then passes the **Issues** heading's `Check` before the patch. A short plan that has an executor add to such a comment names
+the comment to edit.
+
 ## GitHub issues
 
 With an **Issues** heading and `land: pull-request`, a topic the people

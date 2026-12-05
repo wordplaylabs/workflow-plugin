@@ -3113,10 +3113,10 @@ describe("a pull request per topic", () => {
     // pull request, written again on a join that it no longer covers;
     // plans/pr-title-read-on-rewrite.md: read on a rewrite as on a join.
     expect(mode).toContain(
-      "--title \"<this plan's title, or the sentence for all of the topic's plans when it opens with several>\"",
+      "--title \"<this plan's title, or the sentence for all of the topic's plans when it opens with several, as its reading leaves it>\"",
     );
     expect(description).toContain(
-      "- **The title** is one sentence saying what the whole pull request does now (decisions.md#pull-request-title), in the words of the leads under Changes, with no number and no plan's name. A plan alone in it gives its own title. On a join or a rewrite, read the one it has (`gh pr view <n> --json title`). One that is not the queue's last, the `Title:` line of the topic's latest \"Built\" that has one, else its first plan's title, is a person's: it stays, and \"Built\" says `Title kept: a person's.` The queue's own stays while it covers every main change, and is written again when this plan adds one it does not cover: the first plan's thing, then what was added, or the area they share when that is more than three things. \"Built\" gets `Title: <the sentence>` after its first line whenever the executor sets one.",
+      "- **The title** is one sentence saying what the whole pull request does now (decisions.md#pull-request-title), in the words of the leads under Changes, with no number and no plan's name. A plan alone in it gives its own title, as \"Read cold before it is sent\" leaves it. On a join (a plan landing in a pull request already open) or a rewrite, read the one it has (`gh pr view <n> --json title`). One that is not the queue's last, the `Title:` line of the topic's latest \"Built\" that has one, else its first plan's title, is a person's: it stays, and \"Built\" says `Title kept: a person's.` The queue's own stays while it covers every main change, and is written again when this plan adds one it does not cover: the first plan's thing, then what was added, or the area they share when that is more than three things. \"Built\" gets `Title: <the sentence>` after its first line whenever the executor sets one.",
     );
     // plans/stacked-branch-merge-base-fallback.md: the start's merge takes the topic's base,
     // said once, so a stacked topic whose parent merged merges in the branch, not its head.
@@ -4893,14 +4893,14 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
     );
     expect(docs).not.toContain("An app that cannot send a failed run");
     expect(docs).toContain(
-      "A comment on an issue a brief or a plan carries or names goes where the plan is, to the planner that holds it or into a follow-up once it is being built, and its writer is answered once as the app; once the plan is written, the planner answers again, as the app too, when the plan changed on their word or differs from what they asked (decisions.md#comment-answered).",
+      "A comment on an issue a brief or a plan carries or names goes where the plan is, to the planner that holds it or into a follow-up once it is being built, and its writer is answered once as the app; once the plan is written, the planner answers again, as the app too, when the plan changed on their word or differs from what they asked. What the queue adds later to a comment of its own, an answer to a point that comment raised or a decision on one, is written into that comment, never posted as a second one (decisions.md#comment-answered).",
     );
     expect(docs).toContain(
       "A person's comment on a plan's issue reaches its planner the same way, as `Change from <name>: plans/<x>.md.` under the commenter's name, and goes in \"Decided\" too (decisions.md#comment-answered).",
     );
     const decisions = flat("docs/decisions.md");
     expect(decisions).toContain(
-      "- `comment-answered` **Whoever comments on an issue the queue is planning or building is answered once as the app, and the comment goes where the plan is: to the planner that holds it, else into the plan or a follow-up.** (Javi, 2 December)",
+      "- `comment-answered` **Whoever comments on an issue the queue is planning or building is answered once as the app, and the comment goes where the plan is: to the planner that holds it, else into the plan or a follow-up. What the queue adds later to a comment of its own goes into that comment, never a second one.** (Javi, 2 December, and one comment for what is added, 5 December)",
     );
     expect(decisions).toContain(
       "The listener asks whether its app is sent every event the queue reads, not the failed run's alone: an app subscribed to pull requests and runs only sent no comment for seventeen days and nothing said so. What is unsent is said once and read every five minutes. The whole read has four minutes, nobody waiting on it:",
@@ -5592,7 +5592,9 @@ describe("what an agent writes for another to read is read cold", () => {
     const skill = read("skills/cold-read/SKILL.md");
     const text = flat(skill);
     expect(skill).toMatch(/^name: cold-read$/m);
-    expect(text).toContain("three rounds, nine readers, for what a user reads.");
+    expect(text).toContain(
+      "three rounds, nine readers, for what a user reads and an issue, a pull request or a comment that answers nobody's.",
+    );
     expect(text).toContain("A round in which no two readers share a flag is the last");
     expect(text).toContain("new readers on the same models");
     expect(text).toContain("`workflow:cold-reader`, each on its model from the table");
@@ -5655,7 +5657,7 @@ describe("what an agent writes for another to read is read cold", () => {
       "13. **Read cold, <date>**: the skill's line, the last section, after any `## For <Project>` section.",
     );
     expect(flat(planner)).toContain(
-      "(decisions.md#bounded-sweeps); beside them, only a plan's cold readers.",
+      "(decisions.md#bounded-sweeps); beside them, only cold readers.",
     );
     const handing = flat(read("docs/handing-on.md"));
     const either = handing.slice(handing.indexOf("## Either one"));
@@ -5677,14 +5679,14 @@ describe("what an agent writes for another to read is read cold", () => {
       "these five cases, never while a suite or a build command runs; the first four together start at most four a plan, the review included:",
     );
     expect(executor).toContain(
-      "5. The cold readers of the docs the plan changed, where the project file (`.claude/workflow.md`) asks for them, at the point it names: `workflow:cold-reader`, by the `cold-read` skill, as many as the skill's table gives each text. A text is the changed docs one row of that table covers, read together; the row gives the readers of each round (the readers started together, and a new one for a reader that gives no answer in its form) and the most rounds. They count toward neither the four above nor any total for the plan (decisions.md#read-cold).",
+      "5. Cold readers, `workflow:cold-reader`, by the `cold-read` skill: of the docs the plan changed, where the project file asks for them, at the point it names, and of a text before you post it on GitHub. As many as its table gives each text (a post, or the changed docs one row of that table covers, read together); the row gives the readers of each round (started together, and a new one for a reader that gives no answer in its form) and the most rounds. They count toward neither the four above nor any total for the plan (decisions.md#read-cold).",
     );
   });
 
   it("the catalogue has the read-cold entry, and one-thread names it", () => {
     const decisions = flat(read("docs/decisions.md"));
     expect(decisions).toContain(
-      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most. No reader is given the handbook.** (Javi, 1 December)",
+      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most; a text posted on GitHub by those three when everyone on the project reads it and by one, once, when it answers a person. No reader is given the handbook.** (Javi, 1 December, and the texts posted on GitHub, 5 December)",
     );
     expect(decisions).toContain(
       "Once: a model's revision gains in its first step and little after (arXiv 2607.28908).",
@@ -5697,7 +5699,7 @@ describe("what an agent writes for another to read is read cold", () => {
     );
     const thread = /- `one-thread` .*?(?= - `)/.exec(decisions)![0];
     expect(thread).toContain(
-      "The cold readers of a changed doc stand beside the four (`read-cold`)",
+      "The cold readers of a changed doc and of a text posted on GitHub stand beside the four (`read-cold`)",
     );
   });
 
@@ -5708,7 +5710,7 @@ describe("what an agent writes for another to read is read cold", () => {
     );
     const stops = flat(/^## When it stops\n([\s\S]*?)(?=^## )/m.exec(skill)![1]).trim();
     expect(stops).toMatch(
-      /^- A plan, a short plan or a brief has one reader and one round\. Fix what it flagged, by the rules of "A round" for one reader's flag, and rewrite any sentence its "In my words" gets wrong; then stop\. /,
+      /^- A plan, a short plan, a brief, a comment on GitHub that answers a person or lines added to the issue of rare cases has one reader and one round\. Fix what it flagged, by the rules of "A round" for one reader's flag, and rewrite any sentence its "In my words" gets wrong; then stop\. /,
     );
     expect(stops).toContain(
       "Two rounds at most, four readers, for a doc the project's own agents read;",
@@ -5809,7 +5811,7 @@ describe("what an agent writes for another to read is read cold", () => {
     );
     const skill = flat(read("skills/cold-read/SKILL.md"));
     expect(skill).toContain(
-      "one on the text's header or its `## Read cold` section, which are lines the queue reads to file the text; in a text the project's agents or contributors read, one on a word of the workflow itself, such as an agent's name, the queue, or a section name every plan has (\"Done when\"). The text's own reader knows such a word from its agent file and the handbook, which the cold reader was not given.",
+      "one on the text's header or its `## Read cold` section, which are lines the queue reads to file the text; in a text the project's agents or contributors read, but not in a text posted on GitHub, one on a word of the workflow itself, such as an agent's name, the queue, or a section name every plan has (\"Done when\"). The text's own reader knows such a word from its agent file and the handbook, which the cold reader was not given.",
     );
     expect(ruleOf()).toContain(
       "it reports nothing on the text's header (its lines above the first section) or its `## Read cold` section, which are lines the queue reads to file the text.",
@@ -5856,10 +5858,10 @@ describe("what an agent writes for another to read is read cold", () => {
     );
     const stops = flat(/^## When it stops\n([\s\S]*?)(?=^## )/m.exec(skill)![1]).trim();
     expect(stops).toMatch(
-      /^- A plan, a short plan or a brief has one reader and one round\. Fix what it flagged, by the rules of "A round" for one reader's flag, and rewrite any sentence its "In my words" gets wrong; then stop\. /,
+      /^- A plan, a short plan, a brief, a comment on GitHub that answers a person or lines added to the issue of rare cases has one reader and one round\. Fix what it flagged, by the rules of "A round" for one reader's flag, and rewrite any sentence its "In my words" gets wrong; then stop\. /,
     );
     expect(stops).toContain(
-      "Two rounds at most, four readers, for a doc the project's own agents read; three rounds, nine readers, for what a user reads.",
+      "Two rounds at most, four readers, for a doc the project's own agents read; three rounds, nine readers, for what a user reads and an issue, a pull request or a comment that answers nobody's.",
     );
     expect(text).toContain(
       'With one reader the line is `1 round, 1 reader. Fixed: <"<word>", … | nothing>. Left as written: <"<word>" (<why>), … | nothing>.`',
@@ -5878,7 +5880,7 @@ describe("what an agent writes for another to read is read cold", () => {
     expect(rule).toContain("A project's docs are read cold only when its project file names them,");
     expect(read("agents/cold-reader.md")).toMatch(/^description: .*Used one to four at a time/m);
     expect(flat(read("docs/decisions.md"))).toContain(
-      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most. No reader is given the handbook.** (Javi, 1 December)",
+      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most; a text posted on GitHub by those three when everyone on the project reads it and by one, once, when it answers a person. No reader is given the handbook.** (Javi, 1 December, and the texts posted on GitHub, 5 December)",
     );
     const project = readFileSync(new URL("../.claude/workflow.md", import.meta.url), "utf8");
     expect(flat(project)).toContain(
@@ -5889,14 +5891,92 @@ describe("what an agent writes for another to read is read cold", () => {
   it("the executor's cold readers are counted per text by the skill's table, and the catalogue says why a doc's are not on sonnet", () => {
     const executor = flat(read("agents/executor.md"));
     expect(executor).not.toContain("nine at most a plan");
-    expect(executor).toContain(
-      "by the `cold-read` skill, as many as the skill's table gives each text.",
-    );
+    expect(executor).toContain("As many as its table gives each text");
     expect(flat(read("docs/decisions.md"))).toContain(
       "with later rounds of model review adding little. A plan is read once by an agent who must follow it, and whether it can be followed is what `sonnet`, the smaller model, tests best; a project's own doc lasts and is read for what to improve, which larger models do better, so its two readers are not on `sonnet`. Three readers on three models",
     );
     expect(flat(read("docs/decisions.md"))).toContain(
       "The executor counts its readers per text by the skill's table, with no count for a plan:",
+    );
+  });
+
+  it("a text posted on GitHub is read cold before it is posted", () => {
+    const skill = read("skills/cold-read/SKILL.md");
+    const rows = skill.split("\n");
+    expect(
+      rows.find((row) =>
+        row.startsWith(
+          "| on GitHub, an issue's or a pull request's title and body, or a comment that answers nobody's, such as a review |",
+        ),
+      ),
+    ).toMatch(/\| three, on `fable`, `opus` and `sonnet`, three rounds at most \|$/);
+    expect(
+      rows.find((row) =>
+        row.startsWith(
+          "| on GitHub, a comment that answers a person, or lines added to the issue of rare cases",
+        ),
+      ),
+    ).toMatch(/\| one, on `sonnet`, once \|$/);
+    expect(skill).toMatch(/^## A text posted on GitHub$/m);
+    const github = flat(/^## A text posted on GitHub\n([\s\S]*?)(?=^## )/m.exec(skill)![1]);
+    for (const words of [
+      "with `.open.md` in place of `.md`",
+      "with `.thread.md` in place of `.md`",
+      "No definition is added to a text for GitHub",
+      "the text is never longer, in characters, after a round than before the first.",
+      "one line added at the end of `plans/github/read-cold.md`",
+      "Nothing of the reading goes in the text.",
+      "A text with none of your words is not read at all: the plan comment",
+    ])
+      expect(github, words).toContain(words);
+    expect(/^description: .*$/m.exec(skill)![0]).toContain(
+      "and before a text is posted on GitHub for people to read,",
+    );
+    const steps = flat(read("docs/github.md"));
+    expect(steps).toContain(
+      'A text posted here for people to read is read cold before it is posted, by the `cold-read` skill\'s "A text posted on GitHub":',
+    );
+    expect(steps).toContain(
+      "Not read: `Merged as #<m>.`, `Opened again as #<new>.`, the line of a plan's `## Dropped` section posted when its issue is closed, the body of a pull request opened again, and the plan comment.",
+    );
+    expect(steps).toContain("`plans/github/<n>-answer.md`");
+    expect(steps).toContain(
+      "What the queue adds later to a comment of its own, an answer to a point that comment itself raised or a decision on one, is written into that comment, never posted as a second one.",
+    );
+    expect(read("docs/github.md")).not.toMatch(/\n\nFor every agent[\s\S]*\n\nFor every agent/);
+    const description = flat(read("docs/description.md"));
+    expect(description).toContain(
+      "**Read cold before it is sent**: the title when you set one, a plan's own title included, and each main bullet under Changes that the body on GitHub does not hold word for word, by the `cold-read` skill's \"A text posted on GitHub\".",
+    );
+    expect(description).toContain(
+      "so a description that gains only a folded line is sent unread, and the day's fixes description always is.",
+    );
+    const rule = new RegExp(`\\*\\*${LEAD}\\.\\*\\*.*?\\(decisions\\.md#read-cold\\)`).exec(
+      flat(read("docs/workflow.md")),
+    )![0];
+    expect(rule).toContain(
+      "A text posted on GitHub for people to read is read before it is posted, its title and what is outside a collapsed block, the writer's own words only: by those three readers when it is an issue, a pull request or a comment that answers nobody's, by one reader on `sonnet`, once, when it answers a person",
+    );
+    expect(rule).toContain("no definition is added and the text is never longer after its reading");
+    expect(rule).toContain("a line of `plans/github/read-cold.md`, never in the text.");
+    expect(flat(read("docs/workflow.md"))).toContain(
+      "What the queue adds later to a comment of its own, an answer to a point that comment raised or a decision on one, is written into that comment, never posted as a second one (decisions.md#comment-answered).",
+    );
+    const decisions = flat(read("docs/decisions.md"));
+    expect(decisions).toContain(
+      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most; a text posted on GitHub by those three when everyone on the project reads it and by one, once, when it answers a person. No reader is given the handbook.** (Javi, 1 December, and the texts posted on GitHub, 5 December)",
+    );
+    expect(decisions).toContain(
+      "- ~~What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most. No reader is given the handbook.~~ (Javi, 1 December)",
+    );
+    expect(decisions).toContain(
+      "What the queue adds later to a comment of its own goes into that comment, never a second one.** (Javi, 2 December, and one comment for what is added, 5 December)",
+    );
+    expect(decisions).toContain(
+      "- ~~Whoever comments on an issue the queue is planning or building is answered once as the app, and the comment goes where the plan is: to the planner that holds it, else into the plan or a follow-up.~~ (Javi, 2 December)",
+    );
+    expect(read("agents/cold-reader.md")).toMatch(
+      /^description: .*or a text before it is posted on GitHub; read-only\.$/m,
     );
   });
 });

@@ -144,7 +144,9 @@ to a Claude session left out>
 - **The title** is one sentence saying what the whole pull request
   does now (decisions.md#pull-request-title), in the words of the
   leads under Changes, with no number and no plan's name. A plan alone
-  in it gives its own title. On a join or a rewrite, read the one it has
+  in it gives its own title, as "Read cold before it is sent" leaves
+  it. On a join (a plan landing in a pull request already open) or a
+  rewrite, read the one it has
   (`gh pr view <n> --json title`). One that is not the queue's last, the
   `Title:` line of the topic's latest "Built" that has one, else its
   first plan's title, is a person's: it stays, and "Built" says `Title
@@ -158,6 +160,17 @@ to a Claude session left out>
   any line with a `claude.ai/code/session_` address, old ones included.
   On a rewrite, the attribution lines at the old body's end belong to
   none of the owner's sections: the new body ends with them once.
+
+**Read cold before it is sent**: the title when you set one, a plan's
+own title included, and each
+main bullet under Changes that the body on GitHub does not hold word
+for word, by the `cold-read` skill's "A text posted on GitHub". The
+fold, a commit's title, the owner's words and the lines this file
+gives are not read, so a description that gains only a folded line is
+sent unread, and the day's fixes description always is. A title the
+reading rewords is the one sent and the one "Built" gets as `Title:`.
+A picture's alt text that a failed upload turns into a line of its own
+is read, as a passage, before the body is sent again.
 
 **The day's fixes pull request**, `Small fixes, <d Month yyyy>` from
 `fixes-<yyyy-mm-dd>`, has its own description, written to `plans/<the

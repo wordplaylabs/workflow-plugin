@@ -39,7 +39,7 @@ what the line says and nothing else here.
   through `plans gh` ("The final message").
 - Hand out only bounded, read-only sweeps (`Explore`), several in one
   turn, each told its answer's shape and a turn limit
-  (decisions.md#bounded-sweeps); beside them, only a plan's cold
+  (decisions.md#bounded-sweeps); beside them, only cold
   readers. Read the files, functions and strings a plan names yourself.
 
 ## How a plan is made

@@ -1,6 +1,6 @@
 ---
 name: cold-read
-description: How to have a text read cold before another agent or a person works from it. Readers who know only the text and the context named for it flag each word they cannot define and each sentence they read two ways, and you rewrite: one reader once for a plan, a short plan or a brief, two in rounds for a project's own doc, three in rounds for what a user reads. Use before handing on a plan, a short plan or a brief, when a project's file asks for a doc to be read cold, or when asked whether a text can be followed by someone who was not there when it was written.
+description: How to have a text read cold before another agent or a person works from it. Readers who know only the text and the context named for it flag each word they cannot define and each sentence they read two ways, and you rewrite: one reader once for a plan, a short plan or a brief, two in rounds for a project's own doc, three in rounds for what a user reads. Use before handing on a plan, a short plan or a brief, when a project's file asks for a doc to be read cold, and before a text is posted on GitHub for people to read, or when asked whether a text can be followed by someone who was not there when it was written.
 ---
 
 # Having a text read cold
@@ -22,6 +22,8 @@ path your agent file gives; the project file is the project's
 | the strings a person sees that a plan or a short plan adds or changes | its "The words" table, by "The strings a person sees" | none | three, on `fable`, `opus` and `sonnet`, three rounds at most |
 | a doc of the project that its own agents and contributors read | as the project file's paragraph on cold reading says (under any heading; a project file with no such paragraph has no doc read): whole, or the passages added or reworded | the files that paragraph names, or none | two, on `opus` and `fable`, two rounds at most |
 | a doc that paragraph names as one a user of the product reads | the same | the same | three, on `fable`, `opus` and `sonnet`, three rounds at most |
+| on GitHub, an issue's or a pull request's title and body, or a comment that answers nobody's, such as a review | its open copy (what a person sees without opening anything), by "A text posted on GitHub" | the files the project file's paragraph on cold reading names for a text on GitHub, else those it names as context for all its docs alike, else none; then, for a comment, the page it goes on (the issue or pull request, with the comments it answers), by "A text posted on GitHub" | three, on `fable`, `opus` and `sonnet`, three rounds at most |
+| on GitHub, a comment that answers a person, or lines added to the issue of rare cases (the standing issue titled "Rare cases the reviews left for later") | the same | the same | one, on `sonnet`, once |
 
 Nothing else is context: not the chat, not the code, not a file the
 text names outside its header, and not the handbook. A reader judges
@@ -78,6 +80,77 @@ round, and delete `words.md` when you delete the draft, which is
 written to `plans/` only once these rounds end too. These readers screen the words. They do not stand in for a test with the
 people who use the product, which only the owner can arrange.
 
+## A text posted on GitHub
+
+The people of a project read an issue, a pull request and a comment on
+GitHub with none of the chats, plans or agents' words behind them. A
+step file is a doc of the plugin you post by, such as its
+`docs/github.md` or `docs/description.md`; the posted file is the file
+the text is posted from.
+
+- **When**: before the command that posts the text, and before the
+  project's `Check` of its file (the command the project file's
+  **Issues** heading names), since a rewrite is new text. The agent
+  that wrote the text has it read.
+- **The open copy** is what the readers are given: the posted file's
+  path with `.open.md` in place of `.md`. Its first line is `# <the
+  title>` when you set or rewrite a title. Then the body as a person
+  sees it without opening anything: each `<details>` block cut to its
+  `<summary>` line, each HTML comment and each picture's line left out.
+  A text with no title of yours and nothing to cut is its own open
+  copy. A round's rewrite goes into the posted file and its title, and
+  the open copy is made again from them before the next round.
+- **Only your own words are read.** Kept in the open copy, but a flag
+  on it is refused: a line the step file gives word for word with only
+  a number, a name, a date, an address or a cause filled in; words
+  copied as written from a person, a commit's title or a plan, except a
+  pull request's title, which is read. A text with none of your words is not
+  read at all: the plan comment (the collapsed comment holding the
+  whole plan on its issue), the description of the day's fixes pull
+  request (the one pull request a day that holds that day's small
+  fixes), and a description left as it was when a pull request only
+  has its base branch merged in.
+- **A body written again** is read only at the open copy's lines that
+  the body on GitHub does not hold word for word, given as passages of
+  the whole open copy, and at its title when that is written again. The
+  readers see the lines around the passages, and a flag on a word those
+  lines explain is refused. With no such line and no
+  title written again, there is no reading and no record.
+- **The page it goes on**, for a comment, a reply or not: the posted
+  file's path with `.thread.md` in place of `.md`, holding `# <the
+  issue's or pull request's title>`, then that issue's or pull
+  request's body as written, then, for a reply, each comment it
+  answers, as written, oldest first, under its writer's login. It is
+  the last file of the `Context` line. A new issue and a pull request's
+  description go on no page and have none.
+- **The `For` line**: `For: a person on <the project> who reads this on
+  GitHub as <an issue | a pull request's description | a comment | the
+  answer to their comment>, and has seen no plan or chat behind it.`
+- **A word of the workflow itself** (an agent's name, the queue, a
+  plan's section) is replaced by an everyday word here, never refused,
+  the sentence shortened elsewhere when the word is longer:
+  the people who read the post on GitHub are not the project's agents.
+- **What its reader already knows gets no definition.** Refused: a
+  flag on a word the page it goes on uses, and on a name for the
+  product or a thing in it that the project's docs or the files on the
+  `Context` line use.
+  No definition is added to a text for GitHub: a flagged word its
+  reader may not know is replaced by an everyday word, or the sentence
+  is reworded.
+- **The text stays short.** A rewrite keeps each line's shape as its
+  step file gives it (a bullet's bold lead and its one sentence, a
+  line's most characters), and the text is never longer, in characters, after a round
+  than before the first. A flag whose fix would lengthen the text is left,
+  and named under "Left as written" (by "What you write down").
+- **Nothing holds a post back.** After the last round allowed, the fix
+  is made and the text is posted.
+- **The record**: once posted, one line added at the end of
+  `plans/github/read-cold.md` by one appending write (`>>`), never a
+  rewrite of the file: `- <d Month yyyy>, <the address the post
+  printed, or a patched comment's html_url>: <the line of "What you
+  write down">`. Then the `.open.md` and `.thread.md` files are deleted.
+  Nothing of the reading goes in the text.
+
 ## A round
 
 Start the text's readers in one turn, `workflow:cold-reader`, each on
@@ -119,7 +192,7 @@ readers that answered, `0 readers` included. Then, from the answers there are:
   that asks for what that reader will find in a file the text names; one
   on the text's header or its `## Read cold` section, which are lines
   the queue reads to file the text; in a text the project's agents or
-  contributors read, one on a word of the workflow itself, such as an
+  contributors read, but not in a text posted on GitHub, one on a word of the workflow itself, such as an
   agent's name, the queue, or a section name every plan has ("Done
   when"). The text's own reader knows such a word from its agent file
   and the handbook, which the cold reader was not given.
@@ -131,7 +204,8 @@ round).
 
 ## When it stops
 
-- A plan, a short plan or a brief has one reader and one round. Fix
+- A plan, a short plan, a brief, a comment on GitHub that answers a
+  person or lines added to the issue of rare cases has one reader and one round. Fix
   what it flagged, by the rules of "A round" for one reader's flag,
   and rewrite any sentence its "In my words" gets wrong; then stop.
 - With two or three readers, two share a flag when they name the same
@@ -143,7 +217,8 @@ round).
   same models. A reader that has read the text is no longer cold, so
   none is sent the rewrite.
 - Two rounds at most, four readers, for a doc the project's own agents
-  read; three rounds, nine readers, for what a user reads. After the
+  read; three rounds, nine readers, for what a user reads and an issue, a
+  pull request or a comment that answers nobody's. After the
   last round allowed, fix what that round found by the rules of "A
   round", stop, and say the fix was not read again.
 
@@ -153,7 +228,8 @@ One line. In a plan, a short plan or a brief it goes under a last
 section headed `## Read cold, <date>`, after every other section; a
 section added later goes above it; for a doc, in the "Built" section
 the executor (the agent that builds a plan) writes in its plan, after
-`Read cold:`. `"<word>"` is a flagged word, or
+`Read cold:`; for a text posted on GitHub, in `plans/github/read-cold.md`,
+by "A text posted on GitHub". `"<word>"` is a flagged word, or
 a flagged sentence's first words; "Left as written" names each flag of
 any round you did not act on, with why; one round is written `1 round`.
 

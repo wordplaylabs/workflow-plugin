@@ -107,7 +107,9 @@ Touches <name>'s part (<what>), by the project file's People.
 Then `plans start --agent planner plans/<topic>.md`: it starts a
 planner, or prints a message to send once with `SendMessage`, or says
 one takes it at its next stop, or says why not. One start or message
-per brief; a correction goes by "What crosses chats".
+per brief; a correction goes by "What crosses chats". For two planners
+on one brief, planned apart, it is `plans start --twice --agent planner
+plans/<topic>.md` instead ("Two takers").
 
 ## Either one
 
@@ -115,8 +117,8 @@ per brief; a correction goes by "What crosses chats".
 read cold by the `cold-read` skill ("What an agent writes for another
 to read is read cold"), the skill's line under `## Read cold, <date>`
 as the file's last section; a refresh plan (`Lands: refresh.`) is not
-read. Beside read-only sweeps, the cold readers are the only subagents
-you start. A short plan, that section included, stays under six
+read. Beside read-only sweeps, the cold readers and the reviewer of
+two twins ("Two takers") are the only subagents you start. A short plan, that section included, stays under six
 thousand characters.
 
 **Related work**, with `land: pull-request`: when `plans` says the new
@@ -144,6 +146,38 @@ the **Pull requests** heading, stacked without it, after the name:
 line, with `Dropped on <the owner>'s word: <why>.`; with an
 `Issue` line, `plans gh issue close <n> --reason "not planned"
 --comment "<the Dropped line>"`.
+
+## Two takers
+
+When <the owner> wants one brief planned by two planners, neither of
+which sees the other's work (decisions.md#twins):
+
+1. Write the brief and have it read cold as any brief, then run `plans
+   start --twice --agent planner plans/<topic>.md`. The queue renames
+   it `plans/<topic>-a.md`, copies it to `plans/<topic>-b.md`, and
+   starts a new planner on each; the two copies are twins.
+2. On the queue's line `Twins: plans/<a>.md and plans/<b>.md are both
+   written and wait for <the owner> to choose the one to build.`, start
+   one `workflow:reviewer` subagent with this prompt, and wait for its
+   answer:
+
+   ```
+   Compare two plans of one brief, written apart: plans/<a>.md and plans/<b>.md.
+   Read both whole. The brief both were planned from is the text the two share under "What was asked", "Decided" and "Done when".
+   Judge each plan by that brief: the Done when lines the plan meets and how it checks them; what it decides that the other leaves open; what it costs to build (files, schema, new strings a person sees); where it goes against its "Decided" or the project's catalogue.
+   Answer under three hundred words: `Keep: plans/<x>.md.`, three lines of why, what the other has that the kept one lacks, one line per point, and any point where both are wrong.
+   ```
+
+3. Ask <the owner> once, with the question tool, which plan to keep:
+   one option per plan, the reviewer's first and marked recommended,
+   each with what it does differently and what it costs, in a line.
+4. Write `## Dropped, <date>` in the other plan by "Dropping", his
+   reason in its line, and close no issue for it. What he wants from
+   the dropped plan goes into the kept one as any change does ("What
+   crosses chats", or a follow-up).
+5. Hand the kept plan on: with an `Issue` line by steps 1 to 4 of
+   github.md's "A plan with an `Issue` line"; else by `plans start
+   plans/<kept>.md`.
 
 ## After a build
 

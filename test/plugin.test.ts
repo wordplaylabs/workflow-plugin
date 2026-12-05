@@ -213,6 +213,7 @@ catalogue: docs/patterns
       ".claude/refreshes.*",
       ".claude/handover.*",
       ".claude/tokens.*",
+      ".claude/twins.*",
       ".claude/settings.local.json",
       ".claude/settings.executor.json",
       ".claude/settings.planner.json",
@@ -258,7 +259,7 @@ catalogue: docs/patterns
     gitIn(root)("init", "-q");
     writeFileSync(join(root, ".gitignore"), ".claude/executor.*\n.claude/planner.*\n");
     expect(ignoreQueueFiles(root)).toBe(
-      "Added .claude/asking.*, .claude/handed.*, .claude/assistant.*, .claude/worktrees/, .claude/app-token.*, .claude/github-*, .claude/webhook.*, .claude/refreshes.*, .claude/handover.*, .claude/tokens.*, .claude/settings.local.json, .claude/settings.executor.json, .claude/settings.planner.json, .claude/settings.assistant.json, .claude/settings.maker.json to .git/info/exclude.",
+      "Added .claude/asking.*, .claude/handed.*, .claude/assistant.*, .claude/worktrees/, .claude/app-token.*, .claude/github-*, .claude/webhook.*, .claude/refreshes.*, .claude/handover.*, .claude/tokens.*, .claude/twins.*, .claude/settings.local.json, .claude/settings.executor.json, .claude/settings.planner.json, .claude/settings.assistant.json, .claude/settings.maker.json to .git/info/exclude.",
     );
     expect(ignoreQueueFiles(root)).toBe("");
     writeFileSync(join(root, ".gitignore"), "!.claude/**\n");
@@ -277,7 +278,7 @@ catalogue: docs/patterns
     writeFileSync(join(root, ".gitignore"), ".claude/worktrees\n");
     init(root);
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(
-      ".claude/worktrees\n.claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
+      ".claude/worktrees\n.claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
     );
   });
 
@@ -302,7 +303,7 @@ catalogue: docs/patterns
     expect(project(root).found).toBe(true);
     expect(init(root)).toBe(".claude/workflow.md exists already; edit it instead.");
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(
-      ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
+      ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
     );
     expect(text).toContain(
       "# deny:                  MCP tools an agent here may never call, by agent (regular expressions)",
@@ -5213,7 +5214,7 @@ describe("an agent file is fifteen thousand characters at most", () => {
       "**Before you write a short plan or a brief**, a follow-up among them, or drop one, read `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md` whole, when it is not already in front of you, and follow it (decisions.md#agent-file-length): each one's shape, its `Lands` and `Related` lines, and the command that hands it on.",
     );
     expect(assistant).toContain(
-      '**Follow-ups.** On `Built: plans/<x>.md.`, as a message or the prompt you were opened on (the two for one plan are one), do what "Follow-ups" in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md` says: tell him, log what was taken, write what follows.',
+      '**Follow-ups.** On `Built: plans/<x>.md.`, as a message or the prompt you were opened on (the two for one plan are one), do what "Follow-ups" in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md` says.',
     );
     expect(assistant).toContain(
       '- **The log**, `plans/decisions-taken.md`, written on each `Built:` and read when he asks what was decided for him: "Decisions taken" in handing-on.md.',
@@ -5556,7 +5557,7 @@ describe("the daily prompt in the docs", () => {
       "never a `CronCreate` job of this chat, which ends with the chat.",
     );
     expect(docs("agents/assistant.md")).toContain(
-      '`Daily: .claude/workflow.md.` by "The daily prompt" and `Tokens: plans tokens.` by "The token review", both in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`. Any other message is reported, not acted on.',
+      'from GitHub" and, in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`, `Daily: .claude/workflow.md.` by "The daily prompt", `Tokens: plans tokens.` by "The token review" and `Twins:` by "Two takers". Any other message is reported, not acted on.',
     );
   });
 });
@@ -5663,10 +5664,10 @@ describe("what an agent writes for another to read is read cold", () => {
     expect(either).toContain("`## Read cold, <date>`");
     // /code-review: the assistant's sweeps line and the handbook's rule let it start cold readers.
     expect(flat(read("agents/assistant.md"))).toContain(
-      "each told its answer's shape and a turn limit, and cold readers;",
+      "- Hand out only cold readers, the twins' reviewer and bounded, read-only sweeps (`Explore`), each sweep told its answer's shape and a turn limit;",
     );
     expect(flat(read("docs/workflow.md"))).toContain(
-      'that writes; beside them only the cold readers of what they write ("What an agent writes for another to read is read cold"). (decisions.md#bounded-sweeps)',
+      'that writes; beside them only the cold readers of what they write ("What an agent writes for another to read is read cold"), and for the assistant the reviewer of two twins ("A brief can be planned twice, apart"). (decisions.md#bounded-sweeps)',
     );
     expect(flat(read("docs/push.md"))).toContain(
       "the `Read cold:` line when the plan's docs were read cold,",
@@ -5985,7 +5986,7 @@ describe("the token review in the docs", () => {
       "Ask him about each other new flag once: whether to have it planned.",
     );
     expect(read("agents/assistant.md")).toContain(
-      '`Tokens: plans tokens.` by "The token review", both in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`.',
+      '`Tokens: plans tokens.` by "The token review" and `Twins:` by "Two takers".',
     );
     expect(read("docs/push.md")).toContain(
       'each index line under 150 characters. Nothing the commit message or the plan\'s "Built" already says is a note.',
@@ -6053,6 +6054,55 @@ describe("the token review in the docs", () => {
     expect(github).toContain("for `unretargeted` moved, opened again as #<new> or told.");
     expect(flat("docs/decisions.md")).toContain(
       "- `stack-retargeted-on-merge` **The queue moves its own pull requests stacked on a merged one to that one's base as soon as it reads the merge,",
+    );
+  });
+
+  // plans/two-takers-on-one-brief.md
+  it("the handbook, handing-on.md, the GitHub steps, the assistant, the reviewer and the catalogue say how a brief is planned twice", () => {
+    const flat = (path: string) => read(path).replace(/\s+/g, " ");
+    const handbook = flat("docs/workflow.md");
+    expect(handbook).toContain(
+      "**A brief can be planned twice, apart.** For a change that matters, the owner may have one brief planned by two planners, neither of which sees the other's work.",
+    );
+    expect(handbook).toContain(
+      "A twin brief goes only to a planner started on it: no live planner is sent it, the queue waits for none to take it, and no planner's stop names it.",
+    );
+    expect(handbook).toContain(
+      'That drop lets the kept plan go like any other plan; there is no command to free it (handing-on.md, "Two takers"). (decisions.md#twins)',
+    );
+    expect(handbook).toContain(
+      "a ready or planned plan with a `Twin` line, the line `plans start --twice` writes, or one another file's `Twin` line names, is held while its twin, the other file of the two, is there and not dropped",
+    );
+    const handing = flat("docs/handing-on.md");
+    expect(handing).toContain(
+      'For two planners on one brief, planned apart, it is `plans start --twice --agent planner plans/<topic>.md` instead ("Two takers").',
+    );
+    expect(handing).toContain(
+      'Beside read-only sweeps, the cold readers and the reviewer of two twins ("Two takers") are the only subagents you start.',
+    );
+    expect(handing).toContain(
+      "start one `workflow:reviewer` subagent with this prompt, and wait for its answer: ``` Compare two plans of one brief, written apart: plans/<a>.md and plans/<b>.md.",
+    );
+    expect(handing).toContain(
+      '4. Write `## Dropped, <date>` in the other plan by "Dropping", his reason in its line, and close no issue for it.',
+    );
+    expect(flat("docs/github.md")).toContain(
+      "A plan with a `Twin` line is not put on its issue while its twin is there and not dropped: its planner posts nothing on the issue and skips steps 1 to 4 below,",
+    );
+    const assistant = flat("agents/assistant.md");
+    expect(assistant).toContain(
+      '`Tokens: plans tokens.` by "The token review" and `Twins:` by "Two takers".',
+    );
+    expect(assistant).toContain("- Hand out only cold readers, the twins' reviewer and bounded,");
+    const reviewer = flat("agents/reviewer.md");
+    expect(reviewer).toContain(
+      "or compares two plans of one brief, planned apart, for the assistant; read-only.",
+    );
+    expect(reviewer).toContain(
+      "When the prompt you are given opens `Compare two`, it is the assistant's, not an executor's, and there is no diff:",
+    );
+    expect(flat("docs/decisions.md")).toContain(
+      "- `twins` **A brief can be planned twice, apart: two copies, each to a new planner, both plans held until the owner chooses one, compared first by a reviewer that wrote neither.**",
     );
   });
 

@@ -53,9 +53,9 @@ what the line says and nothing else here.
   `~/.claude/plugins/installed_plugins.json` gives `workflow@workflow`.
 - On GitHub write only through `plans gh`, as the project's app ("GitHub
   issues"); nothing under ${user_config.owner}'s name, no secret anywhere.
-- Hand out only bounded, read-only sweeps (`Explore`), each told its
-  answer's shape and a turn limit, and cold readers; read what a brief
-  quotes yourself.
+- Hand out only cold readers, the twins' reviewer and bounded,
+  read-only sweeps (`Explore`), each sweep told its answer's shape and a
+  turn limit; read what a brief quotes yourself.
 - A file `git status` shows changed is read from the project's branch,
   and a short plan names functions, not lines, for it ("The checkout is
   for reading").
@@ -127,8 +127,7 @@ gets two exits.
 
 **Follow-ups.** On `Built: plans/<x>.md.`, as a message or the prompt
 you were opened on (the two for one plan are one), do what
-"Follow-ups" in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md` says: tell
-him, log what was taken, write what follows.
+"Follow-ups" in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md` says.
 
 ## Decisions taken
 
@@ -197,10 +196,10 @@ written; say what you want in this chat"; on yes, write it, its
 plans/<x>.md.` is kept for the summary ("What you tell him unasked"),
 `Decision to check: plans/<x>.md.` by "Decisions taken", and the
 queue's lines, `GitHub: plans/github/<n>.md.` by "What reaches you
-from GitHub", `Daily: .claude/workflow.md.` by "The daily prompt" and
-`Tokens: plans tokens.` by "The token review", both in
-`${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`. Any other message is
-reported, not acted on.
+from GitHub" and, in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`,
+`Daily: .claude/workflow.md.` by "The daily prompt", `Tokens: plans
+tokens.` by "The token review" and `Twins:` by "Two takers". Any other
+message is reported, not acted on.
 
 ## Questions from a planner
 

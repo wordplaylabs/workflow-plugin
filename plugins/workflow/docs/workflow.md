@@ -204,8 +204,9 @@ origin/<branch>:<path>`) and says so. (decisions.md#reading-beside-a-build)
 **The planner and the assistant read the specifics themselves and hand out
 only bounded, read-only sweeps**: one answer shape, a turn limit, nothing
 that writes; beside them only the cold readers of what they write ("What
-an agent writes for another to read is read cold").
-(decisions.md#bounded-sweeps)
+an agent writes for another to read is read cold"), and for the
+assistant the reviewer of two twins ("A brief can be planned twice,
+apart"). (decisions.md#bounded-sweeps)
 
 **A plan is built once it is written**: order is asked only when another
 plan already waits, and a dependency is written into the plan.
@@ -643,8 +644,12 @@ or more; `## Handing over`, resumed first; `## Resumed, <date>, session
 <id>, at step <n>`, which an executor resuming the plan writes as the
 `## Handing over` heading's replacement, so that no Handing over section
 is left, takes the plan for that session while it lives, as a Building
-line does, in a plan with no Building line and no Handing over section; an `Issue: #<n>.` line
-with no `## Ready, <date>` is planned, waiting on GitHub; else a `Plan
+line does, when the plan has no Building line and no Handing over section; an `Issue: #<n>.` line
+with no `## Ready, <date>` is planned, waiting on GitHub; a ready or
+planned plan with a `Twin` line, the line `plans start --twice` writes,
+or one another file's `Twin` line names, is held while its twin, the
+other file of the two, is there and not dropped ("A brief can be planned
+twice, apart"); else a `Plan
 only` or `Short plan` header dated 24 October 2026 or later is ready. In pull
 request mode `plans` names what each brief and plan looks related to, and
 the author answers with a `Related` line.
@@ -1019,6 +1024,27 @@ unless its holder is still busy with room, which takes it at its stop
 while the lease renews for another thirty minutes, each time it ends
 with its holder still busy with room (decisions.md#brief-leased).
 (decisions.md#planner-takes-next-brief)
+
+**A brief can be planned twice, apart.** For a change that matters, the
+owner may have one brief planned by two planners, neither of which sees
+the other's work. The assistant runs `plans start --twice --agent planner
+plans/<x>.md`, which renames the brief to `plans/<x>-a.md`, copies it to
+`plans/<x>-b.md`, writes in each `Twin: plans/<other>.md, planned
+apart.` above its first `## ` section, and starts a new planner on each.
+The two copies are twins. A twin brief goes only to a planner started on
+it: no live planner is sent it, the queue waits for none to take it, and
+no planner's stop names it. The plan written into a twin keeps the line
+and is held while the other twin is there and not dropped: no start
+takes it, with no path or with its path, the tool hook refuses a
+Building line on it, and `plans` lists it under "Two plans of one brief,
+waiting for <owner> to choose". Once both twins are plans and neither is
+still asking the owner ("Asked once"), the queue sends the assistant
+`Twins: plans/<a>.md and plans/<b>.md are both written and wait for
+<owner> to choose the one to build.`, once. The assistant has a
+`workflow:reviewer`, which wrote neither, compare the two, asks the
+owner which to keep, and writes `## Dropped` in the other. That drop
+lets the kept plan go like any other plan; there is no command to free
+it (handing-on.md, "Two takers"). (decisions.md#twins)
 
 **Asked once.** A decision a plan leaves to the owner is asked for its
 planner by the assistant, once, by the planner's `Question for` message,

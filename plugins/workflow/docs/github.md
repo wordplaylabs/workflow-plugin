@@ -350,7 +350,12 @@ names none. A failed run it answers is a line of "What was asked".
 A plan with an `Issue` line goes behind its issue, as the project's
 app ("A topic the people discuss is a GitHub issue"). No body is
 written: the issue's was written once, when it was made, and a
-hand-opened issue keeps its own.
+hand-opened issue keeps its own. A plan with a `Twin` line is not put
+on its issue while its twin is there and not dropped: its planner posts
+nothing on the issue and skips steps 1 to 4 below, running only `plans
+start` on it, which refuses it until the choice. Once <the owner> has chosen
+it and the other twin is dropped, the assistant takes these steps
+(handing-on.md, "Two takers").
 
 1. Write `plans/<topic>/plan-comment.md`:
 

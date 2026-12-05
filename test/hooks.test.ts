@@ -2935,7 +2935,7 @@ describe("plan-queue", () => {
       g(clone, "checkout", "-q", "--detach", "origin/test");
       writeFileSync(
         join(clone, ".gitignore"),
-        ".claude/executor.*\n.claude/planner.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
+        ".claude/executor.*\n.claude/planner.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
       );
       g(clone, "commit", "-q", "-am", "two kinds");
       const behind = g(clone, "rev-parse", "HEAD");
@@ -2969,7 +2969,7 @@ describe("plan-queue", () => {
       g(clone, "checkout", "-q", "--detach", "origin/test");
       writeFileSync(
         join(clone, ".gitignore"),
-        ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
+        ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
       );
       g(clone, "commit", "-q", "-am", "three kinds");
       const behind = g(clone, "rev-parse", "HEAD");
@@ -5014,6 +5014,76 @@ describe("the planner queue", () => {
     }
   });
 
+  // plans/two-takers-on-one-brief.md
+  it("a planner's stop never names a twin brief", () => {
+    const id = `twin-stop-${process.pid}`;
+    const twin = (other: string) =>
+      brief("25 October 2026", `\nTwin: plans/${other}.md, planned apart.\n`);
+    put("twin-own-plan.md", "# Own\n\nPlan only, 6 November 2026, for Javi.\n");
+    put("apart-a.md", twin("apart-b"));
+    put("apart-b.md", twin("apart-a"));
+    const env = {
+      WORKFLOW_LIVE: JSON.stringify([
+        { sessionId: id, name: "Planner 9", kind: "background", cwd: repo },
+      ]),
+    };
+    const stop = () => {
+      writeFileSync(
+        stateFile(id),
+        JSON.stringify({ agent: "planner", brief: "plans/twin-own-plan.md", plans: [] }),
+      );
+      return run(
+        join(here, "plan-queue.mjs"),
+        ["stop"],
+        { session_id: id, agent_type: "planner" },
+        env,
+      );
+    };
+    const named = (said: string) => /can take it: (plans\/[^\s]+\.md) \(/.exec(said)?.[1] || "";
+    const releaseHeld = executorHeld();
+    try {
+      expect(named(stop())).not.toMatch(/apart-[ab]\.md/);
+      // The same briefs with no Twin line: the oldest is named.
+      put("apart-a.md", brief("25 October 2026"));
+      put("apart-b.md", brief("25 October 2026"));
+      expect(named(stop())).toBe("plans/apart-a.md");
+    } finally {
+      releaseHeld();
+      for (const name of ["twin-own-plan.md", "apart-a.md", "apart-b.md"])
+        rmSync(join(plansDir(), name), { force: true });
+      rmSync(stateFile(id), { force: true });
+    }
+  });
+
+  it("a planner started on a twin is told to plan apart", () => {
+    const id = `twin-prompt-${process.pid}`;
+    const twin = (other: string) =>
+      brief("6 November 2026", `\nTwin: plans/${other}.md, planned apart.\n`);
+    put("apart-p-a.md", twin("apart-p-b"));
+    put("apart-p-b.md", twin("apart-p-a"));
+    writeFileSync(stateFile(id), JSON.stringify({ agent: "planner", plans: [] }));
+    try {
+      const out = run(
+        join(here, "plan-queue.mjs"),
+        ["prompt"],
+        {
+          session_id: id,
+          agent_type: "planner",
+          prompt: "Plan plans/apart-p-a.md: it is a brief.",
+        },
+        { WORKFLOW_LIVE: "[]" },
+      );
+      const context = JSON.parse(out).hookSpecificOutput.additionalContext;
+      expect(context).toContain(
+        "plans/apart-p-a.md is one of two copies of one brief, planned apart: another planner is planning the other copy, plans/apart-p-b.md, and neither of you sees the other's work. Do not open plans/apart-p-b.md, the folder plans/apart-p-b/ or that planner's chat, and send that planner no message. You write your plan into plans/apart-p-a.md, in place of the brief: keep the line \"Twin: plans/apart-p-b.md, planned apart.\" in the plan, where the brief has it. Once your plan is written, run plans start on it as you would on any plan; the answer will be that the plan is held, which means not built until Javi has chosen one of the two plans. If the plan has an Issue line, post nothing on that issue until Javi has chosen.",
+      );
+    } finally {
+      for (const name of ["apart-p-a.md", "apart-p-b.md"])
+        rmSync(join(plansDir(), name), { force: true });
+      rmSync(stateFile(id), { force: true });
+    }
+  });
+
   it("says a plan is taken by a Building, Built, Handing over or Resumed line", () => {
     const head = "# X\n\nPlan only, 26 October 2026, for Javi.\n\n";
     expect(planTaken(`# X\n\n## Building, 26 October 2026, session a\n\n${head}`)).toBe(true);
@@ -5433,6 +5503,81 @@ describe("the queue's faults, closed", () => {
           "plans: plans start --owner-said needs what Javi said, in quotes, before the path.",
         );
       nothingStarted();
+    });
+
+    // plans/two-takers-on-one-brief.md
+    it("When plans start --twice is given a plan, two paths, a twin or a brief whose copy exists, then it exits 2 and copies nothing", () => {
+      const dir = fixture("Twice");
+      const put = (name: string, text: string) => writeFileSync(join(dir, "plans", name), text);
+      const brief = (more = "") =>
+        `# B\n\nBrief for the planner, 5 December 2026, by the assistant with Javi.\n${more}\n## What was asked\n\nX.\n`;
+      put("x.md", "# X\n\nPlan only, 24 November 2026, for Javi; the executor builds it.\n");
+      put("b.md", brief());
+      put("c.md", brief());
+      put("c-b.md", brief());
+      put("t-a.md", brief("\nTwin: plans/t-b.md, planned apart.\n"));
+      put("d.md", `${brief()}\n## Dropped, 5 December 2026\n\nNot wanted.\n`);
+      put("l.md", brief());
+      // A brief a planner was just started on, before its Planning line (Codex C5).
+      writeFileSync(
+        join(dir, ".claude", "handed.deferred"),
+        JSON.stringify({
+          until: Date.now() + 30 * 60_000,
+          pid: null,
+          paths: ["plans/l.md"],
+          leases: {
+            "plans/l.md": {
+              until: Date.now() + 30 * 60_000,
+              holder: "twice-started-planner",
+              held: true,
+              by: "start",
+              started: Date.now(),
+              name: "Twice Planner 1 (lab)",
+            },
+          },
+        }),
+      );
+      const listing = () => readdirSync(join(dir, "plans")).sort();
+      const before = listing();
+      const ran = join(dir, "ran");
+      const env = { WORKFLOW_CLAUDE: fakeClaude(temp("twice-claude-"), { calls: ran }) };
+      const lead =
+        "plans: plans start --twice copies one brief for two planners. The command needs --agent planner and the path of a brief that no planner is planning or has planned.";
+      const twice = (...args: string[]) => spawnIn(dir, ["start", "--twice", ...args], env);
+      refused(
+        twice("--agent", "planner", "plans/x.md"),
+        `${lead} plans/x.md is a plan. Nothing was copied or started.`,
+      );
+      refused(
+        twice("--agent", "planner", "plans/b.md", "plans/c.md"),
+        `${lead} Two paths were given. Nothing was copied or started.`,
+      );
+      refused(
+        twice("plans/b.md"),
+        `${lead} --agent planner was not given. Nothing was copied or started.`,
+      );
+      refused(
+        twice("--agent", "planner", "plans/t-a.md"),
+        `${lead} plans/t-a.md is one of two copies already. Nothing was copied or started.`,
+      );
+      refused(
+        twice("--agent", "planner", "plans/d.md"),
+        `${lead} plans/d.md is dropped. Nothing was copied or started.`,
+      );
+      refused(
+        twice("--agent", "planner", "plans/l.md"),
+        `${lead} plans/l.md is a brief Twice Planner 1 (lab) is planning. Nothing was copied or started.`,
+      );
+      refused(
+        twice("--agent", "planner", "plans/none.md"),
+        `${lead} plans/none.md is not in plans/. Nothing was copied or started.`,
+      );
+      refused(
+        twice("--agent", "planner", "plans/c.md"),
+        "plans: plans start --twice would write plans/c-b.md, and a file of that name is already in plans/. Nothing was copied or started.",
+      );
+      expect(listing()).toEqual(before);
+      expect(existsSync(ran)).toBe(false);
     });
 
     it("When plans hold has no name, no -- and command, a --wait that is no number or a word too many, then it exits 2 saying which", () => {
@@ -7794,7 +7939,7 @@ console.log(JSON.stringify({ now, later, old }));
       const brief = (title: string) =>
         `# ${title}\n\nBrief for the planner, 2 December 2026, by the assistant with Javi.\n\nWhat.\n`;
       /** A project with a brief, a stub `claude`, and a start on the brief by path. */
-      const begin = (name: string, more: Record<string, string> = {}) => {
+      const begin = (name: string, more: Record<string, string> = {}, first = true) => {
         const dir = fixture(name);
         withOrigin(dir);
         writeFileSync(join(dir, "plans", "b.md"), brief("B"));
@@ -7822,7 +7967,7 @@ console.log(JSON.stringify({ now, later, old }));
           timers.push(read.pid);
           return read;
         };
-        const said = plans(["start", "--agent", "planner", "plans/b.md"]);
+        const said = first ? plans(["start", "--agent", "planner", "plans/b.md"]) : "";
         const end = () => {
           rmSync(deferred, { force: true });
           for (const pid of timers)
@@ -7874,6 +8019,50 @@ console.log(JSON.stringify({ now, later, old }));
               "Nothing is waiting in the queue.",
             );
             expect(startsOn("plans/b.md")).toHaveLength(1);
+          } finally {
+            end();
+          }
+        },
+      );
+
+      // plans/two-takers-on-one-brief.md: two copies, each to a new planner.
+      it(
+        "plans start --twice copies a brief into two twins and starts a fresh planner on each, beside a live planner with room",
+        { timeout: 60_000 },
+        () => {
+          const { dir, rows, plans, end, startsOn } = begin("Twice", {}, false);
+          try {
+            // An idle planner with room, alive: a brief would be sent to it.
+            writeFileSync(
+              rows,
+              JSON.stringify([
+                {
+                  sessionId: "twice-idle-planner",
+                  name: "Twice Planner 0 (lab)",
+                  kind: "background",
+                  status: "idle",
+                  pid: 1,
+                  cwd: dir,
+                },
+              ]),
+            );
+            const said = plans(["start", "--twice", "--agent", "planner", "plans/b.md"]);
+            expect(existsSync(join(dir, "plans", "b.md"))).toBe(false);
+            const textOf = (name: string) => readFileSync(join(dir, "plans", name), "utf8");
+            expect(textOf("b-a.md")).toContain("\n\nTwin: plans/b-b.md, planned apart.\n");
+            expect(textOf("b-b.md")).toContain("\n\nTwin: plans/b-a.md, planned apart.\n");
+            expect(textOf("b-a.md").replace("b-b.md", "b-a.md")).toBe(textOf("b-b.md"));
+            // A planner started on each, beside the idle one, and no message asked for.
+            expect(said).toContain("was started on: plans/b-a.md.");
+            expect(said).toContain("was started on: plans/b-b.md.");
+            expect(said).toContain("Started beside Twice Planner 0 (lab)");
+            expect(said).not.toContain("SendMessage");
+            expect(startsOn("plans/b-a.md")).toHaveLength(1);
+            expect(startsOn("plans/b-b.md")).toHaveLength(1);
+            // plans lists both copies as twins.
+            const listed = plans([]);
+            expect(listed).toContain(", the other copy is plans/b-b.md");
+            expect(listed).toContain(", the other copy is plans/b-a.md");
           } finally {
             end();
           }
@@ -10842,6 +11031,87 @@ describe("asked once", () => {
       expect(deferred).not.toContain("plans/asks.md");
       asked(40);
       expect(start("plans/asks.md")).toContain("Would run: claude");
+    });
+
+    // plans/two-takers-on-one-brief.md: a plan of a brief planned twice is held.
+    const twinPlan = (other = "") =>
+      `# Tw\n\nPlan only, 25 October 2026, for Javi; the executor builds it.\n\n${other ? `Twin: plans/${other}.md, planned apart.\n\n` : ""}## Done when\n\nX.\n`;
+    const twinFiles = () => ["tw-a", "tw-b"].map((name) => join(dir, "plans", `${name}.md`));
+    const held = (path: string) =>
+      `${path} is held: this plan is one of two plans of one brief, and neither is built until Javi chooses one. Do nothing more with it now: once both plans are written the queue tells the assistant chat, so you need send no message.`;
+
+    it("a plan written from a twin brief is held: left out of a start, refused by path and by a Building line, and listed under Two copies", () => {
+      const [a, b] = twinFiles();
+      writeFileSync(a, twinPlan("tw-b"));
+      writeFileSync(b, twinPlan("tw-a"));
+      asked(40);
+      try {
+        // The oldest plans, left out of a start with no path.
+        const all = start();
+        expect(all).toContain("Would run: claude");
+        expect(all).not.toContain("plans/tw-");
+        expect(start("plans/tw-a.md").trim()).toBe(held("plans/tw-a.md"));
+        const out = queue(["tool"], {
+          session_id: ids.exec,
+          agent_type: "workflow:executor",
+          cwd: join(dir, ".claude", "worktrees", "executor-1"),
+          tool_name: "Edit",
+          tool_input: {
+            file_path: a,
+            old_string: "## Done when",
+            new_string: `## Building, 28 October 2026, session ${ids.exec}\n\n## Done when`,
+          },
+        });
+        expect(JSON.parse(out).hookSpecificOutput.permissionDecisionReason).toBe(
+          held("plans/tw-a.md"),
+        );
+        const listed = queue(["list"]);
+        const title = "Two plans of one brief, waiting for Javi to choose";
+        expect(listed).toContain(`\n${title}\n`);
+        const group = listed.slice(listed.indexOf(title)).split("\n\n")[0];
+        expect(group).toMatch(
+          /plans\/tw-a\.md +Plan only, 25 October, the other copy is plans\/tw-b\.md/,
+        );
+        expect(group).toMatch(
+          /plans\/tw-b\.md +Plan only, 25 October, the other copy is plans\/tw-a\.md/,
+        );
+        expect(listed.replace(group, "")).not.toContain("plans/tw-");
+      } finally {
+        for (const file of twinFiles()) rmSync(file, { force: true });
+        rmSync(stateFile(ids.exec), { force: true });
+      }
+    });
+
+    it("dropping one twin frees the other, and a twin that lost its line is still held by the other's", () => {
+      const [a, b] = twinFiles();
+      writeFileSync(a, twinPlan("tw-b"));
+      writeFileSync(b, twinPlan());
+      asked(40);
+      try {
+        expect(start("plans/tw-b.md").trim()).toBe(held("plans/tw-b.md"));
+        expect(start("plans/tw-a.md").trim()).toBe(held("plans/tw-a.md"));
+        // A Building line written with the last link taken out is refused (Codex C3).
+        const out = queue(["tool"], {
+          session_id: ids.exec,
+          agent_type: "workflow:executor",
+          cwd: join(dir, ".claude", "worktrees", "executor-1"),
+          tool_name: "Write",
+          tool_input: {
+            file_path: a,
+            content: `## Building, 28 October 2026, session ${ids.exec}\n\n${twinPlan()}`,
+          },
+        });
+        expect(JSON.parse(out).hookSpecificOutput.permissionDecisionReason).toBe(
+          held("plans/tw-a.md"),
+        );
+        appendFileSync(b, "\n## Dropped, 5 December 2026\n\nJavi chose plans/tw-a.md.\n");
+        const freed = start("plans/tw-a.md");
+        expect(freed).toContain("Would run: claude");
+        expect(freed).toContain("plans/tw-a.md");
+      } finally {
+        for (const file of twinFiles()) rmSync(file, { force: true });
+        rmSync(stateFile(ids.exec), { force: true });
+      }
     });
 
     const deferredFile = () => join(dir, ".claude", "asking.deferred");
@@ -22235,6 +22505,69 @@ else if (args[0] === "-p") {
     queue(dir, ["session"], now, {
       INPUT: JSON.stringify({ session_id: id, source: "startup", hook_event_name: "SessionStart" }),
     });
+
+  // plans/two-takers-on-one-brief.md
+  it("the queue tells the assistant once when both twins are planned", { timeout: 90_000 }, () => {
+    const dir = project("");
+    const now = Date.now();
+    const twin = (name: string, other: string, plan: boolean, more = "") =>
+      writeFileSync(
+        join(dir, "plans", `${name}.md`),
+        `# Tw\n\n${plan ? "Plan only, 5 December 2026, for Javi; the executor builds it." : "Brief for the planner, 5 December 2026, by the assistant with Javi."}\n\nTwin: plans/${other}.md, planned apart.\n\n## What was asked\n\nX.\n${more}`,
+      );
+    const line =
+      "Twins: plans/tw-a.md and plans/tw-b.md are both written and wait for Javi to choose the one to build.";
+    const planner = "twin-asking-planner";
+    try {
+      twin("tw-a", "tw-b", true);
+      twin("tw-b", "tw-a", false);
+      // The first twin is a plan, the second still a brief: nothing is sent.
+      queue(dir, ["start", "plans/tw-a.md"], now);
+      expect(sent(dir)).toHaveLength(0);
+      // The second planner's plans start on its plan, which is held: told once.
+      twin("tw-b", "tw-a", true);
+      expect(queue(dir, ["start", "plans/tw-b.md"], now)).toContain("plans/tw-b.md is held:");
+      expect(sent(dir)).toHaveLength(1);
+      expect(sent(dir)[0].split("\n").slice(0, 3)).toEqual([
+        `Recipient: uds:${join(socks, "111.sock")}`,
+        "Text:",
+        line,
+      ]);
+      queue(dir, ["start", "plans/tw-b.md"], now);
+      expect(sent(dir)).toHaveLength(1);
+      // A twin still asking Javi inside its window is not done.
+      writeFileSync(
+        join(dir, "rows.json"),
+        JSON.stringify([
+          chat(dir),
+          {
+            sessionId: planner,
+            name: "Runs Planner 1 (lab)",
+            kind: "background",
+            status: "idle",
+            pid: process.pid,
+            cwd: dir,
+          },
+        ]),
+      );
+      writeFileSync(
+        stateFile(planner),
+        JSON.stringify({
+          agent: "planner",
+          brief: "plans/tw-d.md",
+          plans: [],
+          asked: { "plans/tw-d.md": Date.now() - 5 * 60_000 },
+        }),
+      );
+      twin("tw-c", "tw-d", true);
+      twin("tw-d", "tw-c", true, "\n## Decisions for Javi\n\n1. Which? Recommended: one.\n");
+      queue(dir, ["start", "plans/tw-c.md"], now);
+      expect(sent(dir)).toHaveLength(1);
+    } finally {
+      rmSync(stateFile(planner), { force: true });
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   it(
     "a token review a week old runs with the background refresh and tells the assistant a new flag once",

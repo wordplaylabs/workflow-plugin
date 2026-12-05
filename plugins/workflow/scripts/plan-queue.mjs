@@ -257,6 +257,9 @@ const files = {
   // The daily prompt's last give, its tries and its timer
   // (decisions.md#daily-prompt): `{ given, tried, timer, giving }`.
   daily: () => join(root, ".claude", "assistant.daily.json"),
+  // The pairs of twins the assistant chat was told of, once each
+  // (decisions.md#twins): `{ "<a> <b>": { at } }`.
+  twinsTold: () => join(root, ".claude", "twins.told.json"),
 };
 
 /** What `plans` says, and `plans start` refuses with, in a project with no project file. */
@@ -542,6 +545,42 @@ export function issueOf(text = "") {
 }
 
 /**
+ * **A brief can be planned twice, apart** (decisions.md#twins): its `Twin:
+ * plans/<other>.md, planned apart.` line, read as `issueOf` reads `Issue`:
+ * `{ path, how }`, `how` "planned"; null with none.
+ */
+export function twinOf(text = "") {
+  const m = /^Twin:[ \t]+(plans\/[^\s,]+\.md),[ \t]+(planned) apart\.?[ \t]*$/m.exec(headOf(text));
+  return m ? { path: m[1], how: m[2] } : null;
+}
+
+/**
+ * **The two copies are linked from either side** (decisions.md#twins): a file
+ * is a twin when its own line names another, or when another file not dropped
+ * names it, so a plan whose planner lost the line is still one. Each twin's
+ * `twin` gets `stands`, its other file there and not dropped, and `held`, set
+ * on a plan (ready or planned) whose twin was planned apart and stands: left
+ * out of every pick until the owner chooses and the other is dropped.
+ */
+function linkTwins(plans, dir) {
+  const byPath = new Map(plans.map((plan) => [plan.path, plan]));
+  return plans.map((plan) => {
+    const naming = plan.twin
+      ? null
+      : plans.find(
+          (other) =>
+            other.path !== plan.path && other.twin?.path === plan.path && other.state !== "dropped",
+        );
+    const twin = plan.twin || (naming ? { path: naming.path, how: naming.twin.how } : null);
+    if (!twin || twin.path === plan.path) return { ...plan, twin: null };
+    const other = byPath.get(twin.path);
+    const stands = other ? other.state !== "dropped" : existsSync(join(dir, basename(twin.path)));
+    const held = twin.how === "planned" && stands && ASKS_STATES.includes(plan.state);
+    return { ...plan, twin: { ...twin, stands, held } };
+  });
+}
+
+/**
  * **A plan's `## Ready, <date>` section**, outside a fenced block: `{
  * readyDay, by, lines }`, `by` "github" for `Ready on GitHub, <d Month>.`,
  * "owner" for `Ready on <owner>'s word, <d Month>.`, "" for another first
@@ -785,6 +824,7 @@ export function stateOf(text, { mtime = 0, live = null } = {}) {
       mtime,
       relatedTo: relatedOf(text),
       issue: issueOf(text),
+      twin: twinOf(text),
     };
     if (dropped) return { ...base, state: "dropped", ...dropped };
     // **A brief put first** (decisions.md#plan-put-first): the mark counts
@@ -806,6 +846,7 @@ export function stateOf(text, { mtime = 0, live = null } = {}) {
     from: fromOf(text),
     carries: carriesOf(text),
     issue: issueOf(text),
+    twin: twinOf(text),
   };
   // Dropped before built: nobody writes both, and the drop is the last word.
   if (dropped) return { ...plan, state: "dropped", ...dropped };
@@ -984,7 +1025,7 @@ export function readPlans(dir = join(root, "plans"), live = null, texts = {}) {
     const state = stateOf(text, { mtime, live });
     if (state) plans.push({ path: `plans/${name}`, file, text, ...state });
   }
-  return plans.sort(queueOrder);
+  return linkTwins(plans, dir).sort(queueOrder);
 }
 
 /** The queue's order: handed plans, then those put first, the latest first, then by date and time. */
@@ -1475,7 +1516,9 @@ export function sessionsOf(
  * waiting is left as it is.
  */
 export function withShare(rows, kind, plans, live, { checkout = root } = {}) {
-  const first = plans.find((p) => (p.state === "handed" || p.state === "ready") && !p.askingIn);
+  const first = plans.find(
+    (p) => (p.state === "handed" || p.state === "ready") && !p.askingIn && !p.twin?.held,
+  );
   return rows.map((one) => {
     // A brief leased to this planner is free for it, so each planner's is its own.
     const next = kind === "planner" ? freeBriefs(plans, { live, self: one.sessionId })[0] : first;
@@ -1503,6 +1546,7 @@ function standingOf(plan, live, { self = "", path = "", checkout = root, ...opti
     }
     return doneWith(text) ? "built" : "not read by the queue";
   }
+  if (plan.twin?.held) return `held, one of two plans of one brief, beside ${plan.twin.path}`;
   if (ASKS_STATES.includes(plan.state) && plan.asks) {
     // "Asked once": the planner's own while its question is under thirty minutes old.
     const asking = "askingIn" in plan ? plan.askingIn : askingIn(plan, live, options);
@@ -2499,7 +2543,12 @@ export function buildingAdded(before = "", after = "") {
  * does every other hold. `{ row, until }` or null.
  */
 function heldFromBuilding(path, text, live, { mtime = 0, ...options } = {}) {
-  const state = stateOf(text.replace(BUILDING_WHOLE, ""), { mtime });
+  const bare = text.replace(BUILDING_WHOLE, "");
+  const state = stateOf(bare, { mtime });
+  // **A plan of a brief planned twice waits for the owner's choice**
+  // (decisions.md#twins), whichever side holds the line.
+  const twin = state && twinHeld(path, bare);
+  if (twin) return { twin };
   // **A planned plan waits for Ready**.
   if (state?.state === "planned") return { planned: true, issue: state.issue };
   return state ? askingIn({ path, ...state }, live, options) : null;
@@ -2507,7 +2556,117 @@ function heldFromBuilding(path, text, live, { mtime = 0, ...options } = {}) {
 
 /** The refusal of a Building line on a plan `heldFromBuilding` holds, in the start's words. */
 function holdWords(path, held) {
+  if (held.twin) return twinWords(path);
   return held.planned ? plannedWords({ path, issue: held.issue }) : stillAskingWords(path, held);
+}
+
+/**
+ * The twin a plan at `path` with text `text` is held by, as `readPlans` links
+ * it with the other files of `dir`; null when it is held by none.
+ */
+function twinHeld(path, text, dir = join(root, "plans")) {
+  // As the edit would leave it, and as it stands: an edit that takes the
+  // last link out with its Building line is held by the link it removes
+  // (Codex C3).
+  for (const texts of [{ [path]: text }, {}]) {
+    const plan = readPlans(dir, null, texts).find((one) => one.path === path);
+    if (plan?.twin?.held) return plan.twin;
+  }
+  return null;
+}
+
+/** **A twin plan is held** (decisions.md#twins): the refusal of a start or a Building line on it. */
+function twinWords(path) {
+  return `${path} is held: this plan is one of two plans of one brief, and neither is built until ${owner()} chooses one. Do nothing more with it now: once both plans are written the queue tells the assistant chat, so you need send no message.`;
+}
+
+/** The end of a twin's row in `plans`. */
+function twinRow(plan) {
+  return plan.twin ? `, the other copy is ${plan.twin.path}` : "";
+}
+
+/** The first line of the message the assistant chat is sent when both twins are planned. */
+export function twinsLine(a, b) {
+  return `Twins: ${a} and ${b} are both written and wait for ${owner()} to choose the one to build.`;
+}
+
+/** What a planner started on a twin brief is told by its prompt hook. */
+function apartWords(path, other) {
+  return `${path} is one of two copies of one brief, planned apart: another planner is planning the other copy, ${other}, and neither of you sees the other's work. Do not open ${other}, the folder ${other.replace(/\.md$/, "/")} or that planner's chat, and send that planner no message. You write your plan into ${path}, in place of the brief: keep the line "Twin: ${other}, planned apart." in the plan, where the brief has it. Once your plan is written, run plans start on it as you would on any plan; the answer will be that the plan is held, which means not built until ${owner()} has chosen one of the two plans. If the plan has an Issue line, post nothing on that issue until ${owner()} has chosen.`;
+}
+
+/**
+ * **Both twins planned, the assistant is told once** (decisions.md#twins):
+ * for each pair of held twins both done, a plan not asking (`askingIn`),
+ * and not in `.claude/twins.told.json`, the pair is written there under its
+ * guard, then `twinsLine` is sent to the open assistant chat by `relay`, or
+ * an assistant chat is opened on it with none open; a send or an open that
+ * fails takes the pair out again, so the next run tries. The lines it
+ * said, for the tests.
+ */
+export function tellTwins(plans, live, { send = relay, open = start, mayOpen = true } = {}) {
+  const byPath = new Map(plans.map((plan) => [plan.path, plan]));
+  const done = (plan) =>
+    Boolean(plan?.twin?.held) && !("askingIn" in plan ? plan.askingIn : askingIn(plan, live));
+  const pairs = [];
+  // Every pair still linked, so a record of one dropped or gone is let go
+  // and a brief split again under the same names is told again.
+  const linked = new Set();
+  for (const plan of plans) {
+    const other = plan.twin ? byPath.get(plan.twin.path) : null;
+    if (!other || other.twin?.path !== plan.path || plan.path > other.path) continue;
+    if (plan.twin.stands && other.twin?.stands) linked.add(`${plan.path} ${other.path}`);
+    if (done(plan) && done(other)) pairs.push([plan.path, other.path]);
+  }
+  const record = readJson(files.twinsTold()) || {};
+  const stale = Object.keys(record).some((key) => !linked.has(key));
+  if (!pairs.length && !stale) return [];
+  const file = files.twinsTold();
+  const guard = `${file}.guard`;
+  mkdirSync(dirname(file), { recursive: true });
+  // Each pair's entry is written under the guard: `{ at, by }` while a run
+  // sends it, `{ at, told: true }` once sent. One a run left half sent, its
+  // process gone or ten minutes old, is sent again (Codex C7); a write
+  // whose guard is not taken changes nothing.
+  const patch = (change) => {
+    if (!takeGuard(guard)) return false;
+    try {
+      writeJson(file, change(readJson(file) || {}));
+      return true;
+    } finally {
+      rmSync(guard, { force: true });
+    }
+  };
+  const now = Date.now();
+  const sending = (one) =>
+    Boolean(one) && !one.told && pidAlive(one.by) && now - one.at < 10 * MINUTE;
+  let fresh = [];
+  const took = patch((told) => {
+    const kept = Object.fromEntries(Object.entries(told).filter(([key]) => linked.has(key)));
+    fresh = pairs.filter((pair) => {
+      const one = kept[pair.join(" ")];
+      return !one?.told && !sending(one);
+    });
+    return {
+      ...kept,
+      ...Object.fromEntries(fresh.map((pair) => [pair.join(" "), { at: now, by: process.pid }])),
+    };
+  });
+  if (!took) return [];
+  const said = [];
+  for (const [a, b] of fresh) {
+    const line = twinsLine(a, b);
+    const chat = live ? assistantChat(live) : null;
+    let ok = false;
+    if (chat?.address) ok = send(chat.address, line).ok;
+    // An assistant's own start opens none beside the one it opens (/code-review).
+    else if (live && !chat && mayOpen)
+      ok = / was opened for /.test(open([], { agent: "assistant", message: line }));
+    said.push(`${line} ${ok ? "told" : "not told"}`);
+    const key = `${a} ${b}`;
+    patch(({ [key]: _one, ...rest }) => (ok ? { ...rest, [key]: { at: now, told: true } } : rest));
+  }
+  return said;
 }
 
 /** The refusal of a Building line on a plan still asking, its time the one `plans` prints. */
@@ -2947,6 +3106,7 @@ export function canStart({
   said = "",
   elsewhere = [],
   unread = false,
+  apart = false,
 }) {
   // **Session names carry the project and the machine** (`Docs Executor 2
   // (lab)`), and the count is per project and per machine (the log is this
@@ -3033,6 +3193,16 @@ export function canStart({
   };
   let replace = [];
   let beside = [];
+  // **A twin brief goes only to a session started on it**
+  // (decisions.md#twins): no live planner is waited for, sent it or
+  // replaced; a fresh one starts beside them, under the bounds below.
+  if (apart && kind === "planner" && sessions.length) {
+    beside = sessions.map((one) => ({
+      ...one,
+      why: "a copy of a brief planned apart goes to a new planner",
+    }));
+    sessions = [];
+  }
   if (sessions.length && sessions.every((one) => !stale(one).reuse)) {
     // An idle planner with a brief under way is started beside, not replaced:
     // retiring it would orphan that brief. So is one that holds a plan no
@@ -4748,7 +4918,120 @@ export function freeBriefs(
     const state = stateFor(one.holder);
     return isSession("planner", row, state, null) && !state?.retired ? one.holder : "";
   };
-  return plans.filter((p) => p.state === "brief" && !heldBy(p.path));
+  // A twin brief goes only to a planner started on it: no stop names one
+  // (decisions.md#twins).
+  return plans.filter((p) => p.state === "brief" && !(self && p.twin?.stands) && !heldBy(p.path));
+}
+
+/**
+ * **`plans start --twice --agent planner <brief>`** (decisions.md#twins):
+ * one brief no planner has taken, with no `Twin` line, made two twins, the
+ * brief renamed `<x>-a.md` and copied to `<x>-b.md`, each with the other's
+ * `Twin` line and the brief's times, so they keep its place; then a planner
+ * started on each by `start`, a twin brief always to a fresh one. `{ refuse }`,
+ * the sentence `main` exits 2 with, having written nothing, or `{ said }`, the
+ * two starts' lines; with `dry`, what it would do, nothing written.
+ */
+export function twice(paths, { agent = "", dry = false, ...options } = {}) {
+  // A checkout that is not the queue's is left as it is (Codex C8).
+  if (!proj().found) return { said: NO_PROJECT };
+  if (proj().form === "compact") return { said: COMPACT };
+  const what = (sentence) => ({
+    refuse: `plans start --twice copies one brief for two planners. The command needs --agent planner and the path of a brief that no planner is planning or has planned. ${sentence} Nothing was copied or started.`,
+  });
+  if (paths.length !== 1)
+    return what(
+      !paths.length
+        ? "No path was given."
+        : paths.length === 2
+          ? "Two paths were given."
+          : `${paths.length} paths were given.`,
+    );
+  if (agent !== "planner") return what("--agent planner was not given.");
+  const path = queuePath(paths[0]);
+  const live = liveSessions();
+  const plans = readPlans(join(root, "plans"), liveIds(live));
+  const plan = plans.find((one) => one.path === path);
+  // A brief a planner was started on or sent, its Planning line not yet
+  // written, is that planner's (decisions.md#brief-leased; Codex C5).
+  const lease =
+    plan?.state === "brief" && !freeBriefs(plans, { live }).some((one) => one.path === path)
+      ? leases()[path] || {}
+      : null;
+  const is = !plan
+    ? "not in plans/"
+    : plan.state === "dropped"
+      ? "dropped"
+      : plan.kind !== "Brief"
+        ? "a plan"
+        : plan.state === "planning"
+          ? `a brief ${live?.find((row) => sameSession(plan.session, row.sessionId))?.name || String(plan.session).slice(0, 8)} is planning`
+          : lease
+            ? `a brief ${live?.find((row) => lease.holder && sameSession(lease.holder, row.sessionId))?.name || lease.name || String(lease.holder || "").slice(0, 8)} is planning`
+            : plan.twin
+              ? "one of two copies already"
+              : "";
+  if (is) return what(`${path} is ${is}.`);
+  const [a, b] = ["a", "b"].map((one) => path.replace(/\.md$/, `-${one}.md`));
+  const taken = [a, b].find((copy) => existsSync(join(root, copy)));
+  if (taken)
+    return {
+      refuse: `plans start --twice would write ${taken}, and a file of that name is already in plans/. Nothing was copied or started.`,
+    };
+  if (dry)
+    return {
+      said: `plans start --twice would rename ${path} to ${a}, copy it to ${b}, write in each the line naming the other, and start a new planner on each.`,
+    };
+  // A Planning line from a session that is gone is no copy's.
+  const text = plan.text.replace(/^## Planning, [^\n]*\n\n?/m, "");
+  const copies = [
+    [a, withTwinLine(text, b), b],
+    [b, withTwinLine(text, a), a],
+  ];
+  // Each copy is read back as a brief naming the other before any is
+  // written (Codex C1).
+  if (
+    copies.some(
+      ([, copy, other]) => stateOf(copy)?.kind !== "Brief" || twinOf(copy)?.path !== other,
+    )
+  )
+    return what(`${path} is a brief the line naming its copy cannot be read in.`);
+  // Each copy written only where no file is, the brief removed last, and
+  // what was written taken back when a write fails (Codex C4).
+  const { atime, mtime } = statSync(plan.file);
+  const written = [];
+  try {
+    for (const [copy, body] of copies) {
+      writeFileSync(join(root, copy), body, { flag: "wx" });
+      written.push(copy);
+      utimesSync(join(root, copy), atime, mtime);
+    }
+    unlinkSync(plan.file);
+  } catch (error) {
+    for (const copy of written) rmSync(join(root, copy), { force: true });
+    return {
+      refuse: `plans start --twice could not write the copies: ${error.message}. Nothing was copied or started.`,
+    };
+  }
+  return { said: [a, b].map((copy) => start([copy], { ...options, agent })).join("\n") };
+}
+
+/** A brief's text with `Twin: <other>, planned apart.` a paragraph of its own after its header paragraph. */
+function withTwinLine(text, other) {
+  const lines = text.split("\n");
+  let at = lines.findIndex((line) => BRIEF_HEADER.test(line));
+  if (at < 0) at = 0;
+  // A section above the header line: the line goes above that section, in
+  // the text before the first `## ` the queue reads it from (Codex C1).
+  const section = lines.findIndex((line) => /^## /.test(line));
+  if (section >= 0 && section < at) {
+    lines.splice(section, 0, `Twin: ${other}, planned apart.`, "");
+    return lines.join("\n");
+  }
+  while (at < lines.length && lines[at].trim() && !/^## /.test(lines[at])) at++;
+  const after = at < lines.length && lines[at].trim() ? [""] : [];
+  lines.splice(at, 0, "", `Twin: ${other}, planned apart.`, ...after);
+  return lines.join("\n");
 }
 
 /**
@@ -4770,7 +5053,7 @@ export function start(paths, options = {}) {
   // files, so the executor it starts finds the checkout clean.
   const synced = options.dry
     ? ""
-    : options.timer || options.daily || options.at > Date.now()
+    : options.timer || options.daily || options.message || options.at > Date.now()
       ? ignoreQueueFiles(primaryCheckout())
       : sync({ fetch: !options.replace });
   // **A usage reset starts as many as are free** (decisions.md#executor-pool):
@@ -4899,6 +5182,9 @@ export function sharedCode(plan, plans) {
   return plans.flatMap((other) => {
     if (other.path === plan.path) return [];
     if (!["ready", "planned", "handed", "building"].includes(other.state)) return [];
+    // Two twins are planned apart: neither planner is told of the other's
+    // plan (decisions.md#twins, Codex C2).
+    if (plan.twin?.path === other.path || other.twin?.path === plan.path) return [];
     if (rests.includes(other.path) || restsOn(other).includes(plan.path)) return [];
     if (topicOf(other) === topic) return [];
     const files = changedFiles(other.text).filter((file) => mine.includes(file));
@@ -5241,7 +5527,9 @@ export function takerFor(
 
 /** The plans an executor's default pick takes: ready or handed, not asking. */
 function readyForExecutor(plans) {
-  return plans.filter((p) => (p.state === "ready" || p.state === "handed") && !p.askingIn);
+  return plans.filter(
+    (p) => (p.state === "ready" || p.state === "handed") && !p.askingIn && !p.twin?.held,
+  );
 }
 
 /**
@@ -5268,7 +5556,12 @@ function startOnReady({ now = Date.now(), alive = pidAlive } = {}) {
   const held = asking?.until > now ? asking.paths || [] : [];
   const plans = readPlans(join(root, "plans"));
   if (
-    !plans.some((p) => ["ready", "handed", "building"].includes(p.state) && !held.includes(p.path))
+    !plans.some(
+      (p) =>
+        ["ready", "handed", "building"].includes(p.state) &&
+        !held.includes(p.path) &&
+        !p.twin?.held,
+    )
   )
     return "";
   // One executor holding its lock is not free; with several, an idle one
@@ -5571,6 +5864,7 @@ export function topicQueued(plans, topic, but = "") {
     (plan) =>
       plan.path !== but &&
       ["ready", "handed", "building"].includes(plan.state) &&
+      !plan.twin?.held &&
       !["fix", "refresh"].includes(plan.lands?.kind) &&
       topicOf(plan) === topic,
   );
@@ -5871,6 +6165,7 @@ function startHere(
     out = {},
     lately = [],
     daily = false,
+    message = "",
   } = {},
 ) {
   if (!proj().found) return NO_PROJECT;
@@ -5918,6 +6213,8 @@ function startHere(
   // **Asked once**: a plan whose planner is asking the owner is that chat's
   // for thirty minutes, neither taken by default nor accepted by path.
   const plans = withAsking(read, live);
+  // **Both twins planned, the assistant is told once** (decisions.md#twins).
+  if (!dry) tellTwins(plans, live, { mayOpen: agent !== "assistant" });
   const kind = agent === "planner" || agent === "assistant" ? agent : "executor";
   // **A planner takes one brief, the oldest**; an executor every plan
   // waiting; an assistant with no path is opened on nothing.
@@ -5956,6 +6253,12 @@ function startHere(
     // with nothing started; a timer drops it below.
     const dropped = plans.filter((p) => p.state === "dropped" && paths.includes(p.path));
     if (dropped.length && !timer) return dropped.map(droppedWords).join("\n");
+    // **A twin plan waits for the owner's choice** (decisions.md#twins),
+    // refused by path the same way; a timer leaves it out.
+    const twins = plans.filter((p) => p.twin?.held && paths.includes(p.path));
+    if (twins.length && !timer) return twins.map((p) => twinWords(p.path)).join("\n");
+    paths = paths.filter((path) => !twins.some((p) => p.path === path));
+    if (!paths.length) return "Nothing is waiting in the queue.";
     // **A planned plan waits for Ready**, refused by path the same way; the
     // default pick and a timer take only ready and handed plans.
     const planned = plans.filter((p) => p.state === "planned" && paths.includes(p.path));
@@ -6130,6 +6433,15 @@ function startHere(
     const still = plans.filter((p) => p.state === "brief" && paths.includes(p.path));
     if (!still.length) return "Nothing is waiting in the queue.";
     paths = still.map((p) => p.path);
+    // The start takes the first; another copy of a brief planned apart,
+    // which no planner's stop names, gets a timer of its own a minute on
+    // (decisions.md#twins; Codex C6).
+    const later = still
+      .slice(1)
+      .filter((p) => p.twin?.stands)
+      .map((p) => p.path);
+    if (later.length && !dry)
+      defer(Date.now() + MINUTE, "the other copy of a brief planned apart", later, "", "planner");
   }
   if (kind === "planner") {
     // A planner is started on one brief, waiting or left by a session that is gone.
@@ -6257,6 +6569,7 @@ function startHere(
     // refuses beside a live executor.
     unwatched: net || (timer && (deferral === "asking" || deferral === "handed")),
     said,
+    apart: kind === "planner" && Boolean(plans.find((p) => p.path === paths[0])?.twin?.stands),
   });
   if (decision.refuse) {
     // A number whose session refused a usage reset's start is passed over by the next.
@@ -6327,9 +6640,11 @@ function startHere(
         ? replace
           ? copiedPrompt(decision.name, replace)
           : !paths.length
-            ? daily
-              ? dailyPrompt()
-              : openedPrompt(starterName(live))
+            ? message
+              ? message
+              : daily
+                ? dailyPrompt()
+                : openedPrompt(starterName(live))
             : isNote(paths[0])
               ? githubPrompt(paths[0])
               : assistantPrompt(paths[0])
@@ -6542,6 +6857,7 @@ function startHere(
         out.gaveBack = paths[0];
         if (still) return waitsWords(still);
         if (fresh?.state === "dropped") return droppedWords(fresh);
+        if (fresh?.twin?.held) return twinWords(fresh.path);
         if (fresh?.state === "planned") return plannedWords(fresh);
         if (fresh?.askingIn) return askingWords(fresh);
         return `${paths[0]} or executor-${number} was taken by another start at this moment; plans shows the queue.`;
@@ -7685,7 +8001,7 @@ export function list({ all = false, live, related = true, readers = null } = {})
   const treeNumbers = worktrees().map((tree) => numberOf(tree.path));
   let poolRows;
   const readyRows = plans
-    .filter((p) => (p.state === "ready" || p.state === "handed") && !p.askingIn)
+    .filter((p) => (p.state === "ready" || p.state === "handed") && !p.askingIn && !p.twin?.held)
     .map((p) => {
       // A handed plan whose own worktree's executor is at work waits for it.
       const own = ownTree(p, proj().executors, treeNumbers);
@@ -7746,7 +8062,10 @@ export function list({ all = false, live, related = true, readers = null } = {})
     briefRows,
     (p) =>
       p.state === "planning"
-        ? [`${nameOf(p.session)}, since ${p.since}`, firstWords(p)].filter(Boolean).join(", ")
+        ? [`${nameOf(p.session)}, since ${p.since}`, firstWords(p)]
+            .filter(Boolean)
+            .join(", ")
+            .concat(twinRow(p))
         : [
             [`brief${p.day ? `, ${p.day.replace(/ \d{4}$/, "")}` : ""}`, firstWords(p)]
               .filter(Boolean)
@@ -7754,22 +8073,30 @@ export function list({ all = false, live, related = true, readers = null } = {})
             p.stale ? "(a Planning line from a session that is gone)" : "",
           ]
             .filter(Boolean)
-            .join(" "),
+            .join(" ")
+            .concat(twinRow(p)),
     relatedUnder,
   );
   // **Asked once**: a plan its planner is asking about, with the chat to
   // answer in and the time the executor takes over.
   group(
     `Asking ${owner()}, oldest first`,
-    plans.filter((p) => p.askingIn),
+    plans.filter((p) => p.askingIn && !p.twin?.held),
     (p) =>
       `${p.kind}, ${p.day.replace(/ \d{4}$/, "")}${p.first ? `, ${firstWords(p)}` : ""}, in ${p.askingIn.row.name || "a planner"} [${String(p.askingIn.row.sessionId).slice(0, 8)}], ${statusOf(p.askingIn.row)}, the executor decides at ${hhmm(p.askingIn.until)}`,
+  );
+  // **A twin plan waits for the owner's choice** (decisions.md#twins), with
+  // the other copy, asking or not.
+  group(
+    `Two plans of one brief, waiting for ${owner()} to choose`,
+    plans.filter((p) => p.twin?.held),
+    (p) => `${p.kind}, ${p.day.replace(/ \d{4}$/, "")}${twinRow(p)}`,
   );
   // **A plan with an issue waits for Ready**: its issue, and the day it was
   // planned.
   group(
     "Planned, waiting on GitHub",
-    plans.filter((p) => p.state === "planned" && !p.askingIn),
+    plans.filter((p) => p.state === "planned" && !p.askingIn && !p.twin?.held),
     (p) =>
       `#${p.issue}${p.first ? `, ${firstWords(p)}` : ""}, since ${p.day.replace(/ \d{4}$/, "")}`,
   );
@@ -9091,6 +9418,11 @@ function plannerHook(mode, input, sessionId, statePath) {
         `This session is too full for ${named} (${tired}): do not plan it; say so and stop.`,
       );
     if (relatedText) lines.push(relatedText);
+    // **A twin brief is planned apart** (decisions.md#twins).
+    const twin = taking
+      ? queued.find((p) => p.path === named && p.state !== "dropped")?.twin
+      : null;
+    if (twin?.stands) lines.push(apartWords(named, twin.path));
     if (state.plans.length) lines.push(plannerContext(state, live));
     hookOutput("UserPromptSubmit", lines.join("\n\n"));
     return;
@@ -9121,6 +9453,8 @@ function plannerHook(mode, input, sessionId, statePath) {
   if (mode === "stop") {
     // A planner the queue gave nothing (the owner's own) is left alone.
     if (!state.brief && !state.plans.length) return;
+    // **Both twins planned, the assistant is told once** (decisions.md#twins).
+    tellTwins(withAsking(plans, live), live);
     // A brief sent by message to another live planner is that planner's
     // (decisions.md#brief-leased), so two never plan one brief.
     const waiting = freeBriefs(plans, { live, self: sessionId }).map((p) => ({
@@ -9464,7 +9798,7 @@ function buildingRefusal(input, statePath) {
   // A planned plan is refused from its text alone, before the sessions are
   // read.
   const planned = heldFromBuilding(path, after, null, { mtime: mtimeOf(path) });
-  if (planned?.planned) return holdWords(path, planned);
+  if (planned?.planned || planned?.twin) return holdWords(path, planned);
   const live = liveSessions({ timeout: 4000, tries: 1 });
   const asking = heldFromBuilding(path, after, live, { mtime: mtimeOf(path) });
   if (asking) return holdWords(path, asking);
@@ -9628,7 +9962,8 @@ function workLine({ plans = null, live = liveSessions(), deferred = null } = {})
   const building = read.filter((p) => p.state === "building");
   const asking = read.filter((p) => p.askingIn);
   const waiting = read.filter(
-    (p) => !p.askingIn && ["ready", "handed", "brief", "planning"].includes(p.state),
+    (p) =>
+      !p.askingIn && !p.twin?.held && ["ready", "handed", "brief", "planning"].includes(p.state),
   );
   // **A note nobody handled is a fault he is told**
   // (decisions.md#note-sent-to-open-chat): one waiting more than ten minutes
@@ -13515,6 +13850,7 @@ const USAGE = `plans                 the queue: briefs, asking, ready, building,
 plans --all           with the older plans listed by path
 plans start [path]    start the lowest-numbered free executor on the next free plan, or this one
 plans start --agent planner <brief>   start a planner on a brief
+plans start --twice --agent planner <brief>   copy a brief into two and start a new planner on each, planned apart
 plans start --agent assistant   open the owner's assistant chat when none is open
 plans start --agent assistant <plan>  open it on a built plan, or name the one open
 plans start --owner-said "<words>" [path...]  start one more past a refusal that says the owner decides, on the owner's yes
@@ -13903,6 +14239,7 @@ export function main(args = process.argv.slice(2)) {
     let timer = 0;
     for (let i = 0; i < rest.length; i++) {
       if (rest[i] === "--dry") options.dry = true;
+      else if (rest[i] === "--twice") options.twice = true;
       else if (rest[i] === "--agent") options.agent = rest[++i];
       else if (rest[i] === "--replace") options.replace = rest[++i];
       else if (rest[i] === "--timer") timer = Number(rest[++i]);
@@ -13930,6 +14267,14 @@ export function main(args = process.argv.slice(2)) {
         return refuse(
           `plans start --owner-said needs what ${owner()} said, in quotes, before the path.`,
         );
+    }
+    // **One brief, two planners apart** (decisions.md#twins).
+    if (options.twice) {
+      const { twice: _twice, ...rest } = options;
+      const done = twice(paths, rest);
+      if (done.refuse) return refuse(done.refuse);
+      process.stdout.write(`${done.said}\n`);
+      return;
     }
     if (timer) {
       // The deferred start: a wait and then the same start, nothing else. **A

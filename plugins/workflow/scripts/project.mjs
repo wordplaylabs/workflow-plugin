@@ -741,6 +741,9 @@ export const QUEUE_IGNORES = [
   ".claude/handover.*",
   // The weekly token review and its guards (decisions.md#token-review).
   ".claude/tokens.*",
+  // The pairs of twins the assistant was told of, and their guard
+  // (decisions.md#twins).
+  ".claude/twins.*",
   // The agent a plain chat opens as (`sessionAgent`): Claude Code keeps the
   // file out of git only when it creates it itself.
   ".claude/settings.local.json",

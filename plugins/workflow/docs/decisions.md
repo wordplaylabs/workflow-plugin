@@ -1439,6 +1439,28 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   claimed for the session a start launches.
   plans/briefs-reach-a-free-planner.md, plans/brief-lease-per-brief.md,
   plans/planner-start-holds-its-brief.md.
+- `twins` **A brief can be planned twice, apart: two copies, each to a
+  new planner, both plans held until the owner chooses one, compared
+  first by a reviewer that wrote neither.** (Javi, 5 December) For a
+  change that matters a lot, two takes made apart are worth their
+  cost: on 5 December another project's assistant did it by hand, and
+  the queue offered the second copy to the first planner, then refused
+  a fresh planner for 45 minutes because the copy was leased
+  (`brief-leased` at work); both plans were held by a hand-written line,
+  and the comparison was left to memory. So a twin goes only to a
+  session started on it, as Codex's `--attempts` and the `/best-of-n`
+  command start a new run per attempt, each in its own worktree,
+  "isolated from each other". Neither of those compares the runs for
+  the person ("Pick the strongest result before applying anything"), so
+  the comparison follows systematic reviews: two people extract apart,
+  and how a disagreement is settled is fixed beforehand; here the
+  plugin's `workflow:reviewer`, which judges work against a plan, with a
+  brief fixed in handing-on.md. The `Twin` line is a header line read
+  as `Issue` and `First` are, so a plan's state stays in its file, and
+  `## Dropped` in the twin not chosen is the release: no new command.
+  Two, not more; a twin plan with an `Issue` line posts nothing on its
+  issue until it is the one kept, or the second plan comment would
+  replace the first's. plans/two-takers-on-one-brief.md.
 - `asked-once` **A decision a plan leaves to the owner is asked for its
   planner by the assistant, once, and the plan is the planner's for
   thirty minutes from the planner's `Question for` message.** (Javi, 24 November, `one-chat`) Wait thirty minutes, then decide for

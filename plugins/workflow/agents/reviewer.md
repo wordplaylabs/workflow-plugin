@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews an executor's diff against the plan it builds, in a fresh context: every requirement built, every line of the plan's Done when holding as far as reading shows, nothing outside the plan's scope changed, every user-facing string in the plan's Words section and shown by what it names, the screenshots against the catalogue. Used by the executor once per plan before the suites; read-only.
+description: Reviews an executor's diff against the plan it builds, in a fresh context: every requirement built, every line of the plan's Done when holding as far as reading shows, nothing outside the plan's scope changed, every user-facing string in the plan's Words section and shown by what it names, the screenshots against the catalogue. Used by the executor once per plan before the suites, or compares two plans of one brief, planned apart, for the assistant; read-only.
 model: opus
 effort: medium
 tools: Read, Grep, Glob, Bash
@@ -48,3 +48,8 @@ report them again.
 Your answer: a verdict (complete, or gaps), then each gap as `file:line`
 and a sentence or two, under three hundred words, references and a
 verdict, never file contents.
+
+When the prompt you are given opens `Compare two`, it is the assistant's,
+not an executor's, and there is no diff: read the files it names, judge
+them by what it asks, change nothing, and answer in the form it gives
+in place of the one above.

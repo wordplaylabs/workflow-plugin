@@ -7643,7 +7643,10 @@ describe("the queue's faults, closed", () => {
             if (i === 0) {
               expect(deferred.until).toBeGreaterThanOrEqual(Date.UTC(2026, 11, 10, 5, 0));
               // An executor's own model held, a later start waits for its reset.
-              const dry = startIn(dir, {}, ["--dry", "plans/x.md"]);
+              const dry = startIn(dir, { WORKFLOW_CLAUDE: script, STUB_ROWS: rows }, [
+                "--dry",
+                "plans/x.md",
+              ]);
               expect(dry).not.toContain('"--model"');
               expect(dry).toContain("Opus's limit is reached");
             }

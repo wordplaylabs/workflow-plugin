@@ -13962,6 +13962,8 @@ describe("github webhook", () => {
             WORKFLOW_USAGE_FILE: join(stub, "usage.json"),
             WORKFLOW_WEBHOOK_SECRET: "",
             WORKFLOW_SECRETS_FILE: "",
+            // A moved pull request is read again at once, not ten seconds on.
+            WORKFLOW_REREAD_WAIT: "0",
             WORKFLOW_APP_ID: "",
             WORKFLOW_APP_KEY: "",
             CLAUDE_PLUGIN_OPTION_OWNER: "Javi",
@@ -14001,6 +14003,22 @@ else if (args[0] === "api" && /\\/issues\\/\\d+\\/events$/.test(args[2] || "")) 
   }
   if ((process.env.STUB_BASE_DELETED || "").split(",").includes(number))
     process.stdout.write("2026-11-15T10:26:05Z\\n");
+}
+else if (args[0] === "api" && args[1] === "graphql" && args.includes("repo={repo}")) {
+  const number = args.find((arg) => arg.startsWith("number=")).slice(7);
+  if (process.env.STUB_REREAD_FAIL === number) {
+    process.stderr.write("HTTP 502: Bad Gateway\\n");
+    process.exit(1);
+  }
+  const closed = (process.env.STUB_CLOSED_AFTER_EDIT || "").split(",").includes(number);
+  const timeline =
+    process.env.STUB_TIMELINE ||
+    "BaseRefDeletedEvent@2026-11-15T10:26:05Z ClosedEvent@2026-11-15T10:26:06Z";
+  process.stdout.write((closed ? "CLOSED " + timeline : "OPEN") + "\\n");
+}
+else if (args[0] === "pr" && args[1] === "reopen" && process.env.STUB_NOT_REOPENED === args[2]) {
+  process.stderr.write("GraphQL: Could not open the pull request (reopenPullRequest)\\n");
+  process.exit(1);
 }
 else if (args[0] === "pr" && args[1] === "edit" && process.env.STUB_NOT_EDITED === args[2]) {
   process.stderr.write("GraphQL: Pull request is closed (updatePullRequest)\\n");
@@ -14528,6 +14546,122 @@ else say([]);
             expect(after.filter((line) => line.startsWith("pr edit "))).toEqual([
               "pr edit 44 --base test",
             ]);
+          } finally {
+            rmSync(dir, { recursive: true, force: true });
+          }
+        },
+      );
+
+      // plans/stacked-pr-closed-after-retarget.md: the merged head deleted in the same second as
+      // the move closes the moved pull request a second later, the move reported done.
+      it(
+        "a stacked pull request GitHub closed just after the queue retargeted it is reopened, and a reopen refused is noted",
+        { timeout: 60_000 },
+        () => {
+          const dir = project(true);
+          try {
+            appToken(dir);
+            const app = {
+              WORKFLOW_APP_ID: "12",
+              WORKFLOW_APP_KEY: "key",
+              WORKFLOW_STARTS_LOG: join(dir, "starts.log"),
+            };
+            const asked = () => readFileSync(join(dir, "asked.log"), "utf8").split("\n");
+            const reread = (n: number) => (line: string) =>
+              line.startsWith("api graphql ") && line.includes(`number=${n} `);
+            const again = (number: number) =>
+              deliver(dir, `m${number}`, {
+                ...merged,
+                pull_request: { ...merged.pull_request, number },
+              });
+            // The retarget succeeds and #44 is closed with its old base a second later: reopened.
+            // Another merge in the batch has its own handled before the read (Codex C2).
+            deliver(dir, "m1", merged);
+            deliver(dir, "m55", {
+              ...merged,
+              pull_request: {
+                ...merged.pull_request,
+                number: 55,
+                head: { ref: "search-shortcut" },
+              },
+            });
+            const said = run(dir, ["github", "--inbox"], {
+              ...app,
+              STUB_CLOSED_AFTER_EDIT: "44",
+            });
+            expect(said).toContain("GitHub: #44 retargeted to test, #41 merged.");
+            expect(said).toContain(
+              "GitHub: #44 reopened, closed when its base series-order was deleted just after its retarget to test, #41 merged.",
+            );
+            const first = asked();
+            const edit = first.indexOf("pr edit 44 --base test");
+            const read = first.findIndex(reread(44));
+            const reopen = first.indexOf("pr reopen 44");
+            expect(edit).toBeGreaterThan(-1);
+            expect(read).toBeGreaterThan(edit);
+            expect(reopen).toBeGreaterThan(read);
+            expect(
+              first.indexOf(
+                "pr list --state closed --base search-shortcut --limit 100 --json number,headRefName,baseRefName,author,state,closedAt",
+              ),
+            ).toBeGreaterThan(-1);
+            expect(
+              first.indexOf(
+                "pr list --state closed --base search-shortcut --limit 100 --json number,headRefName,baseRefName,author,state,closedAt",
+              ),
+            ).toBeLessThan(read);
+            // One read, and only of the one moved: #43 was on test already.
+            expect(first.filter((line) => line.startsWith("api graphql "))).toHaveLength(1);
+            expect(readFileSync(join(dir, "plans", "github", "41.md"), "utf8")).not.toContain(
+              "unretargeted, ",
+            );
+            // The reopen refused: noted for the assistant with gh's cause.
+            again(51);
+            const refused = run(dir, ["github", "--inbox"], {
+              ...app,
+              STUB_CLOSED_AFTER_EDIT: "44",
+              STUB_NOT_REOPENED: "44",
+            });
+            expect(refused).toContain(
+              "GitHub: #44 was not reopened, #51 merged, noted: retargeted to test, then closed when its base series-order was deleted, and not reopened: GraphQL: Could not open the pull request (reopenPullRequest).",
+            );
+            expect(readFileSync(join(dir, "plans", "github", "51.md"), "utf8")).toMatch(
+              /\nunretargeted, 15 November 2026 \d\d:26, #44 series-order-phone: https:\/\/github\.com\/o\/r\/pull\/41\n {4}retargeted to test, then closed when its base series-order was deleted, and not reopened: GraphQL: Could not open the pull request \(reopenPullRequest\)\n\n/,
+            );
+            // Closed with a base deleted before the merge, not by this one, or reopened since the
+            // deletion and closed again by a person (Codex C3): left.
+            for (const [number, timeline] of [
+              [52, "BaseRefDeletedEvent@2026-11-14T09:00:00Z ClosedEvent@2026-11-14T09:00:01Z"],
+              [
+                56,
+                "BaseRefDeletedEvent@2026-11-15T10:26:05Z ClosedEvent@2026-11-15T10:26:06Z ReopenedEvent@2026-11-15T10:26:07Z ClosedEvent@2026-11-15T10:26:09Z",
+              ],
+            ] as const) {
+              again(number);
+              const left = run(dir, ["github", "--inbox"], {
+                ...app,
+                STUB_CLOSED_AFTER_EDIT: "44",
+                STUB_TIMELINE: timeline,
+              });
+              expect(left).toContain(`GitHub: #44 retargeted to test, #${number} merged.`);
+              expect(left).not.toContain("#44 reopened");
+              expect(left).not.toContain("#44 was not reopened");
+            }
+            // The read again failed: noted, saying so.
+            again(53);
+            const unread = run(dir, ["github", "--inbox"], { ...app, STUB_REREAD_FAIL: "44" });
+            expect(unread).toContain(
+              "GitHub: #44 was not read again, #53 merged, noted: retargeted to test; whether its base's deletion closed it after that was not read: HTTP 502: Bad Gateway.",
+            );
+            expect(asked().filter((line) => line.startsWith("pr reopen "))).toEqual([
+              "pr reopen 44",
+              "pr reopen 44",
+            ]);
+            // A dry run reads nothing again.
+            const reads = asked().filter((line) => line.startsWith("api graphql ")).length;
+            again(54);
+            run(dir, ["github", "--inbox", "--dry"], { ...app, STUB_CLOSED_AFTER_EDIT: "44" });
+            expect(asked().filter((line) => line.startsWith("api graphql "))).toHaveLength(reads);
           } finally {
             rmSync(dir, { recursive: true, force: true });
           }

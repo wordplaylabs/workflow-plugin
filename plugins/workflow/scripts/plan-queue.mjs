@@ -11689,8 +11689,9 @@ export function githubPrompt(path) {
 /**
  * **What is done with the events** (decisions.md#github-webhook), in their
  * order, a line printed per thing: `merged` first moves each of the queue's
- * own open pull requests stacked on it to its base (`retarget`), each it could
- * not move and each closed with its head (`closedStacks`) an `unretargeted`
+ * own open pull requests stacked on it to its base (`retarget`), reopens each
+ * GitHub closed as it moved it (`reopenClosed`), each it could not move or
+ * reopen and each closed with its head (`closedStacks`) an `unretargeted`
  * note (decisions.md#stack-retargeted-on-merge), then closes each issue it is linked
  * to, its description closes or its plans carry (`linkedIssues`) as the app
  * with `Merged as #<m>.` and writes `Issue #<n> closed <date>.` in its plan's
@@ -11709,6 +11710,9 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
   // Read once a batch, at its first merge: the open pull requests do not
   // change between its events.
   let open;
+  // Each pull request a merge of the batch moved, read again once every
+  // merge's own are moved (/code-review, Codex C2).
+  const rereads = [];
   // Appends `event`'s note to its pull request's or issue's file, and marks
   // the line said next as that note's.
   const note = (event) => {
@@ -11763,19 +11767,29 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
         const own = githubContext(plans).own;
         behind = open && login ? behindOf(merged, open, own, login) : { unread: true };
         const failed = [];
+        const moved = [];
         for (const pull of behind.stacked || []) {
           const done = await retarget(event, pull, dry);
           if (done.why) {
             note({ ...event, kind: "unretargeted", pull, why: done.why });
             failed.push(pull.number);
           } else {
+            moved.push(pull);
             // The batch's next merge reads the list as it now is (Codex C2).
             const listed = open.find((one) => one.number === pull.number);
             if (listed) listed.baseRefName = event.base;
           }
           said.push(done.said);
         }
-        const closed = closedStacks(merged, own, login, failed, dry);
+        rereads.push(...moved.map((pull) => ({ event, pull })));
+        // One moved is read again below, never noted here too (/code-review).
+        const closed = closedStacks(
+          merged,
+          own,
+          login,
+          [...failed, ...moved.map((pull) => pull.number)],
+          dry,
+        );
         if (closed.why) {
           note({ ...event, kind: "unretargeted", why: closed.why });
           said.push(
@@ -11827,6 +11841,10 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
         ? `GitHub: #${event.number} ${event.by} run failed, noted.`
         : `GitHub: #${event.number} ${event.kind} by ${event.by}, noted.`,
     );
+  }
+  for (const done of await reopenClosed(rereads, dry)) {
+    if (done.why) note({ ...done.event, kind: "unretargeted", pull: done.pull, why: done.why });
+    said.push(done.said);
   }
   let started = "";
   let refused = "";
@@ -12017,7 +12035,9 @@ function ghWhy(done, ran) {
  * (decisions.md#stack-retargeted-on-merge): `plans gh pr edit <n> --base
  * <base>`, the merged one's base, as the app, before the merged head can be
  * deleted, since GitHub closes a pull request whose base branch is deleted
- * unless it retargets it itself, and one so closed cannot be reopened.
+ * unless it retargets it itself, and one so closed cannot be reopened while
+ * its base is gone; a deletion in the same second as the move can still close
+ * it, which `reopenClosed` reads.
  * `{ said, why }`: the line `plans github` says, and why it was not moved, ""
  * when it was or in a dry run, for the `unretargeted` note.
  */
@@ -12035,6 +12055,94 @@ async function retarget(event, pull, dry) {
     said: `GitHub: #${pull.number} was not retargeted, #${event.number} merged, noted: ${why}.`,
     why,
   };
+}
+
+/**
+ * **A pull request closed in the same second as its move is opened again**
+ * (decisions.md#stack-retargeted-on-merge): a branch deleted as the queue
+ * moves a pull request off it can still close that pull request, the move
+ * reported done, so each one a batch's merges moved, `[{ event, pull }]`, is
+ * read once more after one wait for the whole batch (`WORKFLOW_REREAD_WAIT`,
+ * ms, ten seconds by default; /code-review, Codex C2): its state and its
+ * timeline's base deletions, closes and reopens, in one GraphQL read. One
+ * found CLOSED with a `base_ref_deleted` at or after its merge, and no reopen
+ * since that deletion, is reopened as the app (`plans gh pr reopen <n>`), its
+ * base being the merged one's base now; one reopened since was closed again
+ * by a person, and is left (Codex C3). `[{ event, pull, said, why }]`, `why`
+ * "" when it was reopened, else the cause for the `unretargeted` note, a read
+ * that failed included; one open, merged or closed by a person, or of a
+ * merge whose time is unknown (/code-review), says nothing. Nothing is read
+ * in a dry run.
+ */
+async function reopenClosed(batch, dry) {
+  if (dry || !batch.length) return [];
+  const given = Number(process.env.WORKFLOW_REREAD_WAIT || NaN);
+  const wait = Number.isFinite(given) && given >= 0 ? given : 10_000;
+  if (wait > 0) sleep(wait);
+  const repo = repoHere(spawnSync, process.env, false);
+  const out = [];
+  for (const { event, pull } of batch) {
+    const since = Date.parse(event.at || "");
+    if (Number.isNaN(since)) continue;
+    const read = ghAsk(
+      [
+        "api",
+        "graphql",
+        "-F",
+        "owner={owner}",
+        "-F",
+        "repo={repo}",
+        "-F",
+        `number=${pull.number}`,
+        "-f",
+        "query=query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { state timelineItems(itemTypes: [BASE_REF_DELETED_EVENT, CLOSED_EVENT, REOPENED_EVENT], last: 50) { nodes { __typename ... on BaseRefDeletedEvent { createdAt } ... on ClosedEvent { createdAt } ... on ReopenedEvent { createdAt } } } } } }",
+        "--jq",
+        '.data.repository.pullRequest | [.state] + [.timelineItems.nodes[] | .__typename + "@" + .createdAt] | join(" ")',
+      ],
+      10_000,
+    );
+    if (read.out === null) {
+      const why = `retargeted to ${event.base}; whether its base's deletion closed it after that was not read: ${read.why || "no answer"}`;
+      out.push({
+        event,
+        pull,
+        why,
+        said: `GitHub: #${pull.number} was not read again, #${event.number} merged, noted: ${why}.`,
+      });
+      continue;
+    }
+    const [state, ...items] = read.out.trim().split(/\s+/);
+    const timeline = items.map((item) => {
+      const [kind, at] = item.split("@");
+      return { kind, at: Date.parse(at || "") };
+    });
+    const deleted = timeline.findLastIndex(
+      (item) => item.kind === "BaseRefDeletedEvent" && item.at >= since,
+    );
+    const closed =
+      state === "CLOSED" &&
+      deleted >= 0 &&
+      !timeline.slice(deleted + 1).some((item) => item.kind === "ReopenedEvent");
+    if (!closed) continue;
+    const done = await ghAsApp(["pr", "reopen", String(pull.number)], repo);
+    if (done.status === 0) {
+      out.push({
+        event,
+        pull,
+        why: "",
+        said: `GitHub: #${pull.number} reopened, closed when its base ${event.head} was deleted just after its retarget to ${event.base}, #${event.number} merged.`,
+      });
+      continue;
+    }
+    const why = `retargeted to ${event.base}, then closed when its base ${event.head} was deleted, and not reopened: ${ghWhy(done, done.ran)}`;
+    out.push({
+      event,
+      pull,
+      why,
+      said: `GitHub: #${pull.number} was not reopened, #${event.number} merged, noted: ${why}.`,
+    });
+  }
+  return out;
 }
 
 /**

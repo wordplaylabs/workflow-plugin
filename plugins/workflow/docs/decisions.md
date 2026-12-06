@@ -661,10 +661,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   rerun needs that. plans/merged-pr-refreshes-the-rest.md.
 - `stack-retargeted-on-merge` **The queue moves its own pull requests
   stacked on a merged one to that one's base as soon as it reads the
-  merge, and one it could not move, or found closed with its base, is
-  an `unretargeted` note; the assistant opens a closed one's work again
-  as a new pull request.** (per GitHub's pull request retargeting, 4
-  December) In the project that asked, a
+  merge, opens again one closed as it was moved, and one it could not
+  move or open again, or found closed with its base, is an
+  `unretargeted` note; the assistant opens a closed one's work again as
+  a new pull request.** (per GitHub's pull request retargeting, 4
+  December, the reopen 6 December) In the project that asked, a
   draft stacked on another was closed unmerged when the other merged
   and its branch was deleted six seconds later, with no word to anyone,
   and a pull request closed so cannot be reopened while its base is
@@ -680,8 +681,18 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   closed pull requests based on the merged head, closed at or after the
   merge, and kept only when its events hold `base_ref_deleted`, so one a
   person closed is not opened again. A merge from a fork moves nothing,
-  its head being another repository's branch.
-  plans/stacked-pr-survives-base-merge.md.
+  its head being another repository's branch. The deletion can also
+  land in the same second as the move, which GitHub reports done and
+  closes the pull request a second later (6 December, the third such
+  close there): each one moved is read again once, ten seconds after
+  the moves of every merge read with it, and one found closed, unmerged,
+  with `base_ref_deleted` at or after the merge and no reopen since, is
+  reopened as the app, which works since its base is the merged one's
+  base by then; one reopened and closed again was closed by a person
+  and is left; a reopen refused, or a read that failed, is an
+  `unretargeted` note.
+  plans/stacked-pr-survives-base-merge.md,
+  plans/stacked-pr-closed-after-retarget.md.
 - `draft-until-reviewed` **A topic's pull request opens as a draft and
   stays one until its owner has reviewed it himself; once he marks it
   ready, it stays ready when work is added to it.** (Javi, 15 November,

@@ -178,7 +178,9 @@ A picture's alt text that a failed upload turns into a line of its own
 is read, as a passage, before the body is sent again.
 
 **The day's fixes pull request**, `Small fixes, <d Month yyyy>` from
-`fixes-<yyyy-mm-dd>`, has its own description, written to `plans/<the
+`fixes-<yyyy-mm-dd>` as `plans fixes` gives them, a later part's title
+ending `, part two`, `, part three` and on, and its branch `-2`, `-3`
+and on, has its own description, written to `plans/<the
 plan>/pull-request.md` each time a fix joins, with no words of yours.
 On a rewrite (`gh pr view <n> --json body`) the owner's paragraphs and
 sections are kept as in a topic's, and every fix the body lists stays,
@@ -232,7 +234,7 @@ to a Claude session left out>
   topic's, and listed when the day's fixes did nothing else, so Fixes is
   never empty.
 - **Already on <branch>**: the day's fixes pushed straight, from `git log
-  origin/<branch> --first-parent --since=<the day's start> --format='%h
+  origin/<branch> --first-parent --since=<the instant plans fixes gives> --format='%h
   %s'`, without merge commits and commits whose title ends in ` (#<n>)`;
   with none, no heading.
 - **To try it** and **the attribution**: as the topic's description.

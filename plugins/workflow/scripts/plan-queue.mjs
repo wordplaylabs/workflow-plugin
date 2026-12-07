@@ -124,6 +124,7 @@ import {
   RESOURCE_NAME,
   sessionAgent,
   slotsWritten,
+  timezoneOf,
 } from "./project.mjs";
 import {
   KEEP_WARM,
@@ -6268,6 +6269,251 @@ function topicCommand(args = [], { live } = {}) {
 }
 
 /**
+ * **The topics built and waiting for their pull request**, oldest first, as
+ * `[name, plans]`: a topic none of whose built plans names one yet, but one
+ * each of whose plans says it has none to open (decisions.md#topic-landing).
+ * The plan that opened it names the pull request, not the topic: its `Lands`
+ * line does. Read by the output of `plans` and by `plans fixes`, whose left
+ * branches are the `fixes-` names among them.
+ */
+function topicsWaiting(plans) {
+  const built = plans.filter((p) => p.state === "built");
+  const opened = new Set(
+    built.filter((p) => p.pr).flatMap((p) => [p.topic, p.lands?.name].filter(Boolean)),
+  );
+  const topics = new Map();
+  for (const p of built)
+    if (p.topic && !p.pr && !opened.has(p.topic))
+      topics.set(p.topic, [...(topics.get(p.topic) || []), p]);
+  return [...topics].filter(([, ps]) => !ps.every((p) => p.noPull));
+}
+
+/** A part's number in a title: in words from two to ten, in figures from 11. */
+const PART_WORDS = "two three four five six seven eight nine ten".split(" ");
+
+/**
+ * **The branch of a part of the day's fixes** (decisions.md#days-fixes):
+ * `fixes-<yyyy-mm-dd>` for the first, `fixes-<yyyy-mm-dd>-<n>` for part n.
+ */
+export function fixesBranch(date, part = 1) {
+  return part > 1 ? `fixes-${date}-${part}` : `fixes-${date}`;
+}
+
+/**
+ * **The title of a part of the day's fixes**: `Small fixes, <d Month yyyy>`
+ * for the first, `, part two` after the date for the second.
+ */
+export function fixesTitle(words, part = 1) {
+  if (part < 2) return `Small fixes, ${words}`;
+  return `Small fixes, ${words}, part ${PART_WORDS[part - 2] ?? part}`;
+}
+
+/**
+ * **The owner's day** (decisions.md#owners-day) at `now`: `{ date, words,
+ * start, from }`, the date as `2026-12-07` and as `7 December 2026`, the
+ * instant it began, and where it comes from: the project file's `timezone`,
+ * else this machine's clock.
+ */
+export function ownersDay(now, zone = "") {
+  const local = zone ? zoned(now, zone) : null;
+  let year, month, day, start;
+  if (local) {
+    ({ year, month, day } = local);
+    start = fromZoned(year, month, day, 0, 0, zone);
+    // A zone whose clock skips midnight begins the day at the first instant
+    // of its date: 01:00 on a day that goes from 23:59 to 01:00 (Codex C6).
+    const seen = zoned(start, zone);
+    if (seen && Date.UTC(seen.year, seen.month, seen.day) < Date.UTC(year, month, day))
+      start += ((24 - seen.hour) * 60 - seen.minute) * 60_000;
+  } else {
+    const d = new Date(now);
+    [year, month, day] = [d.getFullYear(), d.getMonth(), d.getDate()];
+    start = new Date(year, month, day).getTime();
+  }
+  const two = (n) => String(n).padStart(2, "0");
+  return {
+    date: `${year}-${two(month + 1)}-${two(day)}`,
+    words: `${day} ${MONTHS[month]} ${year}`,
+    start,
+    from: local ? `by the project file's timezone (${zone})` : "by this machine's clock",
+  };
+}
+
+/** An instant as `plans fixes` writes it: `2026-12-07T19:48:25Z`. */
+function instant(ms) {
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+/** How many parts of a day `plans fixes` tries before it gives up. */
+const FIXES_PARTS = 100;
+
+/**
+ * **`plans fixes`** (decisions.md#days-fixes, decisions.md#owners-day): the
+ * owner's day, the day's branch (the first part with a pull request open, or
+ * none in any state), since when the fixes pushed straight are listed, and a
+ * line for each `fixes-` branch left with no pull request, which the next
+ * plan's start opens. The executor follows its lines and works out no date or
+ * part itself. `{ said, status }`, status 1 when `gh` cannot be read.
+ */
+function fixesCommand(args = [], { live, now = dailyNow() } = {}) {
+  if (!proj().found) return { said: NO_PROJECT, status: 1 };
+  if (proj().form === "compact") return { said: COMPACT, status: 1 };
+  if (args.length) return { said: "plans fixes takes no argument.", status: 1 };
+  if (proj().land !== "pull-request")
+    return {
+      said: "This project lands by push: it has no day's fixes pull request.",
+      status: 1,
+    };
+  const branch = proj().branch;
+  // Origin's branches as they are now, so a part taken or a branch deleted
+  // elsewhere is read (/code-review); with no origin, the copies as they are.
+  try {
+    git(["fetch", "--prune", "--quiet", "origin"], { timeout: 60_000 });
+  } catch {
+    // Offline or no origin: gh still says which parts have pull requests.
+  }
+  const day = ownersDay(now, proj().timezone);
+  const failed = (why) => ({
+    said: `The day's fixes pull requests could not be read: ${why}. Run plans fixes again.`,
+    status: 1,
+  });
+  // A head's pull requests, a fork's left out; a string when gh fails.
+  const pulls = (name, fields) => {
+    const { out, why } = ghAsk(
+      ["pr", "list", "--state", "all", "--head", name, "--json", fields],
+      30_000,
+    );
+    if (out === null) return why || "no answer";
+    try {
+      const list = JSON.parse(out);
+      if (!Array.isArray(list)) return "gh's answer is no list";
+      return list.filter((pull) => !pull.isCrossRepository);
+    } catch {
+      return "gh's answer is no JSON";
+    }
+  };
+  const onOrigin = (name) => {
+    try {
+      return Boolean(git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}`]));
+    } catch {
+      return false;
+    }
+  };
+  // The parts in order: the day's branch is the first with one open, or none.
+  let part = 1;
+  let open = null;
+  let before = null;
+  for (; part <= FIXES_PARTS; part++) {
+    const found = pulls(fixesBranch(day.date, part), "number,url,state,isCrossRepository,closedAt");
+    if (typeof found === "string") return failed(found);
+    open = found.find((pull) => pull.state === "OPEN") || null;
+    if (open || !found.length) break;
+    // Merged or closed: the latest of them is the one the next part follows.
+    before = found.reduce((a, b) =>
+      Date.parse(b.closedAt || 0) > Date.parse(a.closedAt || 0) ? b : a,
+    );
+  }
+  if (part > FIXES_PARTS)
+    return failed(`every part up to ${FIXES_PARTS} has a pull request merged or closed`);
+  const name = fixesBranch(day.date, part);
+  const title = fixesTitle(day.words, part);
+  const lines = [`The day is ${day.words}, ${day.from}; it began at ${instant(day.start)}.`];
+  if (open)
+    lines.push(
+      `The day's branch is ${name}: pull request #${open.number} (${open.url}) is open, and a fix landing now joins it.`,
+    );
+  else if (before)
+    lines.push(
+      `The day's branch is ${name}: #${before.number} was ${String(before.state).toLowerCase()}, and a fix landing now opens it as "${title}".`,
+    );
+  else
+    lines.push(
+      `The day's branch is ${name}: it has no pull request, and a fix landing now opens it as "${title}".`,
+    );
+  const since = Math.max(day.start, before ? Date.parse(before.closedAt) || 0 : 0);
+  lines.push(`Already on ${branch}: list the fixes pushed straight since ${instant(since)}.`);
+  // **The branches left with no pull request**, opened at the next plan's start.
+  live = live === undefined ? liveSessions() : live;
+  const plans = readPlans(join(root, "plans"), liveIds(live));
+  const left = topicsWaiting(plans).filter(([topic]) => topic.startsWith("fixes-"));
+  const write = (words) => `Write "${words}" after the first line of each plan's "Built".`;
+  const taken = new Set();
+  let next = part;
+  for (const [topic, ps] of left) {
+    const head = `Left: ${topic} (${andList(ps.map((p) => p.path))})`;
+    const found = pulls(topic, "number,url,state,headRefOid,isCrossRepository");
+    if (typeof found === "string") return failed(found);
+    let tip = "";
+    try {
+      tip = git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${topic}`]);
+    } catch {
+      tip = "";
+    }
+    // A merged one whose branch GitHub deleted is its own too (/code-review).
+    const pull =
+      found.find((p) => p.state === "OPEN") ||
+      (tip ? found.find((p) => p.headRefOid === tip) : found.find((p) => p.state === "MERGED")) ||
+      null;
+    if (pull) {
+      const state = String(pull.state).toLowerCase();
+      lines.push(
+        `${head}: pull request #${pull.number} (${pull.url}) is ${state}. ${write(`Pull request #${pull.number} (${pull.url}) found ${state} ${day.words}.`)}`,
+      );
+      continue;
+    }
+    if (!tip) {
+      lines.push(
+        `${head}: its branch is gone from origin. ${write(`No pull request: branch ${topic} is gone from origin.`)}`,
+      );
+      continue;
+    }
+    let merged = false;
+    try {
+      const tree = execFileSync(
+        "git",
+        ["merge-tree", "--write-tree", `origin/${branch}`, `origin/${topic}`],
+        { cwd: root, encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "pipe"] },
+      )
+        .split("\n")[0]
+        .trim();
+      merged = tree === git(["rev-parse", `origin/${branch}^{tree}`]);
+    } catch {
+      // A conflict, or no origin/<branch>: its commits are not all there.
+    }
+    if (merged) {
+      lines.push(
+        `${head}: its commits are on ${branch} already. ${write(`No pull request: its commits are on ${branch} already.`)}`,
+      );
+      continue;
+    }
+    if (topic === name && !open && !taken.has(name)) {
+      taken.add(name);
+      lines.push(`${head} has no pull request: it opens now under its own name, "${title}".`);
+      continue;
+    }
+    // The first part from the day's branch on with no pull request in any
+    // state and no branch on origin, one a left branch.
+    let target = 0;
+    for (let n = next; n <= FIXES_PARTS && !target; n++) {
+      const candidate = fixesBranch(day.date, n);
+      if (taken.has(candidate) || (candidate === name && open)) continue;
+      if (onOrigin(candidate)) continue;
+      const any = candidate === name && !open ? [] : pulls(candidate, "number,isCrossRepository");
+      if (typeof any === "string") return failed(any);
+      if (!any.length) target = n;
+    }
+    if (!target) return failed(`no part of ${day.words} up to ${FIXES_PARTS} is free`);
+    const moved = fixesBranch(day.date, target);
+    taken.add(moved);
+    next = target + 1;
+    lines.push(
+      `${head} has no pull request: it opens now as ${moved}, "${fixesTitle(day.words, target)}".`,
+    );
+  }
+  return { said: lines.join("\n"), status: 0 };
+}
+
+/**
  * **`plans full <n> [<path>]`** (decisions.md#stack-only-on-use): how many
  * plans pull request `n` of the queue's own holds and, with a path, that the
  * plan lands in it, however many it holds, with the `Lands` line to write. Kept
@@ -8457,26 +8703,16 @@ export function list({ all = false, live, related = true, readers = null } = {})
     (p) =>
       `dropped${p.droppedDay ? `, ${p.droppedDay.replace(/ \d{4}$/, "")}` : ""}${p.why ? `: ${p.why}` : ""}`,
   );
-  // **The topics built and waiting for their pull request**, oldest first:
-  // a topic none of whose built plans names one yet, but one each of whose
-  // plans says it has none to open; each with why it waits
-  // (decisions.md#topic-landing). The plan that opened it names the pull
-  // request, not the topic: its `Lands` line does.
-  const opened = new Set(
-    built.filter((p) => p.pr).flatMap((p) => [p.topic, p.lands?.name].filter(Boolean)),
-  );
-  const topics = new Map();
-  for (const p of built)
-    if (p.topic && !p.pr && !opened.has(p.topic))
-      topics.set(p.topic, [...(topics.get(p.topic) || []), p]);
+  // Each topic waiting for a pull request with why it waits
+  // (decisions.md#topic-landing).
   const why = (name) => {
     if (name.startsWith("fixes-"))
-      return "the day's fixes, opened at a plan's start once its day has come";
+      return 'small fixes with no pull request yet: one is opened the next time any plan starts to be built; run "plans fixes" for the new pull request\'s branch and title';
     const queued = topicQueued(plans, name).map((p) => p.path);
     if (!queued.length) return "nothing is queued for it, so the next plan's start opens it";
     return `opens once ${andList(queued)} ${queued.length === 1 ? "is" : "are"} built`;
   };
-  const waitingTopics = [...topics].filter(([, ps]) => !ps.every((p) => p.noPull));
+  const waitingTopics = topicsWaiting(plans);
   if (waitingTopics.length)
     out.push(
       "",
@@ -12838,6 +13074,18 @@ function dailyFaults(written) {
 }
 
 /**
+ * `plans check`'s line for the `timezone` key as written
+ * (decisions.md#owners-day): a name this machine knows no time zone by.
+ */
+function timezoneFaults(written) {
+  const value = (Array.isArray(written) ? written.join(" ") : String(written ?? "")).trim();
+  if (!value || timezoneOf(value)) return [];
+  return [
+    `timezone: ${value} is no time zone this machine knows; a valid name looks like Europe/Madrid. Until it is corrected, the small fixes are dated by the machine's own clock.`,
+  ];
+}
+
+/**
  * `plans check`'s lines for the `labels` key as written
  * (decisions.md#label-prompt): a value or a list with no label over it, a
  * label with no prompt, a line under the key the parser could not read.
@@ -14260,6 +14508,7 @@ plans start --agent assistant <plan>  open it on a built plan, or name the one o
 plans start --owner-said "<words>" [path...]  start one more past a refusal that says the owner decides, on the owner's yes
 plans first <path> [--undo]  put a waiting plan or brief first, on the owner's word, or take that back
 plans topic <path>    say whether a plan's build opens its topic's pull request, or what it waits for
+plans fixes           say three things: the branch today's small fixes go to; that branch's pull request, or the title it will be opened under when there is none yet; and every other branch of small fixes that has no pull request
 plans full <n> [<path>]   say how many plans a pull request holds, and the Lands line of a plan that lands in it
 plans pause | resume  stop and restart starting sessions
 plans end [id...] [--now]  end this queue's finished chats, or these; --now ends a named one, or an assistant chat, whatever it is doing
@@ -14400,6 +14649,7 @@ export function main(args = process.argv.slice(2)) {
               )
           : [`resources: ${slotsWritten(slots)} is no map of names to whole numbers.`]),
       ...dailyFaults(proj().written.daily),
+      ...timezoneFaults(proj().written.timezone),
       ...labelFaults(proj().written.labels, proj().written.unread),
       ...agentSettingsFaults(),
     ];
@@ -14532,6 +14782,15 @@ export function main(args = process.argv.slice(2)) {
   // **`plans topic`** (decisions.md#topic-landing).
   if (mode === "topic") {
     const { said, status } = topicCommand(rest);
+    process.stdout.write(`${said}\n`);
+    if (status) process.exitCode = status;
+    return;
+  }
+  // **`plans fixes`** (decisions.md#days-fixes).
+  if (mode === "fixes") {
+    const flag = rest.find((one) => one.startsWith("--"));
+    if (flag !== undefined) return refuse(`unknown option "${flag}"`);
+    const { said, status } = fixesCommand(rest);
     process.stdout.write(`${said}\n`);
     if (status) process.exitCode = status;
     return;

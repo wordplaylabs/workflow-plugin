@@ -306,7 +306,8 @@ default, or the branch checked out. (decisions.md#project-file)
 name: Docs                # the project's name in session names
 branch: test              # the branch the executor pushes, fast-forward
 run: checks.yml           # the workflow that does what the local checks cannot (a deploy), read after a push straight to the branch; omit when CI only repeats them
-land: pull-request        # a pull request per topic and one a day for small fixes; omit to push everything
+land: pull-request        # a pull request per topic, and one more for each day's small fixes (once that day's pull request is merged, the day's later small fixes get a new pull request); omit to push everything
+timezone: Europe/Madrid   # the project owner's time zone, by its name in the IANA time zone database: the day a small fix belongs to, and the date in the title of that day's pull request, are that zone's; omit to use the machine's clock
 ui:                       # paths a user sees, for the turn audit and the edit-time hook; a one-file catalogue with no paths governs them all
   - "src/components/**"
 catalogue: docs/patterns  # the design catalogue: a directory or one file; omit for none
@@ -1188,17 +1189,23 @@ own (decisions.md#comment-answered).
 decisions.md#people-act-on-github)
 
 **The day's fixes.** With `land: pull-request`, the day's `Lands: fix.`
-plans are one pull request, `Small fixes, <d Month yyyy>`, from
+plans are batched in one pull request, `Small fixes, <d Month yyyy>`, from
 `fixes-<yyyy-mm-dd>`, opened ready with the first fix and rewritten with
 each next one, with no comment. Each fix is built on a branch of its own
 and lands on the day's branch by a fast-forward push, its commit moved
 onto any fix that landed while it was built, and the description is
 written by one
 executor at a time. It lists each fix's commit title and screenshots,
-and under `Already on <branch>` the fixes pushed straight. A fix after
-the day's pull request was merged or closed is built then and lands on
-tomorrow's branch.
-(decisions.md#days-fixes, decisions.md#fixes-side-by-side)
+and under `Already on <branch>` the fixes pushed straight.
+A fix after the day's pull request was merged or closed opens the day's
+next part at once, `Small fixes, <d Month yyyy>, part two` from
+`fixes-<yyyy-mm-dd>-2` (then part three from `-3`), and later fixes join
+it; none waits for another day. The day is the owner's: by the project file's `timezone`, else the
+machine's clock. `plans fixes` says the day's branch, its pull request
+or the title one opens with, and each fixes branch left without one,
+for which the next plan's start opens one.
+(decisions.md#days-fixes, decisions.md#owners-day,
+decisions.md#fixes-side-by-side)
 
 **The executor works in one thread**: a subagent only for the review
 against the plan (`workflow:reviewer`), a sweep that would flood its

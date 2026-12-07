@@ -3083,10 +3083,54 @@ describe("a pull request per topic", () => {
     expect(mode).toContain("`fixes-<yyyy-mm-dd>`");
     expect(mode).toContain('--title "Small fixes, <d Month yyyy>"');
     expect(mode).toContain("--head fixes-<yyyy-mm-dd>");
-    // A fix after the day's pull request merged waits for tomorrow's (Javi, 30 October).
-    expect(mode).toContain("the fix **waits for tomorrow**");
+    // plans/fixes-part-two-same-day.md: a fix after the day's pull request
+    // merged opens the day's next part at once (Javi, 7 December).
     expect(mode).toContain(
-      "`fixes-<the next day's yyyy-mm-dd>`, pushed, no pull request until its day comes",
+      "(the day's `Lands: fix.` plans batched, a new part, a pull request of its own, once the last is merged or closed)",
+    );
+    expect(mode).toContain(
+      "- **The day's branch** is read at the fix's start and again at its landing, by `plans fixes`: its lines give the branch, its open pull request or the title one opens with, and the instant from which the fixes pushed straight (`Lands: fix, now.`) are listed. Part 1 is `fixes-<yyyy-mm-dd>`, part `<n>` `fixes-<yyyy-mm-dd>-<n>`, the date the owner's (the project file's `timezone`, else the machine's; decisions.md#owners-day). No fix waits for another day.",
+    );
+    expect(mode).toContain(
+      "with `-fix` added when that name is a date or a date and a part's number",
+    );
+    expect(mode).toContain(
+      "when its pull request was merged or closed since 1, the fix lands again, from 1, on the next part's branch, its `<start>` the old part's tip it was pushed onto.",
+    );
+    expect(mode).toContain(
+      "the title as `plans fixes` gives it (`, part two` and on after a later part's date); refused since another executor opened it first, `plans fixes` again and the description written as for an open one.",
+    );
+    expect(mode).toContain(
+      'At a plan\'s start, each branch `<left>` that `plans fixes` names as left (pushed with no pull request) is handled as its line says. One its line moves to `<new>`: `git push origin origin/<left>:refs/heads/<new>` (refused, `plans fixes` again), its local copy made as in step 5; the same create from `<new>`, each of its plans\' "Built" getting `Pull request #<n> (<url>) opened <date> with plans/<x>.md.`; then, once `git ls-remote origin refs/heads/<new>` gives `<left>`\'s commit, `git push origin --delete <left>` (refused, `<left>` named in "Built" and the `Built:` message).',
+    );
+    expect(mode).not.toContain("tomorrow");
+    expect(description).toContain(
+      "`Small fixes, <d Month yyyy>` from `fixes-<yyyy-mm-dd>` as `plans fixes` gives them, a later part's title ending `, part two`, `, part three` and on, and its branch `-2`, `-3` and on,",
+    );
+    expect(description).toContain("--since=<the instant plans fixes gives>");
+    const fixesHandbook = read("docs/workflow.md");
+    expect(fixesHandbook).toContain(
+      "plans are batched in one pull request, `Small fixes, <d Month yyyy>`, from",
+    );
+    expect(fixesHandbook).toContain(
+      "A fix after the day's pull request was merged or closed opens the day's next part at once, `Small fixes, <d Month yyyy>, part two` from `fixes-<yyyy-mm-dd>-2` (then part three from `-3`), and later fixes join it; none waits for another day. The day is the owner's: by the project file's `timezone`, else the machine's clock. `plans fixes` says the day's branch, its pull request or the title one opens with, and each fixes branch left without one, for which the next plan's start opens one. (decisions.md#days-fixes, decisions.md#owners-day, decisions.md#fixes-side-by-side)",
+    );
+    expect(fixesHandbook).toContain(
+      "timezone: Europe/Madrid # the project owner's time zone, by its name in the IANA time zone database: the day a small fix belongs to, and the date in the title of that day's pull request, are that zone's; omit to use the machine's clock",
+    );
+    expect(fixesHandbook).toContain(
+      "land: pull-request # a pull request per topic, and one more for each day's small fixes (once that day's pull request is merged, the day's later small fixes get a new pull request); omit to push everything",
+    );
+    expect(fixesHandbook).not.toContain("tomorrow's branch");
+    const fixesCatalogue = read("docs/decisions.md");
+    expect(fixesCatalogue).toContain(
+      "- `days-fixes` **The day's fixes are batched in one pull request, `Small fixes, <d Month yyyy>`; once it is merged or closed, the next fix that day opens the next part at once, `Small fixes, <d Month yyyy>, part two` from `fixes-<yyyy-mm-dd>-2`, and no fix waits for another day.** (Javi, 7 December)",
+    );
+    expect(fixesCatalogue).toContain(
+      "- ~~The day's fixes are one pull request, `Small fixes, <d Month yyyy>`, never two in a day.~~ (Javi, 30 October)",
+    );
+    expect(fixesCatalogue).toContain(
+      "- `owners-day` **The day of the day's fixes is the owner's: by the project file's `timezone`, a time zone's IANA name, else by the machine's clock.** (Javi, 7 December)",
     );
     // A fix wanted now: the fast-forward push to the branch, then the Already on list.
     expect(mode).toContain("**A fix wanted now**, `Lands: fix, now.`");
@@ -3154,7 +3198,9 @@ describe("a pull request per topic", () => {
     expect(handbook).toContain(
       "Each fix is built on a branch of its own and lands on the day's branch by a fast-forward push, its commit moved onto any fix that landed while it was built, and the description is written by one executor at a time.",
     );
-    expect(handbook).toContain("(decisions.md#days-fixes, decisions.md#fixes-side-by-side)");
+    expect(handbook).toContain(
+      "(decisions.md#days-fixes, decisions.md#owners-day, decisions.md#fixes-side-by-side)",
+    );
     const catalogue = read("docs/decisions.md");
     expect(catalogue).toContain(
       "- `fixes-side-by-side` **Each of the day's fixes is built on a branch of its own and lands on the day's branch by a fast-forward push, its commit moved onto a fix that landed first; the day's description is written by one executor at a time, and only onto the body it read.** (Javi, 1 December)",
@@ -3475,7 +3521,11 @@ describe("the reuse ceiling and the reviewer", () => {
     const fresh = dir("land-init-");
     init(fresh);
     expect(readFileSync(join(fresh, ".claude", "workflow.md"), "utf8")).toContain(
-      "# land: pull-request    a pull request per topic and one a day for small fixes; omit to push everything",
+      "# land: pull-request    a pull request per topic, and one more for each day's small fixes (once that day's pull request is merged, the day's later small fixes get a new pull request); omit to push everything",
+    );
+    // plans/fixes-part-two-same-day.md: the starter names the owner's time zone.
+    expect(readFileSync(join(fresh, ".claude", "workflow.md"), "utf8")).toContain(
+      "# timezone: Europe/Madrid   the project owner's time zone, by its name in the IANA time zone database: the day a small fix belongs to, and the date in the title of that day's pull request, are that zone's; omit to use the machine's clock",
     );
   });
 

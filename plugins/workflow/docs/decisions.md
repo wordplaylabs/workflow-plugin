@@ -1821,11 +1821,31 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   instructions acts too, and is asked to tell the owner.
   plans/open-assistant-reads-github-notes.md,
   plans/one-assistant-after-handover.md.
-- `days-fixes` **The day's fixes are one pull request, `Small fixes, <d
-  Month yyyy>`, never two in a day.** (Javi, 30 October) A daily pull
-  request for the small fixes rather than a message for the group, which
-  would look odd there; Rust's rollups and Dependabot's grouped updates
-  batch small changes the same way. plans/pull-requests-by-topic.md.
+- `days-fixes` **The day's fixes are batched in one pull request, `Small
+  fixes, <d Month yyyy>`; once it is merged or closed, the next fix that
+  day opens the next part at once, `Small fixes, <d Month yyyy>, part
+  two` from `fixes-<yyyy-mm-dd>-2`, and no fix waits for another day.**
+  (Javi, 7 December) The day groups small fixes so there are few pull
+  requests to review; it is no limit of one a day. When the owner merges
+  the day's fixes early because he wants them now, the next ones should
+  not wait: in a project on 7 December five fixes sat on the next day's
+  branch with no pull request. A daily pull request for the small fixes
+  rather than a message for the group, which would look odd there;
+  Rust's rollups and Dependabot's grouped updates batch small changes
+  the same way. The part's number follows the date in the branch's name
+  as the same-day counter does in calendar versions. `plans fixes` reads
+  the parts, so no executor counts them.
+  plans/pull-requests-by-topic.md, plans/fixes-part-two-same-day.md.
+  - ~~The day's fixes are one pull request, `Small fixes, <d Month
+    yyyy>`, never two in a day.~~ (Javi, 30 October)
+- `owners-day` **The day of the day's fixes is the owner's: by the
+  project file's `timezone`, a time zone's IANA name, else by the
+  machine's clock.** (Javi, 7 December) On a machine whose clock is UTC,
+  a pull request opened on the owner's evening was dated the next day,
+  and a branch's date and its title came to disagree. Dependabot's
+  `schedule.timezone` and Renovate's `timezone` take the same names. The
+  daily prompt's hour and the dates plans are headed with stay by the
+  machine's clock. plans/fixes-part-two-same-day.md.
 - `fixes-side-by-side` **Each of the day's fixes is built on a branch of
   its own and lands on the day's branch by a fast-forward push, its
   commit moved onto a fix that landed first; the day's description is

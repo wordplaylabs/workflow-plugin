@@ -399,7 +399,7 @@ export function checkoutOf(dir) {
 
 /**
  * `{ name, branch, run, land, ui, sensitive, catalogue, inherits, tools, mcp, deny, executors, capped,
- * resources, written, form, reuse, daily, labels, reviews, body, pullRequests, people, found }` for the project
+ * resources, written, form, reuse, daily, timezone, labels, reviews, body, pullRequests, people, found }` for the project
  * at `root`: the name defaults to the directory's, the branch to the
  * remote's default (else main; `plans init` writes the branch checked out
  * in a repository with no remote), `run`, `ui` and `catalogue` to none, `land` to
@@ -468,6 +468,7 @@ export function project(root) {
       resources: front.resources,
       daily: front.daily,
       labels: front.labels,
+      timezone: front.timezone,
       unread,
     },
     // How many executors build at once, each in its own worktree: a whole
@@ -485,6 +486,9 @@ export function project(root) {
     // The prompt the queue gives the assistant chat once a day
     // (decisions.md#daily-prompt): `{ prompt, at, minutes }`, or null.
     daily: dailyOf(front.daily),
+    // The owner's time zone, which dates the day's fixes
+    // (decisions.md#owners-day): an IANA name, or "" for the machine's clock.
+    timezone: timezoneOf(front.timezone),
     // The prompt the assistant chat is given for each label, when the
     // repository's own workflow writes on an issue carrying it
     // (decisions.md#label-prompt): `[{ label, prompt }]`.
@@ -630,6 +634,22 @@ export function dailyOf(value) {
 }
 
 /**
+ * The `timezone` key (decisions.md#owners-day): the IANA name as written
+ * when this machine knows it (`Intl.DateTimeFormat` takes it), else "", the
+ * machine's own clock, which `plans check` says.
+ */
+export function timezoneOf(value) {
+  const name = (Array.isArray(value) ? value.join(" ") : String(value ?? "")).trim();
+  if (!name) return "";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: name });
+    return name;
+  } catch {
+    return "";
+  }
+}
+
+/**
  * The `labels` key as `[{ label, prompt }]`, in the file's order
  * (decisions.md#label-prompt): from a map of a label to its prompt, `label`
  * the name lower-cased, as GitHub tells labels apart by more than case,
@@ -651,7 +671,8 @@ export function starter(root) {
 name: ${basename(root)}
 branch: ${defaultBranch(root, { checkedOut: true })}
 # run: checks.yml        the workflow that does what the local checks cannot (a deploy), read after a push straight to the branch; omit when CI only repeats them
-# land: pull-request    a pull request per topic and one a day for small fixes; omit to push everything
+# land: pull-request    a pull request per topic, and one more for each day's small fixes (once that day's pull request is merged, the day's later small fixes get a new pull request); omit to push everything
+# timezone: Europe/Madrid   the project owner's time zone, by its name in the IANA time zone database: the day a small fix belongs to, and the date in the title of that day's pull request, are that zone's; omit to use the machine's clock
 # ui:                    paths a user sees, for the turn audit; omit for none
 #   - "src/components/**"
 # catalogue: docs/patterns   the design catalogue the audit asks for; omit for none

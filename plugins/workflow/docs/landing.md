@@ -325,25 +325,27 @@ linked: #<i>, <gh's line>.`, and the queue's close at the merge reads
 the line.
 
 **A fix**, `Lands: fix.`, is built on a branch of its own and lands on
-the day's branch, the branch of the day's fixes pull request (one a day,
-holding that day's `Lands: fix.` plans), so the day's fixes are built
-side by side (decisions.md#days-fixes, decisions.md#fixes-side-by-side).
+the day's branch, the branch of the day's fixes pull request (the day's
+`Lands: fix.` plans batched, a new part, a pull request of its own,
+once the last is merged or closed), so the day's fixes are built side
+by side (decisions.md#days-fixes, decisions.md#fixes-side-by-side).
 
 - **The day's branch** is read at the fix's start and again at its
-  landing: `gh pr list --state all --head fixes-<yyyy-mm-dd> --json
-  number,url,state,isCrossRepository`, the date today's, a fork's left
-  out. With that pull request open, or none in any state, the day's
-  branch is `fixes-<yyyy-mm-dd>`; with it
-  merged or closed, the fix **waits for tomorrow**: it lands on
-  `fixes-<the next day's yyyy-mm-dd>`, pushed, no pull request until its
-  day comes; in the rest of this paragraph `fixes-<yyyy-mm-dd>` names
-  that branch. **The day's tip** is `origin/fixes-<yyyy-mm-dd>` when
-  origin has it, else `origin/<branch>`. `origin/<branch>` is not merged
+  landing, by `plans fixes`: its lines give the branch, its open pull
+  request or the title one opens with, and the instant from which the
+  fixes pushed straight (`Lands: fix, now.`) are listed. Part 1 is
+  `fixes-<yyyy-mm-dd>`, part `<n>` `fixes-<yyyy-mm-dd>-<n>`, the date
+  the owner's (the project file's `timezone`, else the machine's;
+  decisions.md#owners-day). No fix waits for another day. Below,
+  `fixes-<yyyy-mm-dd>` is the branch `plans fixes` gives. **The
+  day's tip** is `origin/fixes-<yyyy-mm-dd>` when origin has it, else
+  `origin/<branch>`. `origin/<branch>` is not merged
   into a day's branch at a fix's start; a day's pull request that
   conflicts is refreshed as any other, but detached (`git switch
   --detach`) and pushed as in step 3 below.
 - **The fix's branch** is `fixes-<the plan's file name without .md>`,
-  with `-fix` added when that name is a date, local and never pushed:
+  with `-fix` added when that name is a date or a date and a part's
+  number, local and never pushed:
   `git switch --no-track -C <the fix's branch> <the day's tip>`, and
   `<start>` is that tip. No worktree checks the day's branch out, and a
   resumed fix takes its branch as it is (`git switch <the fix's
@@ -368,30 +370,32 @@ side by side (decisions.md#days-fixes, decisions.md#fixes-side-by-side).
      from 1 again; any other refusal as `push.md` step 4 says. After
      three refused, `Not pushed: the day's branch moved three times`,
      written as `push.md` writes a failed push.
-  4. The day's branch read again: its pull request merged or closed
-     since 1, the fix lands on tomorrow's branch from 1, its `<start>`
-     the tip it was pushed onto.
+  4. The day's branch read again: when its pull request was merged or
+     closed since 1, the fix lands again, from 1, on the next part's
+     branch, its `<start>` the old part's tip it was pushed onto.
   5. `git branch -f fixes-<yyyy-mm-dd> origin/fixes-<yyyy-mm-dd>`, the
      local copy the Stop hook matches the day's pull request by, unless
      it holds a commit origin lacks or another worktree has it out (both
      left and named); `git checkout --detach origin/<branch>`; `git
      branch -D <the fix's branch>`, its commit being on the day's branch.
-- **The pull request**: `gh pr list --state open --head
-  fixes-<yyyy-mm-dd> --json number,url,isCrossRepository`, a fork's left
-  out. Open: its description written again, as "The day's description
-  has one writer at a time" says, no comment. None, the day's branch
-  today's: `gh pr create --base <branch> --head fixes-<yyyy-mm-dd>
-  --title "Small fixes, <d Month yyyy>" --body-file plans/<the
-  plan>/pull-request.md --attach ...`, the date as `30 October
-  2026`; refused since another executor opened it first, the list is
-  read again and the description written as for an open one. None, the
-  day's branch tomorrow's: nothing opens, and "Built" opens with `On
-  topic fixes-<the next day's yyyy-mm-dd>, commit <sha>, branch pushed;
-  its pull request waits.` At a plan's start, a `fixes-` branch whose
-  day has come and that has no pull request gets one by the same
-  command, each of its plans' "Built" getting `Pull request #<n> (<url>)
-  opened <date> with plans/<x>.md.` "Built" opens with `Pull request
-  #<n> (<url>) of the day's fixes, commit <sha>; open.`
+- **The pull request**: with one open (`plans fixes`), its description
+  is written again, as "The day's description has one writer at a time"
+  says, no comment. With none: `gh pr create --base <branch> --head
+  fixes-<yyyy-mm-dd> --title "Small fixes, <d Month yyyy>" --body-file
+  plans/<the plan>/pull-request.md --attach ...`, the title as `plans
+  fixes` gives it (`, part two` and on after a later part's date);
+  refused since another executor opened it first, `plans fixes` again
+  and the description written as for an open one.
+  The fix's "Built" opens with `Pull request #<n> (<url>) of the day's
+  fixes, commit <sha>; open.` At a plan's start, each branch `<left>`
+  that `plans fixes` names as left (pushed with no pull request) is
+  handled as its line says. One its line moves to `<new>`: `git push
+  origin origin/<left>:refs/heads/<new>` (refused, `plans fixes` again),
+  its local copy made as in step 5; the same create from `<new>`,
+  each of its plans' "Built" getting `Pull request #<n> (<url>) opened
+  <date> with plans/<x>.md.`; then, once `git ls-remote origin
+  refs/heads/<new>` gives `<left>`'s commit, `git push origin --delete
+  <left>` (refused, `<left>` named in "Built" and the `Built:` message).
 - A fix to a failed check of the day's pull request is built the same
   way; nothing is committed on a local `fixes-<yyyy-mm-dd>`.
 

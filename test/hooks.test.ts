@@ -178,6 +178,9 @@ import {
   otherServices,
   nextName,
   startedConfirmed,
+  fixesBranch,
+  fixesTitle,
+  ownersDay,
 } from "../plugins/workflow/scripts/plan-queue.mjs";
 import { statusFrom } from "../plugins/workflow/scripts/statusline.mjs";
 import {
@@ -6530,7 +6533,7 @@ describe("the queue's faults, closed", () => {
       "\n  colours: plans/r.md; nothing is queued for it, so the next plan's start opens it\n",
     );
     expect(listed).toContain(
-      "\n  fixes-2026-11-27: plans/f.md; the day's fixes, opened at a plan's start once its day has come",
+      '\n  fixes-2026-11-27: plans/f.md; small fixes with no pull request yet: one is opened the next time any plan starts to be built; run "plans fixes" for the new pull request\'s branch and title\n',
     );
     expect(listed).not.toContain("opened: plans/y.md");
     expect(listed).not.toContain("shown: plans/w.md");
@@ -6592,6 +6595,259 @@ describe("the queue's faults, closed", () => {
       "# R\n\nPlan only, 30 October 2026, for Javi.\n\nLands: topic Bad Name.\n\n## What was asked\n",
     );
     expect(runIn(pushMode, ["list"], { PATH: empty })).not.toContain("Lands line not read");
+  });
+
+  // plans/fixes-part-two-same-day.md: plans fixes says the owner's day, the
+  // day's branch, its pull request or the title one opens with, and each fixes
+  // branch left without one.
+  describe("plans fixes", () => {
+    let stub: string;
+    beforeAll(() => {
+      stub = temp("fixes-gh-");
+      // gh pr list: the pulls STUB_PULLS gives the --head, [] for any other;
+      // with STUB_FAIL, gh's failure.
+      writeFileSync(
+        join(stub, "gh"),
+        `#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (process.env.STUB_FAIL) {
+  process.stderr.write("HTTP 502: Bad Gateway (https://api.github.com/graphql)\\n");
+  process.exit(1);
+}
+const head = args[args.indexOf("--head") + 1];
+const pulls = JSON.parse(process.env.STUB_PULLS || "{}");
+process.stdout.write(JSON.stringify(pulls[head] || []));
+`,
+        { mode: 0o755 },
+      );
+    });
+    const url = (n: number) => `https://github.com/o/r/pull/${n}`;
+    const pull = (number: number, state: string, more: object = {}) => ({
+      number,
+      url: url(number),
+      state,
+      isCrossRepository: false,
+      ...more,
+    });
+    const fixes = (
+      dir: string,
+      pulls: Record<string, object[]> = {},
+      env: Record<string, string> = {},
+      args: string[] = [],
+    ) => {
+      const done = spawnSync("node", [join(here, queue), "fixes", ...args], {
+        input: "",
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          CLAUDE_PROJECT_DIR: dir,
+          WORKFLOW_ROOT: dir,
+          WORKFLOW_LIVE: "[]",
+          WORKFLOW_GH: join(stub, "gh"),
+          WORKFLOW_NOW: String(Date.parse("2026-12-07T21:00:00Z")),
+          TZ: "UTC",
+          STUB_PULLS: JSON.stringify(pulls),
+          ...env,
+        },
+      });
+      return { said: done.stdout, status: done.status };
+    };
+    const first = "fixes-2026-12-07";
+
+    it("plans fixes names the day's first part, with no pull request and with one open", () => {
+      const dir = fixture("Fixes", "land: pull-request\n");
+      expect(fixes(dir)).toEqual({
+        said: [
+          "The day is 7 December 2026, by this machine's clock; it began at 2026-12-07T00:00:00Z.",
+          `The day's branch is ${first}: it has no pull request, and a fix landing now opens it as "Small fixes, 7 December 2026".`,
+          "Already on test: list the fixes pushed straight since 2026-12-07T00:00:00Z.",
+          "",
+        ].join("\n"),
+        status: 0,
+      });
+      // One open: a fix joins it; a fork's is another person's.
+      const open = fixes(dir, { [first]: [pull(311, "OPEN")] });
+      expect(open.said).toContain(
+        `The day's branch is ${first}: pull request #311 (${url(311)}) is open, and a fix landing now joins it.\n`,
+      );
+      const fork = fixes(dir, { [first]: [pull(9, "MERGED", { isCrossRepository: true })] });
+      expect(fork.said).toContain(`The day's branch is ${first}: it has no pull request`);
+      // Refused: an argument, and a project that lands by push.
+      expect(fixes(dir, {}, {}, ["x"])).toEqual({
+        said: "plans fixes takes no argument.\n",
+        status: 1,
+      });
+      // An unknown option is refused as every command refuses one.
+      const flag = fixes(dir, {}, {}, ["--dry"]);
+      expect(flag.status).toBe(2);
+      expect(flag.said).toBe("");
+      expect(fixes(fixture("Pushes"))).toEqual({
+        said: "This project lands by push: it has no day's fixes pull request.\n",
+        status: 1,
+      });
+    });
+
+    it("plans fixes opens part two once the day's pull request is merged, and part three after that", () => {
+      const dir = fixture("Parts", "land: pull-request\n");
+      const merged = pull(311, "MERGED", { closedAt: "2026-12-07T19:48:25Z" });
+      const two = fixes(dir, { [first]: [merged] });
+      expect(two.status).toBe(0);
+      expect(two.said).toContain(
+        `The day's branch is ${first}-2: #311 was merged, and a fix landing now opens it as "Small fixes, 7 December 2026, part two".\n`,
+      );
+      expect(two.said).toContain(
+        "Already on test: list the fixes pushed straight since 2026-12-07T19:48:25Z.\n",
+      );
+      // Part two open: a later fix that day joins it.
+      const joins = fixes(dir, { [first]: [merged], [`${first}-2`]: [pull(322, "OPEN")] });
+      expect(joins.said).toContain(
+        `The day's branch is ${first}-2: pull request #322 (${url(322)}) is open, and a fix landing now joins it.\n`,
+      );
+      expect(joins.said).toContain("since 2026-12-07T19:48:25Z.");
+      // Part two closed: part three.
+      const three = fixes(dir, {
+        [first]: [merged],
+        [`${first}-2`]: [pull(322, "CLOSED", { closedAt: "2026-12-07T20:30:00Z" })],
+      });
+      expect(three.said).toContain(
+        `The day's branch is ${first}-3: #322 was closed, and a fix landing now opens it as "Small fixes, 7 December 2026, part three".\n`,
+      );
+      expect(three.said).toContain("since 2026-12-07T20:30:00Z.");
+      // A title's part in words to ten, in figures from 11.
+      expect(fixesTitle("7 December 2026", 10)).toBe("Small fixes, 7 December 2026, part ten");
+      expect(fixesTitle("7 December 2026", 11)).toBe("Small fixes, 7 December 2026, part 11");
+      expect(fixesBranch("2026-12-07", 11)).toBe("fixes-2026-12-07-11");
+    });
+
+    it("plans fixes takes the day from the project file's timezone", () => {
+      const early = { WORKFLOW_NOW: String(Date.parse("2026-12-07T04:30:00Z")) };
+      const zoned = fixes(
+        fixture("Zoned", "land: pull-request\ntimezone: America/New_York\n"),
+        {},
+        early,
+      );
+      expect(zoned.said).toContain(
+        "The day is 6 December 2026, by the project file's timezone (America/New_York); it began at 2026-12-06T05:00:00Z.\n",
+      );
+      expect(zoned.said).toContain(
+        `The day's branch is fixes-2026-12-06: it has no pull request, and a fix landing now opens it as "Small fixes, 6 December 2026".`,
+      );
+      const plain = fixes(fixture("Unzoned", "land: pull-request\n"), {}, early);
+      expect(plain.said).toContain(
+        "The day is 7 December 2026, by this machine's clock; it began at 2026-12-07T00:00:00Z.\n",
+      );
+      expect(plain.said).toContain(`The day's branch is ${first}: `);
+      // A name the machine does not know is the machine's clock.
+      const wrong = fixes(
+        fixture("Mars", "land: pull-request\ntimezone: Mars/Olympus\n"),
+        {},
+        early,
+      );
+      expect(wrong.said).toContain("by this machine's clock");
+      // A day whose midnight is skipped begins at 01:00 (Codex C6).
+      expect(ownersDay(Date.parse("2026-03-08T06:30:00Z"), "America/Havana")).toEqual({
+        date: "2026-03-08",
+        words: "8 March 2026",
+        start: Date.parse("2026-03-08T05:00:00Z"),
+        from: "by the project file's timezone (America/Havana)",
+      });
+    });
+
+    it("plans fixes names a branch left without a pull request and the part it opens as", () => {
+      const dir = fixture("Left", "land: pull-request\n");
+      writeFileSync(join(dir, "base.txt"), "base\n");
+      g(dir, "add", "base.txt");
+      g(dir, "commit", "-q", "-m", "base");
+      const base = g(dir, "rev-parse", "HEAD");
+      g(dir, "update-ref", "refs/remotes/origin/test", base);
+      // A branch on origin with a commit of its own.
+      const ahead = (name: string) => {
+        g(dir, "switch", "-q", "-c", name, base);
+        writeFileSync(join(dir, `${name}.txt`), `${name}\n`);
+        g(dir, "add", `${name}.txt`);
+        g(dir, "commit", "-q", "-m", name);
+        const tip = g(dir, "rev-parse", "HEAD");
+        g(dir, "update-ref", `refs/remotes/origin/${name}`, tip);
+        g(dir, "switch", "-q", "--detach", base);
+        return tip;
+      };
+      ahead("fixes-2026-12-08");
+      ahead("fixes-2026-12-09");
+      const found = ahead("fixes-2026-12-05");
+      g(dir, "update-ref", "refs/remotes/origin/fixes-2026-12-03", base);
+      const left = (file: string, day: string, topic: string) =>
+        writeFileSync(
+          join(dir, "plans", file),
+          `# ${file}\n\nPlan only, ${day} 2026, for Javi.\n\n## Built, ${day} 2026\n\nOn topic ${topic}, commit 1234abcd, branch pushed; its pull request waits.\n`,
+        );
+      left("a.md", "1 December", "fixes-2026-12-08");
+      left("b.md", "1 December", "fixes-2026-12-08");
+      left("c.md", "2 December", "fixes-2026-12-09");
+      left("d.md", "3 December", "fixes-2026-12-05");
+      left("e.md", "3 December", "fixes-2026-12-04");
+      left("f.md", "3 December", "fixes-2026-12-03");
+      left("g.md", "3 December", "fixes-2026-12-02");
+      const merged = pull(311, "MERGED", { closedAt: "2026-12-07T19:48:25Z" });
+      const said = fixes(dir, {
+        [first]: [merged],
+        "fixes-2026-12-05": [pull(330, "MERGED", { headRefOid: found })],
+        "fixes-2026-12-02": [pull(320, "MERGED", { headRefOid: "f".repeat(40) })],
+      });
+      expect(said.status).toBe(0);
+      // Merged, and its branch deleted since: its pull request, not "gone".
+      expect(said.said).toContain(
+        `Left: fixes-2026-12-02 (plans/g.md): pull request #320 (${url(320)}) is merged.`,
+      );
+      expect(said.said).toContain(
+        `The day's branch is ${first}-2: #311 was merged, and a fix landing now opens it as "Small fixes, 7 December 2026, part two".\n`,
+      );
+      // Moved: the first to the day's branch, the second to the part after it.
+      expect(said.said).toContain(
+        `Left: fixes-2026-12-08 (plans/a.md and plans/b.md) has no pull request: it opens now as ${first}-2, "Small fixes, 7 December 2026, part two".\n`,
+      );
+      expect(said.said).toContain(
+        `Left: fixes-2026-12-09 (plans/c.md) has no pull request: it opens now as ${first}-3, "Small fixes, 7 December 2026, part three".\n`,
+      );
+      expect(said.said).toContain(
+        `Left: fixes-2026-12-05 (plans/d.md): pull request #330 (${url(330)}) is merged. Write "Pull request #330 (${url(330)}) found merged 7 December 2026." after the first line of each plan's "Built".\n`,
+      );
+      expect(said.said).toContain(
+        `Left: fixes-2026-12-04 (plans/e.md): its branch is gone from origin. Write "No pull request: branch fixes-2026-12-04 is gone from origin." after the first line of each plan's "Built".\n`,
+      );
+      expect(said.said).toContain(
+        `Left: fixes-2026-12-03 (plans/f.md): its commits are on test already. Write "No pull request: its commits are on test already." after the first line of each plan's "Built".\n`,
+      );
+      // A merged pull request at another commit is not this branch's: it opens.
+      const other = fixes(dir, {
+        [first]: [merged],
+        "fixes-2026-12-05": [pull(330, "MERGED", { headRefOid: base })],
+      });
+      expect(other.said).toMatch(
+        /Left: fixes-2026-12-05 \(plans\/d\.md\) has no pull request: it opens now as fixes-2026-12-07-4, /,
+      );
+      // Already the day's branch, which has no pull request: its own name.
+      const own = fixture("Own", "land: pull-request\n");
+      g(own, "commit", "-q", "--allow-empty", "-m", "base");
+      g(own, "update-ref", "refs/remotes/origin/test", "HEAD");
+      writeFileSync(join(own, "x.txt"), "x\n");
+      g(own, "add", "x.txt");
+      g(own, "commit", "-q", "-m", "x");
+      g(own, "update-ref", `refs/remotes/origin/${first}`, "HEAD");
+      writeFileSync(
+        join(own, "plans", "a.md"),
+        `# a\n\nPlan only, 7 December 2026, for Javi.\n\n## Built, 7 December 2026\n\nOn topic ${first}, commit 1234abcd, branch pushed; its pull request waits.\n`,
+      );
+      expect(fixes(own).said).toContain(
+        `Left: ${first} (plans/a.md) has no pull request: it opens now under its own name, "Small fixes, 7 December 2026".\n`,
+      );
+    });
+
+    it("plans fixes says when the pull requests cannot be read", () => {
+      expect(fixes(fixture("Unread", "land: pull-request\n"), {}, { STUB_FAIL: "1" })).toEqual({
+        said: "The day's fixes pull requests could not be read: HTTP 502: Bad Gateway. Run plans fixes again.\n",
+        status: 1,
+      });
+    });
   });
 
   // plans/topic-opens-when-nothing-waits.md, part 2: when the last queued plan
@@ -22644,6 +22900,28 @@ describe("several executors build at once", () => {
       "The line machine: 2 under resources in .claude/workflow.md has no effect: this computer has one machine slot, shared by every project on it, whatever a project's file says.",
     );
     expect(said).not.toContain("browser");
+  });
+
+  // plans/fixes-part-two-same-day.md, part 1: plans check names a timezone
+  // this machine knows no zone by, and says nothing of a good one.
+  it("plans check names a timezone that is no time zone, and nothing of a good one", () => {
+    const checked = (front: string) => {
+      try {
+        return { said: pool("Zone", {}, front).queue(["check"]), status: 0 };
+      } catch (error) {
+        const failed = error as { stdout?: string; status?: number };
+        return { said: String(failed.stdout || ""), status: failed.status ?? 1 };
+      }
+    };
+    const bad = checked("timezone: Mars/Olympus\n");
+    expect(bad.status).toBe(1);
+    expect(bad.said).toContain(
+      "timezone: Mars/Olympus is no time zone this machine knows; a valid name looks like Europe/Madrid. Until it is corrected, the small fixes are dated by the machine's own clock.",
+    );
+    const good = checked("timezone: America/Chicago\n");
+    expect(good.status).toBe(0);
+    expect(good.said).not.toContain("timezone");
+    expect(checked("").said).not.toContain("timezone");
   });
 
   // plans/bot-issue-prompts-assistant.md, part 4: plans check says a labels key it cannot read,

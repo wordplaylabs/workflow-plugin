@@ -328,7 +328,7 @@ reuse: 200000             # the context above which a finished session retires w
 daily: /file-reports      # a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 labels:                   # for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file
   tests-failed: /plan-failures
-reviews:                  # the reviews before a push; omit for all three, plan, code-review and codex, of which a small build (see "A small build runs the plan review alone") runs plan alone (no review at all when compact)
+reviews:                  # the reviews before a push. With no reviews key, four: plan, code-review, codex and result. The result review runs only where the plan asks for it by a line beginning "Result review:"; of the other three, a small build (see "A small build runs the plan review alone") runs the plan review alone. A project whose form is compact (the form key above) runs no review unless this key names some
   - code-review
 sensitive:                # path globs where a change of any size gets every review, such as a schema or the code that reads or writes people's data
   - "prisma/**"
@@ -1207,48 +1207,51 @@ for which the next plan's start opens one.
 (decisions.md#days-fixes, decisions.md#owners-day,
 decisions.md#fixes-side-by-side)
 
-**The executor works in one thread**: a subagent only for the review
-against the plan (`workflow:reviewer`), a sweep that would flood its
-context (`Explore`), a failure unexplained after two attempts, or one long
-verbose read (`general-purpose`), at most four a plan, never during a
-suite, each with a four-part brief; beside them only the cold readers of
-the docs a plan changed, where the project file asks for them, and of
-what it posts on GitHub ("What an
-agent writes for another to read is read cold"); never a second executor;
-`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` is 1. Each response of the model
-takes in the whole context again, so in each response the executor
-does all that waits on no result still to come, as several tool calls
-or one chained command: it reads the outline of every file a plan names before
-the ranges of any, writes a step's edits together before it runs their
-tests, takes few responses for what follows a build's push, and cuts a
-command's long output before it comes back. (decisions.md#one-thread,
-decisions.md#reads-together)
+**The executor works in one thread**: a subagent only for the reviews
+(`workflow:reviewer` against the plan, `workflow:result-reviewer` of the
+result), a sweep that would flood its context (`Explore`), a failure
+unexplained after two attempts, or one long verbose read
+(`general-purpose`), at most four a plan in all, never during a suite,
+each with a four-part brief; beside them only the cold readers of the
+docs a plan changed, where the project file asks for them, and of what
+it posts on GitHub ("What an agent writes for another to read is read
+cold"); never a second executor; `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`
+is 1. Each response of the model takes in the whole context again, so in
+each response the executor does all that waits on no result still to
+come, as several tool calls or one chained command: it reads the outline
+of every file a plan names before the ranges of any, writes a step's
+edits together before it runs their tests, takes few responses for what
+follows a build's push, and cuts a command's long output before it comes
+back. (decisions.md#one-thread, decisions.md#reads-together)
 
 **A small build runs the plan review alone.** Once a plan's work is
 committed, the executor runs `plans reviews <start> plans/<topic>.md`,
 `<start>` being the commit just before the plan's own first commit, as
 step 2 of push.md's "Before the push" gives it, resumed plans included,
-so the diff holds this plan's commits alone. The command decides from the diff which of the reviews the project file's `reviews`
-key names the build runs (`plan`, the review of the diff against the
-plan; `code-review`, Claude Code's `/code-review` skill; `codex`, the
-second model below) and prints one line, beginning `Reviews:`, that
-names them; the executor runs those. A build is small when it changes 30
-lines or fewer, added and deleted together, `plans/`, lockfiles and
-`*.snap` files not counted; when every file it changes is text, none of
-them binary such as an image; when no changed path matches a `ui` or a
-`sensitive` glob of the checkout's project file or of the one in the
-build's own worktree, so a glob the build adds in its own commits
-counts, and one it drops still counts; and when its plan's "The words"
-section has no table row, so the plan changes no string a person reads.
-A small build runs every review the `reviews` key names but
-`code-review` and `codex`: the plan review, and a plugin skill the list names, such as
-`writing:review`; any other build runs the whole list, as does one whose
-diff or plan cannot be read. A list without `plan`, or with neither of
-the other two, is run as it is, whatever the size. "Built" carries the
-line, so which builds were small is a grep. The rule rests on 840 built
-plans of two projects: at 30 lines or fewer, 74 percent of Codex's runs
-and 63 percent of the code review's fixed nothing, and a finding the
-code review fixed cost $1.68 there against $0.50 above it.
+so the diff holds this plan's commits alone. The command decides from
+the diff which of the reviews the project file's `reviews` key names the
+build runs (`plan`, the review of the diff against the plan;
+`code-review`, Claude Code's `/code-review` skill; `codex`, the second
+model below; `result`, "The result review") and prints one line,
+beginning `Reviews:`, that names them; the executor runs those. A build
+is small when it changes 30 lines or fewer, added and deleted together,
+`plans/`, lockfiles and `*.snap` files not counted; when every file it
+changes is text, none of them binary such as an image; when no changed
+path matches a `ui` or a `sensitive` glob of the checkout's project file
+or of the one in the build's own worktree, so a glob the build adds in
+its own commits counts, and one it drops still counts; and when its
+plan's "The words" section has no table row, so the plan changes no
+string a person reads. A small build runs every review the `reviews` key
+names but `code-review` and `codex`: the plan review, and a plugin skill
+the list names, such as `writing:review`; any other build runs the whole
+list, as does one whose diff or plan cannot be read; but `result` runs
+only where the plan asks ("The result review"). A list without `plan`,
+or with neither `code-review` nor `codex`, is run as it is, whatever the
+size, `result` still only where the plan asks. "Built" carries the line,
+so which builds were small is a grep. The rule rests on 840 built plans
+of two projects: at 30 lines or fewer, 74 percent of Codex's runs and 63
+percent of the code review's fixed nothing, and a finding the code
+review fixed cost $1.68 there against $0.50 above it.
 (decisions.md#reviews-by-size)
 
 **A second model reviews a plan's diff.** Codex reads the branch in a
@@ -1266,6 +1269,31 @@ kinds name, and the review says what on screen is unlike those rules;
 nothing without screenshots or a catalogue. A scenario's screenshot is
 read for its "then" ("A behavior is written as a scenario").
 (decisions.md#screens-reviewed)
+
+**The result review.** A plan that gives a person something new to see
+or do (a screen, a control, a flow, a message, a command's output), and
+researched it in the products people know, carries a line `Result
+review: <why, in a clause>.` above its first section, written by the
+planner; a fix (`Lands: fix.` or not) carries it only when it changes
+how such a thing behaves for the person, and the clause says so. The
+owner's word, passed on by the assistant, adds it to any plan; a short
+plan carries it only on that word. `plans reviews` reads the line
+whatever the build's size and names `result` last in its `Reviews:` line
+when the `reviews` key names it, as the default list does; a project's
+own list names it to have it. The executor runs it last, before the
+suites: `workflow:result-reviewer` is given the plan, each screenshot
+with what it shows and, where **Before the push** gives one, the command
+that opens the running result, never the diff or how it was built. It
+asks, in order, whether the result does what was asked, whether it works
+as the products the plan names do, a difference the plan itself chose
+included, and whether anything is odd, missing or surprising. Each
+finding ends `Not as the plan says.`, fixed in the build; `As the plan
+says: <its reason>.`, left as built and a "Needs a decision" item, the
+owner's to keep or change: one a person meets in the feature's ordinary
+use is put to him before a follow-up is written, and a rare one, named
+in the `Built:` message, goes to the rare list, a plan only on his word;
+or `The plan does not say.`, decided by the executor.
+(decisions.md#result-review)
 
 **Each review reads the plan's own commits.** Codex, the plan review
 and `/code-review` are each given the range from the commit the plan's

@@ -133,6 +133,7 @@ Sources as its "Where to look".
    - With `land: pull-request`, `Lands: fix.` or `Lands: topic <name>.` by "A fix", optionally `; lands in #<n>.` or `; stacked on #<n>.` after the name. `<name>` is the topic's branch, lower-case
      words joined by hyphens. A plan's title, 70 characters at most, may become a pull request's:
      what the project does after the plan. A brief's `Lands` line is carried.
+   - `Result review: <why>.` ("The result review").
    - `Related: #31.` (or `Related: #31 and branch <name>.`) for each open pull
      request or branch the brief or the context names, a different thing on
      the same files, and for an issue the plan does only part of, which stays
@@ -224,8 +225,7 @@ handed on ("An agent's report is short").
   plan nothing more. A prompt hook saying this session is too full: say
   so and stop.
 - Until an executor writes its `## Building` line, a plan is yours:
-  revise it in place as his answers come back, each in "Decided". The
-  prompt hook says where each plan stands.
+  revise it in place as his answers come back, each in "Decided".
 
 When ${user_config.owner} writes here, pass it on: one message to the assistant
 chat, `From ${user_config.owner}: said in <this chat's name>, <d Month>.`, then his

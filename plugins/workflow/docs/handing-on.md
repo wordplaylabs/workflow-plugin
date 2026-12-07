@@ -197,7 +197,12 @@ build after (`plans gh issue edit
 --body-file`; github.md, "Rare cases the reviews left for later"), its
 address kept for the summary; elsewhere, or while that
 "Built" names no pull request, they stay in "Built", and the summary says `<the plan's title>: <n> rare review
-findings left in its "Built".` An item with no `Impact:` line gets a
+findings left in its "Built".` An item that names the result review, says `as the plan says` and is
+not rare is put to the owner first, by "Asked in plain words": what he
+will see, what the product the plan named does, the plan's reason,
+keep or change; a follow-up is written only when he says change. A
+rare one goes where rare items go, a plan only on his word.
+An item with no `Impact:` line gets a
 follow-up plan, as a loses-work or main-path item does. A
 change to a plan or brief a live planner holds (no Building line) goes
 to that chat by "What crosses chats"; after its Building line, or with

@@ -1224,7 +1224,7 @@ describe("the terminal's plans", () => {
     }
     // plans/one-assistant-chat.md, part 7: a worker's chat is read by nobody,
     // the file written and nothing said; the assistant's and the maker's are his.
-    for (const kind of ["executor", "planner", "reviewer"]) {
+    for (const kind of ["executor", "planner", "reviewer", "result-reviewer"]) {
       const worker = dir("bin-");
       expect(hook(worker, process.env.PATH, `workflow:${kind}`)).toBe("");
       expect(readFileSync(join(worker, "plans"), "utf8")).toContain("bin/plans");
@@ -1935,7 +1935,7 @@ describe("the catalogue follow-up", () => {
     const bad = plansIn(root, ["check"]);
     expect(bad.code).toBe(1);
     expect(bad.out.split("\n").slice(0, 3)).toEqual([
-      "deny: gardener is no agent of the plugin (assistant, cold-reader, executor, maker, planner, reviewer)",
+      "deny: gardener is no agent of the plugin (assistant, cold-reader, executor, maker, planner, result-reviewer, reviewer)",
       "deny: assistant: mcp__[ is not a regular expression",
       "deny: assistant: Bash names no MCP tool (mcp__<server>__<tool>); deny watches MCP calls only",
     ]);
@@ -1947,7 +1947,7 @@ describe("the catalogue follow-up", () => {
     );
     file('deny:\n  workflow:assistant:\n    - "mcp__lab__.*"\n');
     expect(plansIn(root, ["check"]).out).toContain(
-      "deny: workflow:assistant is no agent of the plugin (assistant, cold-reader, executor, maker, planner, reviewer)",
+      "deny: workflow:assistant is no agent of the plugin (assistant, cold-reader, executor, maker, planner, result-reviewer, reviewer)",
     );
     file('deny:\n  assistant:\n    - "mcp__server__write_.*"\n');
     const good = plansIn(root, ["check"]);
@@ -2205,13 +2205,13 @@ describe("the setup interview", () => {
       writeFileSync(join(root, ".claude", "workflow.md"), `---\nname: R\n${front}---\n`);
       return project(root).reviews;
     };
-    expect(at("")).toEqual(["plan", "code-review", "codex"]);
+    expect(at("")).toEqual(["plan", "code-review", "codex", "result"]);
     expect(at("form: compact\n")).toEqual([]);
     expect(at("reviews:\n  - code-review\n")).toEqual(["code-review"]);
     const fresh = dir("reviews-init-");
     init(fresh);
     expect(readFileSync(join(fresh, ".claude", "workflow.md"), "utf8")).toContain(
-      "# reviews:               the reviews before a push: plan, code-review, codex, or a plugin skill; omit for all three, of which a small build runs plan alone",
+      '# reviews:               the reviews before a push, any of plan, code-review, codex, result or a plugin skill. With no reviews key: plan, code-review, codex and result; the result review runs only where the plan asks for it by a line beginning "Result review:", and of the other three a small build runs the plan review alone',
     );
   });
 
@@ -5620,6 +5620,97 @@ describe("the daily prompt in the docs", () => {
   });
 });
 
+// plans/review-of-the-result.md: a plan that asks for it has its result judged last, without the diff.
+describe("the result review", () => {
+  const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
+  const read = (path: string) => readFileSync(join(plugin, path), "utf8");
+  const flat = (path: string) => read(path).replace(/\s+/g, " ");
+
+  it("has the result reviewer agent, without the diff", () => {
+    const text = read("agents/result-reviewer.md");
+    const front = /^---\n([\s\S]*?)\n---\n/.exec(text)![1];
+    expect(front).toContain("name: result-reviewer");
+    expect(front).toMatch(/^model: opus$/m);
+    expect(front).toMatch(/^tools: Read, Glob, Bash$/m);
+    expect(front).toMatch(
+      /^description: .*never the diff\..*last of the reviews, when `plans reviews` names `result`; read-only\.$/m,
+    );
+    const body = flat("agents/result-reviewer.md");
+    expect(body).toContain("You read no diff, no code and no test");
+    expect(body).toContain("never git");
+    for (const question of [
+      "1. **Does it do what was asked?**",
+      "2. **Does it work as the products the plan names do?**",
+      "3. **Is anything odd, missing or surprising?**",
+    ])
+      expect(body).toContain(question);
+    // Question 2 reports a difference the plan chose, with the plan's reason.
+    expect(body).toContain(
+      'It is one also where the plan chose the difference: a line of the plan saying it leaves out what a product does, or does otherwise (`Left:` under "Sources", an item of "Not in this plan"), is a finding whenever the result shows that difference, with the plan\'s reason beside it.',
+    );
+    expect(body).toContain(
+      "`<n>` the findings you report, five at most: question 2's first, then the rest",
+    );
+    // Each finding ends one of three ways.
+    for (const ending of [
+      "`Not as the plan says.`",
+      "`As the plan says: <its reason, in a clause>.`",
+      "`The plan does not say.`",
+    ])
+      expect(body).toContain(ending);
+    expect(body).toContain("`Not shown:`");
+  });
+
+  it("the handbook, the catalogue, the push steps, the executor and the planner say when the result review runs and how its findings are settled", () => {
+    const handbook = flat("docs/workflow.md");
+    expect(handbook).toContain(
+      'reviews: # the reviews before a push. With no reviews key, four: plan, code-review, codex and result. The result review runs only where the plan asks for it by a line beginning "Result review:"; of the other three, a small build (see "A small build runs the plan review alone") runs the plan review alone.',
+    );
+    expect(handbook).toContain(
+      "**The result review.** A plan that gives a person something new to see or do",
+    );
+    expect(handbook).toContain(
+      "`plans reviews` reads the line whatever the build's size and names `result` last in its `Reviews:` line",
+    );
+    expect(handbook).toContain("never the diff or how it was built.");
+    expect(handbook).toContain(
+      "Each finding ends `Not as the plan says.`, fixed in the build; `As the plan says: <its reason>.`, left as built and a \"Needs a decision\" item, the owner's to keep or change: one a person meets in the feature's ordinary use is put to him before a follow-up is written, and a rare one, named in the `Built:` message, goes to the rare list, a plan only on his word; or `The plan does not say.`, decided by the executor. (decisions.md#result-review)",
+    );
+    expect(handbook).toContain(
+      '; but `result` runs only where the plan asks ("The result review").',
+    );
+    expect(handbook).toContain(
+      "a subagent only for the reviews (`workflow:reviewer` against the plan, `workflow:result-reviewer` of the result)",
+    );
+    expect(flat("docs/decisions.md")).toContain(
+      "- `result-review` **A plan that asks for it by a `Result review` line has its result judged last, by an agent given the plan and what a person sees and never the diff;",
+    );
+    const push = flat("docs/push.md");
+    expect(push).toContain(
+      "5. `result`, last and alone, once the other reviews' findings are settled (below) and before step 3's suites,",
+    );
+    expect(push).toContain('else the words "There is no command to open the running result."');
+    expect(push).toContain("Then `result`'s findings, each by how it ends.");
+    expect(push).toContain("`As the plan says`: never changed in the build;");
+    expect(push).toContain(
+      "then, only when the `Reviews:` line names `result`, `Result review: as asked.`, or `Result review: <n> findings; fixed R1; Needs a decision R2 (as the plan says); not a finding R3 (<why>).`, or `Result review: not run (<why>).`;",
+    );
+    expect(push).toContain(
+      "What waits on the owner names each item a result review left `as the plan says`.",
+    );
+    const executor = flat("agents/executor.md");
+    expect(executor).toContain("with the project's checks, its reviews and its suites.");
+    expect(executor).toContain(
+      "1. The reviews, each a fresh context, not a fork: `workflow:reviewer` of the diff against the plan, `workflow:result-reviewer` of the result.",
+    );
+    expect(flat("agents/planner.md")).toContain('- `Result review: <why>.` ("The result review").');
+    expect(flat("docs/handing-on.md")).toContain(
+      "An item that names the result review, says `as the plan says` and is not rare is put to the owner first,",
+    );
+    expect(flat("skills/setup/kinds.md")).toContain("| full | plan, code-review, codex, result |");
+  });
+});
+
 // plans/cold-reader-loop.md: plans, briefs and the plugin's docs are read by cold readers in rounds.
 describe("what an agent writes for another to read is read cold", () => {
   const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
@@ -5734,7 +5825,7 @@ describe("what an agent writes for another to read is read cold", () => {
     );
     const executor = flat(read("agents/executor.md"));
     expect(executor).toContain(
-      "these five cases, never while a suite or a build command runs; the first four together start at most four a plan, the review included:",
+      "these five cases, never while a suite or a build command runs; the first four together start at most four a plan, the reviews included:",
     );
     expect(executor).toContain(
       "5. Cold readers, `workflow:cold-reader`, by the `cold-read` skill: of the docs the plan changed, where the project file asks for them, at the point it names, and of a text before you post it on GitHub. As many as its table gives each text (a post, or the changed docs one row of that table covers, read together); the row gives the readers of each round (started together, and a new one for a reader that gives no answer in its form) and the most rounds. They count toward neither the four above nor any total for the plan (decisions.md#read-cold).",
@@ -6403,7 +6494,7 @@ describe("the token review in the docs", () => {
     );
     const setup = flat("skills/setup/SKILL.md");
     expect(setup).toContain(
-      "in the same call, whenever the reviews chosen are all three, the `sensitive` globs:",
+      "in the same call, whenever the reviews chosen are all four, the `sensitive` globs:",
     );
     expect(setup).toContain("`tools`, `mcp`, `reviews`, `sensitive`), the commented lines");
   });

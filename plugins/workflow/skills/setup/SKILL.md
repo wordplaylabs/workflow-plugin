@@ -78,9 +78,11 @@ recommended option from the kind step 1 found.
   description with `Issues are turned off too, since they need pull
   requests; issues already on GitHub stay`, since the maker has no pull
   requests (step 4).
-- **Which reviews before a push?** All three (the plan review,
-  `/code-review`, Codex); one light one (`/code-review`); the writing
-  ones (`writing:review`, `writing:proof`); none (the compact form).
+- **Which reviews before a push?** All four: the plan review,
+  /code-review, Codex and, for a plan that asks for it, the result
+  review, which judges what the build gives the person who asked; one
+  light one (`/code-review`); the writing ones (`writing:review`,
+  `writing:proof`); none (the compact form).
 - **What does the catalogue watch?** Screens (paths a user sees);
   slides (tool calls); `.tex` and `.bib` files; nothing yet.
 
@@ -90,9 +92,9 @@ One more call at most: the catalogue's place (a directory or a file)
 and a catalogue it inherits; the MCP config a chat here needs and the
 pattern of its writing calls; the `ui` globs when screens were chosen
 and step 1 found no obvious ones; in the same call, whenever the
-reviews chosen are all three, the `sensitive` globs: a schema's paths
+reviews chosen are all four, the `sensitive` globs: a schema's paths
 and those of the code that reads or writes people's data, where a change of any size
-gets every review, since a small build elsewhere runs the plan review
+gets code-review and codex too, since a small build elsewhere runs the plan review
 alone; the branch when none was detected. A question the table answers
 is not asked.
 

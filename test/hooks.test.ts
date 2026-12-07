@@ -24083,6 +24083,89 @@ describe("plans reviews", () => {
     );
   });
 
+  /** The plan of `plan`, with `line` among its header lines. */
+  const asking = (dir: string, line = "Result review: a new screen.") => {
+    const path = plan(dir);
+    const text = readFileSync(join(dir, path), "utf8");
+    writeFileSync(join(dir, path), text.replace("## The words", `${line}\n\n## The words`));
+    return path;
+  };
+  const runs =
+    ' The result review, which judges what the build gives the person who asked, is among them: the plan asks for it by a line beginning "Result review:".\n';
+
+  it("plans reviews names the result review for a plan that asks for it, whatever the build's size", () => {
+    const dir = repoWith();
+    const path = asking(dir);
+    // A small build: the plan review, then the result review last.
+    expect(reviews(dir, [build(dir, { "src/a.js": lines(3) }), path]).stdout).toBe(
+      `Reviews: plan, result. This build is small: 3 lines added or deleted in 1 file, no changed file is part of what a user sees on screen or listed as sensitive (the ui and sensitive lists in .claude/workflow.md), and the plan asks for no change to wording a user reads. code-review and codex are left out.${runs}`,
+    );
+    // A large one: every review, the result review last.
+    expect(reviews(dir, [build(dir, { "src/b.js": lines(31) }), path]).stdout).toBe(
+      `Reviews: plan, code-review, codex, result. Every review runs: 31 lines added or deleted in 1 file, and a small build changes 30 lines at most.${runs}`,
+    );
+    // A project whose list names only the result review runs it alone.
+    const only = repoWith("reviews:\n  - result\n");
+    asking(only);
+    expect(reviews(only, [build(only, { "src/a.js": lines(3) }), path]).stdout).toBe(
+      `Reviews: result. Every review .claude/workflow.md names runs, whatever the build's size.${runs}`,
+    );
+  });
+
+  it("plans reviews names no result review for a plan without the line", () => {
+    const dir = repoWith();
+    const path = plan(dir);
+    expect(reviews(dir, [build(dir, { "src/a.js": lines(31) }), path]).stdout).toBe(
+      `${every}31 lines added or deleted in 1 file, and a small build changes 30 lines at most.\n`,
+    );
+    // A line that names no reason asks for nothing.
+    const bare = repoWith();
+    asking(bare, "Result review:");
+    expect(reviews(bare, [build(bare, { "src/a.js": lines(31) }), path]).stdout).toBe(
+      `${every}31 lines added or deleted in 1 file, and a small build changes 30 lines at most.\n`,
+    );
+    // A list of the result review only, under a plan that does not ask, runs none.
+    const only = repoWith("reviews:\n  - result\n  - result\n");
+    plan(only);
+    expect(reviews(only, [build(only, { "src/a.js": lines(3) }), path]).stdout).toBe(
+      'Reviews: none. The list under reviews: in .claude/workflow.md names only the result review, which judges what a build gives the person who asked, and the plan has no line beginning "Result review:" to ask for it.\n',
+    );
+  });
+
+  it("plans reviews says when the project's list leaves out a result review the plan asks for", () => {
+    const dir = repoWith("reviews:\n  - plan\n  - code-review\n  - codex\n");
+    const path = asking(dir, "Result review: a fix that changes what the list shows first.");
+    expect(reviews(dir, [build(dir, { "src/a.js": lines(31) }), path]).stdout).toBe(
+      `${every}31 lines added or deleted in 1 file, and a small build changes 30 lines at most. The result review, which judges what the build gives the person who asked, does not run: the plan asks for it by a line beginning "Result review:", but the list under reviews: in .claude/workflow.md does not name it.\n`,
+    );
+  });
+
+  it("plans reviews reads the Result review line only above the plan's first section", () => {
+    const dir = repoWith();
+    const path = plan(dir);
+    const text = readFileSync(join(dir, path), "utf8");
+    // Under a section, and in a fenced block above the first one, it asks for nothing.
+    writeFileSync(
+      join(dir, path),
+      text
+        .replace("## The words", "```\nResult review: a new screen.\n```\n\n## The words")
+        .replace("1. Build it.", "1. Build it.\n\nResult review: a new screen."),
+    );
+    expect(reviews(dir, [build(dir, { "src/a.js": lines(31) }), path]).stdout).toBe(
+      `${every}31 lines added or deleted in 1 file, and a small build changes 30 lines at most.\n`,
+    );
+    // Past a status section under the title, the header's line still asks.
+    writeFileSync(
+      join(dir, path),
+      text
+        .replace("# A plan\n\n", "# A plan\n\n## Building, 7 December 2026, session abc\n\n")
+        .replace("## The words", "Result review: a new screen.\n\n## The words"),
+    );
+    expect(reviews(dir, [build(dir, { "src/c.js": lines(31) }), path]).stdout).toBe(
+      `Reviews: plan, code-review, codex, result. Every review runs: 31 lines added or deleted in 1 file, and a small build changes 30 lines at most.${runs}`,
+    );
+  });
+
   it("plans reviews without a start and a plan is refused with exit 2", () => {
     const dir = repoWith();
     const path = plan(dir);

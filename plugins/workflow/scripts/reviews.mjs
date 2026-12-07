@@ -50,19 +50,48 @@ export function changesWords(planText) {
 const matched = (globs, path) => globs.some((glob) => globToRegExp(glob).test(path));
 
 /**
+ * The line a plan asks for the result review by, above its first section
+ * (decisions.md#result-review); the caller passes that part of the plan.
+ */
+export const asksResult = (head) => /^Result review:[ \t]+\S/m.test(head);
+
+/**
  * **Which reviews a build runs** (decisions.md#reviews-by-size), the first
- * rule that holds deciding: the project's list as it is when it has no plan
- * review or nothing a small build leaves out (`project`); every review when
+ * rule that holds deciding, on the project's list without `result`: the
+ * list as it is when it has no plan review or nothing a small build leaves
+ * out (`project`); every review when
  * the diff from `start` cannot be read (`unread`), a counted file is not text
  * (`binary`), a counted path is a `ui` or a `sensitive` one (`ui`,
  * `sensitive`), the plan cannot be read (`noplan`) or changes a string
  * (`words`), or more than `SMALL` lines changed (`size`); else the list
  * without the code review and Codex (`small`). `planText` is null when the
- * plan could not be read. `{ run, left, lines, files, why, path, said }`:
- * `path` the file that decided, `said` git's message on a failed read.
+ * plan could not be read. Then `result` runs last, whatever the build's size,
+ * when the project's list names it and the plan `asked` for it by its
+ * `Result review:` line (decisions.md#result-review). `{ run, left, lines,
+ * files, why, path, said, result }`: `path` the file that decided, `said`
+ * git's message on a failed read, `result` "runs" (named and asked), "off"
+ * (asked, not named), "alone" (the list is `result` only, not asked) or "".
  */
-export function reviewsOf({ root, start, planText, project }) {
-  const list = project.reviews;
+export function reviewsOf({ root, start, planText, project, asked = false }) {
+  const named = project.reviews.includes("result");
+  const others = project.reviews.filter((one) => one !== "result");
+  const result = named ? (asked ? "runs" : others.length ? "" : "alone") : asked ? "off" : "";
+  const sorted = sortReviews({
+    root,
+    start,
+    planText,
+    list: others,
+    project,
+  });
+  return {
+    ...sorted,
+    run: result === "runs" ? [...sorted.run, "result"] : sorted.run,
+    result,
+  };
+}
+
+/** `reviewsOf` on a list without `result`: the build's size decides. */
+function sortReviews({ root, start, planText, list, project }) {
   const every = (why, more = {}) => ({
     run: list,
     left: [],
@@ -125,6 +154,17 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** The one line `plans reviews` prints and "Built" carries, for `reviewsOf`'s result; `start` and `plan` as given. */
 export function reviewsWords(result, { start = "", plan = "" } = {}) {
+  if (result.result === "alone")
+    return 'Reviews: none. The list under reviews: in .claude/workflow.md names only the result review, which judges what a build gives the person who asked, and the plan has no line beginning "Result review:" to ask for it.';
+  const asked = {
+    runs: ' The result review, which judges what the build gives the person who asked, is among them: the plan asks for it by a line beginning "Result review:".',
+    off: ' The result review, which judges what the build gives the person who asked, does not run: the plan asks for it by a line beginning "Result review:", but the list under reviews: in .claude/workflow.md does not name it.',
+  };
+  return `${sortedWords(result, { start, plan })}${asked[result.result] ?? ""}`;
+}
+
+/** `reviewsWords`'s line as the build's size decides it, before the result review's sentence. */
+function sortedWords(result, { start, plan }) {
   const { run, left, lines, files, why, said } = result;
   // One line, whatever a file's name holds.
   const path = result.path.replace(/[\r\n]+/g, " ");

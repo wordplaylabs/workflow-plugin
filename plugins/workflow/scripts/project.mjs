@@ -182,12 +182,12 @@ export function kindOf(input, plugin = PLUGIN) {
 
 /**
  * **Whether the owner reads the chat a hook's input is for**
- * (decisions.md#one-chat): not a planner's, an executor's or the reviewer's,
- * which work behind the assistant; any other chat, with no agent or with
- * another, is one he reads.
+ * (decisions.md#one-chat): not a planner's, an executor's or a reviewer's
+ * (the plan review's or the result review's), which work behind the
+ * assistant; any other chat, with no agent or with another, is one he reads.
  */
 export function ownerReads(input) {
-  return !["planner", "executor", "reviewer"].includes(kindOf(input));
+  return !["planner", "executor", "reviewer", "result-reviewer"].includes(kindOf(input));
 }
 
 /**
@@ -493,13 +493,14 @@ export function project(root) {
     // repository's own workflow writes on an issue carrying it
     // (decisions.md#label-prompt): `[{ label, prompt }]`.
     labels: labelPromptsOf(front.labels),
-    // The reviews before a push: all three in the full form, none in the
-    // compact form, unless the project names its own.
+    // The reviews before a push: all four in the full form, the result
+    // review where a plan asks for it, none in the compact form, unless the
+    // project names its own (decisions.md#result-review).
     reviews: front.reviews
       ? list(front.reviews)
       : front.form === "compact"
         ? []
-        : ["plan", "code-review", "codex"],
+        : ["plan", "code-review", "codex", "result"],
     body,
     // How plans group into pull requests is the project's rule, read by
     // whoever writes a `Lands` line (decisions.md#pull-requests-heading).
@@ -693,7 +694,7 @@ branch: ${defaultBranch(root, { checkedOut: true })}
 # daily: /file-reports   a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 # labels:                for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file
 #   tests-failed: /plan-failures
-# reviews:               the reviews before a push: plan, code-review, codex, or a plugin skill; omit for all three, of which a small build runs plan alone
+# reviews:               the reviews before a push, any of plan, code-review, codex, result or a plugin skill. With no reviews key: plan, code-review, codex and result; the result review runs only where the plan asks for it by a line beginning "Result review:", and of the other three a small build runs the plan review alone
 #   - code-review
 # sensitive:             path globs where a change of any size gets every review, such as a schema or the code that reads or writes people's data
 #   - "prisma/**"

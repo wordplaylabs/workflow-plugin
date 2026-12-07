@@ -1965,6 +1965,31 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   did not make it; the plan review is already a fresh context per plan,
   so it gains the screenshots rather than a fourth review.
   plans/catch-inconsistent-ui-at-build.md.
+- `result-review` **A plan that asks for it by a `Result review` line
+  has its result judged last, by an agent given the plan and what a
+  person sees and never the diff; the planner writes the line for a new
+  feature, and what the plan itself chose is the owner's to keep or
+  change.** (Javi, 7 December) In one project a plan researched three
+  products that hide resolved comments, kept closed reports highlighted,
+  and was built so; three reviews passed it and the owner found it.
+  Each of those reads the diff. User acceptance testing is done last, by
+  the people who asked and not the builders, against what was asked and
+  without the code. People's expectations are set by the products they
+  already use (Nielsen's fourth heuristic, consistency and standards,
+  and Jakob's law), so the products a plan names are the measure. A
+  model praises its own work, and a separate evaluator is far easier to
+  tune to doubt; it is worth its cost only past what the builder does
+  well alone (Anthropic's harness post), hence new features and not
+  fixes. The author sorts the change (Fowler's Ship / Show / Ask) and a
+  command reads the sort, as `reviews-by-size`. Tried on that plan, a
+  reviewer told only to compare with the products missed the gap, and
+  one told that a difference the plan chose is still a finding found it
+  first. The plan review keeps the screenshots against the catalogue
+  (`screens-reviewed`). What the plan chose and a person meets in the
+  feature's ordinary use is put to the owner before a follow-up is
+  written; a rare one is named in the `Built:` message and goes to the
+  rare list, a plan only on his word (`findings-by-impact`).
+  plans/review-of-the-result.md.
 - `review-reads-the-plan` **Each review reads the plan's own commits,
   and a finding in code they did not change is left.** (Javi, 29
   November) On a topic's branch `origin/<branch>...HEAD` is every plan

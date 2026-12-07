@@ -3,8 +3,8 @@
 This repository is a Claude Code marketplace with two plugins. The
 research-writing skills are `plugins/writing` (six skills, no agents or
 hooks, which a project turns on). The workflow is `plugins/workflow`:
-the assistant, the planner, the executor, the maker, the reviewer and
-the cold reader (`agents/`), the plan queue, the turn audit, the
+the assistant, the planner, the executor, the maker, the reviewer, the
+result reviewer and the cold reader (`agents/`), the plan queue, the turn audit, the
 catalogue's edit-time hook, the project's tool denials and the plain-words check of every
 question to Javi (`scripts/`, run by `hooks/hooks.json`) and the
 install check (`scripts/install-check.mjs`, run from the manifest and by

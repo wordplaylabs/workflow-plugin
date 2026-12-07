@@ -8,7 +8,7 @@ own queue.
 
 | Kind | Form | Reviews | Catalogue watches | Plugins on | To reach the rest | Reading tools | Connectors |
 |---|---|---|---|---|---|---|---|
-| Web app or service | full | plan, code-review, codex | screens (`ui` globs of components and routes) | codex | `form: compact` for a day of quick fixes | none | its own deploy tools only |
+| Web app or service | full | plan, code-review, codex, result | screens (`ui` globs of components and routes) | codex | `form: compact` for a day of quick fixes | none | its own deploy tools only |
 | Paper | compact | writing:review, writing:proof | `.tex` and `.bib` files | writing | the full queue for a restructuring or a full copy edit | none | the research ones |
 | Talk | compact | none | slides (`tools` on the writing calls of the deck's server; `mcp` for its config) | writing | the full queue is not for talks | none | the research ones, and the deck's own when it is a connector |
 | Personal tool or script | full | code-review | nothing yet | none | `form: compact` when the changes get small | none | the ones for what it manages |
@@ -17,7 +17,7 @@ own queue.
 ## Why
 
 - **Web app or service**: changes reach people, so each is planned and
-  read by three reviews; the screens are where design decisions live.
+  read by its reviews; the screens are where design decisions live.
 - **Paper**: many small edits in one chat; the writing skills review
   meaning and proofs; a paper synced with Overleaf names no branch, so
   nothing is committed for the co-authors to see.

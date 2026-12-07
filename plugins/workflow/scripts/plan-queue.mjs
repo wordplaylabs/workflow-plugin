@@ -138,7 +138,7 @@ import {
 import { briefPaths, noteSeen, seenIn, seenOf } from "./seen.mjs";
 import { isDay, timesOf, timesWords } from "./times.mjs";
 import { nextReview, reviewDue, tokensOf, tokensWords } from "./tokens.mjs";
-import { reviewsOf, reviewsWords } from "./reviews.mjs";
+import { asksResult, reviewsOf, reviewsWords } from "./reviews.mjs";
 
 export { machine, owner };
 
@@ -6194,7 +6194,9 @@ export function roomIn(plans = [], number, path = "") {
  * when that is the queue's checkout or one of its worktrees; else in the
  * checkout. The `ui` and `sensitive` globs are the checkout's project file's
  * and that worktree's together, so a build that adds a glob is sorted by it
- * and none drops one; the `reviews` list stays the checkout's. `{ said, status }`; refusals are `main`'s.
+ * and none drops one; the `reviews` list stays the checkout's. The plan's
+ * `Result review:` line adds the result review (decisions.md#result-review).
+ * `{ said, status }`; refusals are `main`'s.
  */
 function reviewsCommand([start, plan]) {
   const here = (() => {
@@ -6223,6 +6225,9 @@ function reviewsCommand([start, plan]) {
     start,
     planText,
     project: { reviews: proj().reviews, ui: both("ui"), sensitive: both("sensitive") },
+    // The plan asks for the result review by a line above its first section
+    // (decisions.md#result-review); an unread plan asks for none.
+    asked: planText != null && asksResult(headOf(planText)),
   });
   return { said: reviewsWords(result, { start, plan: path }), status: 0 };
 }
@@ -14519,7 +14524,7 @@ plans check           lint the catalogues and the deny key the project file name
 plans hold <name> [--wait <minutes>] -- <command>   run a heavy step when a slot of <name> is free
 plans cost [--since yyyy-mm-dd] [<folder>]  what this queue's sessions cost, by agent, from their transcripts
 plans times [--since yyyy-mm-dd] [--until yyyy-mm-dd]  how long builds took from their Building line to their push, the last seven days by default
-plans reviews <start> <plan>   which reviews a build runs, given the commit the build began from and the plan's path: every review .claude/workflow.md names, or only the review against the plan when the build is small
+plans reviews <start> <plan>   which reviews a build runs, given the commit the build began from and the plan's path: every review .claude/workflow.md names, or only the review against the plan when the build is small; the result review only for a plan with a line beginning "Result review:"
 plans tokens [--since yyyy-mm-dd] [--until yyyy-mm-dd]  where this queue's tokens went, by kind and by agent, and the signals the weekly review watches, by default the week the last weekly review measured, or the last seven full days
 plans chat [--dry] [args...]  open the maker (compact) or the assistant here, with the project's mcp and inherits
 plans gh <args...>    gh as the project's own GitHub App (WORKFLOW_APP_ID, WORKFLOW_APP_KEY)

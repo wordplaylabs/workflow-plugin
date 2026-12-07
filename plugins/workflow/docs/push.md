@@ -40,6 +40,15 @@ the landing the agent file names.
       target, since with none the skill may read the whole branch.
    4. A plugin skill named (`writing:review`), invoked on the files of
       `git diff --name-only <start>...HEAD` after the plan review.
+   5. `result`, last and alone, once the other reviews' findings are
+      settled (below) and before step 3's suites, so they run once on
+      its fixes too; a screenshot a fix has changed since step 1 is
+      taken again first. `workflow:result-reviewer` with the plan's path,
+      each screenshot by path with what it shows, and the command that
+      opens the running result when **Before the push** gives one for a
+      review, else the words "There is no command to open the running
+      result."; nothing of the diff, the commits or the choices you made
+      while building.
    Then read them all. A finding in code the plan's commits did not
    change (its lines in no hunk of `git diff <start>...HEAD`, its
    scenario running through none of their changed lines, and no step of
@@ -54,6 +63,24 @@ the landing the agent file names.
    change; or **out of scope**, a "Needs a decision" item. A Critical or
    High finding you cannot refute is fixed or becomes an item, in code
    the plan did not change too.
+   Then `result`'s findings, each by how it ends. `Not as the plan
+   says`: fixed in the build, as a gap the plan review reports is, and
+   its screenshot taken again. `As the plan says`: never changed in the
+   build; a "Needs a decision" item that names the finding (`result
+   review R1, as the plan says`), what the person sees, the product and
+   the plan's reason, the options keep and change, and its size
+   (assistant or planner, under "After"), its `Impact:` line **loses
+   work** as "After" says, else **main path** when a person meets it in
+   the feature's ordinary use, else **rare**. `The plan does not say`:
+   decided by "A question is decided, not asked", a fault in what the
+   plan built fixed and anything wider an item. A finding that rests on
+   what a product does, where the plan's "Sources" do not say it, is a
+   claim: looked up by the `design-research` skill before it is fixed or
+   listed, and `not a finding` when the product does otherwise. Where
+   **Before the push** asks for screenshots, take one of each state
+   under `Not shown:`, look at it as step 1 says and fix what is wrong
+   in it; elsewhere the states are left. Nothing goes back to the
+   reviewer, which runs once a plan.
 3. The checks and suites **Before the push** names, in its order, once a
    plan. Report counts as they
    came, failures with their output. A failure in a file you did not
@@ -139,7 +166,7 @@ start, whose line "Built" gives.
   change said in a few sentences, no named rule reversed, no schema,
   privacy or new word) or **planner** (anything else; when unsure, the larger); an item from a review ends `Impact: <loses work | main path | rare>, <the scenario>.`, the scenario the input or state and what the person loses or cannot do: **loses work** (a person's data or work is lost, corrupted or exposed, however seldom), **main path** (something a person does in the ordinary way breaks), **rare** (anything else: odd timing, a failure elsewhere, an uncommon machine or input, wording, a nit), and a finding whose scenario you cannot state is **rare** (decisions.md#findings-by-impact), else `Needs a decision: nothing.`; then the line `plans reviews` printed, as it printed it; then `Codex review: <n> findings; fixed C1; not a
   bug C2 (<why>); out of scope C3 (Needs a decision); not this plan's
-  C4`, or `not run (<the script's reason>)`, or, when that line says the build is small and left Codex out, `Codex review: not run (a small build; the Reviews line in this section says why).`; then, when a review reported
+  C4`, or `not run (<the script's reason>)`, or, when that line says the build is small and left Codex out, `Codex review: not run (a small build; the Reviews line in this section says why).`; then, only when the `Reviews:` line names `result`, `Result review: as asked.`, or `Result review: <n> findings; fixed R1; Needs a decision R2 (as the plan says); not a finding R3 (<why>).`, or `Result review: not run (<why>).`; then, when a review reported
   any, `Not this plan's: <n> findings in code it did not change, left.`; then `Usage: <n> percent of the five-hour window`, from `usage.json` in the plugin's data directory, read at the plan's start and here. Take the
   Building line out.
 - **The plan is committed where `plans/` is kept in git**: once
@@ -178,7 +205,8 @@ start, whose line "Built" gives.
   <The landing line.> <What the project now does, as When … then ….> <What waits on the owner, or nothing.> <Each screenshot or file made for him, by path, with what it shows.>
   ```
 
-  To this project's `<Project> Assistant` on this machine by
+  What waits on the owner names each item a result review left `as the
+  plan says`. To this project's `<Project> Assistant` on this machine by
   `ListAgents`; with none, `plans start --agent assistant
   plans/<x>.md` opens it, or names the one open, and the message goes
   to it.

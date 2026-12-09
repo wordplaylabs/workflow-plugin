@@ -170,6 +170,11 @@ to a Claude session left out>
 own title included, and each
 main bullet under Changes that the body on GitHub does not hold word
 for word, by the `cold-read` skill's "A text posted on GitHub". The
+skill's one reader reads it; once a second person is on the pull
+request (the skill's "A second person reads it", which has you look at
+the page before the first round of each writing), its three read it in
+place of the one, in one round, since the description is then written
+again and read at its new lines. A pull request not yet opened has no second person. The
 fold, a commit's title, the owner's words and the lines this file
 gives are not read, so a description that gains only a folded line is
 sent unread, and the day's fixes description always is. A title the

@@ -22,8 +22,8 @@ path your agent file gives; the project file is the project's
 | the strings a person sees that a plan or a short plan adds or changes | its "The words" table, by "The strings a person sees" | none | three, on `fable`, `opus` and `sonnet`, three rounds at most |
 | a doc of the project that its own agents and contributors read | as the project file's paragraph on cold reading says (under any heading; a project file with no such paragraph has no doc read): whole, or the passages added or reworded | the files that paragraph names, or none | two, on `opus` and `fable`, two rounds at most |
 | a doc that paragraph names as one a user of the product reads | the same | the same | three, on `fable`, `opus` and `sonnet`, three rounds at most |
-| on GitHub, an issue's or a pull request's title and body, or a comment that answers nobody's, such as a review | its open copy (what a person sees without opening anything), by "A text posted on GitHub" | the files the project file's paragraph on cold reading names for a text on GitHub, else those it names as context for all its docs alike, else none; then, for a comment, the page it goes on (the issue or pull request, with the comments it answers), by "A text posted on GitHub" | three, on `fable`, `opus` and `sonnet`, three rounds at most |
-| on GitHub, a comment that answers a person, or lines added to the issue of rare cases (the standing issue titled "Rare cases the reviews left for later") | the same | the same | one, on `sonnet`, once |
+| on GitHub, an issue's or a pull request's title and body, or a comment that answers nobody's, such as a review, any of them on a page a second person reads (one other than the owner that the project file's **People** heading gives a login, on that page, by "A text posted on GitHub") | its open copy (what a person sees without opening anything), by "A text posted on GitHub" | the files the project file's paragraph on cold reading names for a text on GitHub, else those it names as context for all its docs alike, else none; then, for a comment, the page it goes on (the issue or pull request, with the comments it answers), by "A text posted on GitHub" | three, on `fable`, `opus` and `sonnet`: two rounds at most when the whole open copy is read, one round when only passages of it are (its new lines, by "A body written again") |
+| on GitHub, any other text: such a title and body or comment that no second person reads, a comment that answers a person, or lines added to the issue of rare cases (the standing issue titled "Rare cases the reviews left for later") | the same | the same | one, on `sonnet`, once |
 
 Nothing else is context: not the chat, not the code, not a file the
 text names outside its header, and not the handbook. A reader judges
@@ -93,6 +93,24 @@ the text is posted from. You have written the text by the plugin's
   project's `Check` of its file (the command the project file's
   **Issues** heading names), since a rewrite is new text. The agent
   that wrote the text has it read.
+- **A second person reads it** when the page the text is on shows one:
+  a person other than the owner whom the project file's **People**
+  heading gives a login in backticks, who opened that pull request or issue, is asked to review
+  it, has reviewed it or has commented on it. Read
+  the page once before the text's first round, as it then stands: for a pull request `gh pr view <n> --json
+  author,reviewRequests,reviews,comments --jq '[.author.login,
+  .reviewRequests[].login, .reviews[].author.login,
+  .comments[].author.login] | map(select(. != null)) | unique | .[]'`,
+  for an issue `gh issue view <n> --json author,comments --jq
+  '[.author.login, .comments[].author.login] | unique | .[]'`. When
+  one of the logins printed is one **People** gives a person other than
+  the owner, a second person
+  reads that page: its title, its body and each comment that answers
+  nobody's, as you write them there, are read by the table's three
+  readers, in place of the one. A pull request or an issue not yet made
+  has no page, and a project whose file gives no login has nobody to
+  match: in both, no second person reads, and the text you write has
+  the one reader.
 - **The open copy** is what the readers are given: the posted file's
   path with `.open.md` in place of `.md`. Its first line is `# <the
   title>` when you set or rewrite a title. Then the body as a person
@@ -218,8 +236,8 @@ round).
 
 ## When it stops
 
-- A plan, a short plan, a brief, a comment on GitHub that answers a
-  person or lines added to the issue of rare cases has one reader and one round. Fix
+- A plan, a short plan, a brief, a text on GitHub that no second
+  person reads, a comment on GitHub that answers a person or lines added to the issue of rare cases has one reader and one round. Fix
   what it flagged, by the rules of "A round" for one reader's flag,
   and rewrite any sentence its "In my words" gets wrong; then stop.
 - With two or three readers, two share a flag when they name the same
@@ -232,8 +250,10 @@ round).
   same models. A reader that has read the text is no longer cold, so
   none is sent the rewrite.
 - Two rounds at most, four readers, for a doc the project's own agents
-  read; three rounds, nine readers, for what a user reads and an issue, a
-  pull request or a comment that answers nobody's. After the
+  read; three rounds, nine readers, for what a user reads; for a title, body
+  or comment that answers nobody's on a page a second person reads, two rounds, six readers in all, when its
+  whole open copy is read, and one round, three readers, when only
+  passages are. After the
   last round allowed, fix what that round found by the rules of "A
   round", stop, and say the fix was not read again.
 

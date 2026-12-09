@@ -30,10 +30,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   by more readers the more people read it and the longer it lasts: a
   plan, a short plan or a brief by one, once; a project's own doc by
   two, two rounds at most; what a user reads by three, three rounds at
-  most; a text posted on GitHub by those three when everyone on the
-  project reads it and by one, once, when it answers a person. No
-  reader is given the handbook.** (Javi, 1 December, and the texts
-  posted on GitHub, 5 December) A writer
+  most; a text posted on GitHub by one, once, and by those three, two
+  rounds at most, only where a second person the project names reads
+  it. No reader is given the handbook.** (Javi, 1 December, the texts
+  posted on GitHub, 5 December, and one reader for most of them, 9
+  December) A writer
   cannot unknow what it knows, so its own reading finds nothing: the
   curse of knowledge (Camerer, Loewenstein and Weber, 1989; Pinker's The
   Sense of Style). The loop is Anthropic's evaluator-optimizer workflow,
@@ -94,9 +95,35 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   on what its reader knows is refused, and a reading never lengthens
   the text. The readers of a text posted on GitHub also report where it
   breaks the rules it is written by (`github-writing`).
+  In the week of 3 to 9 December one project's cold readers took 11.4%
+  of its dollars against a limit of 5%, 394 of them readers of texts on
+  GitHub, nine to nearly every writing of a pull request's description;
+  33 of 37 such readings went to the third round and 30 of those still
+  shared a flag in it, so a third round did not end the rewriting.
+  Javi, 9 December: one reader for most, and several rounds only for a
+  pull request he would have a second person review. In that project's
+  history those are the ones he asks that person to review on GitHub,
+  by hand, once it is open, 6 of about 120, and nothing written before
+  told them apart, neither a `Touches` line nor a comment on the plan's
+  issue. So the mark is what GitHub's page shows, read at each writing,
+  and a description written before he asks has had its one reader.
+  The owner is not a second person: he comments on the queue's pull
+  requests himself, so counting him would give most pages three
+  readers (the planner's check of the build). Two
+  rounds for a text read whole is a project's own doc's count;
+  passages, a few bullets, get one.
   plans/cold-reader-loop.md, plans/short-plan-one-read.md,
   plans/cold-reader-context.md, plans/cold-reader-context-follow-up.md,
-  plans/github-text-read-cold.md, plans/github-writing-short.md.
+  plans/github-text-read-cold.md, plans/github-writing-short.md,
+  plans/cold-readers-scaled.md.
+  - ~~What an agent writes for another to read is read cold, by more
+    readers the more people read it and the longer it lasts: a plan, a
+    short plan or a brief by one, once; a project's own doc by two, two
+    rounds at most; what a user reads by three, three rounds at most; a
+    text posted on GitHub by those three when everyone on the project
+    reads it and by one, once, when it answers a person. No reader is
+    given the handbook.~~ (Javi, 1 December, and the texts posted on
+    GitHub, 5 December)
   - ~~What an agent writes for another to read is read cold, by more
     readers the more people read it and the longer it lasts: a plan, a
     short plan or a brief by one, once; a project's own doc by two, two

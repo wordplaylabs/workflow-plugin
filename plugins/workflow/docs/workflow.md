@@ -188,10 +188,17 @@ names as a user's): three readers, on `fable`, `opus` and `sonnet`,
 three rounds at most; they screen the words and do not stand in for a
 test with users. A text posted on GitHub for people to read is read
 before it is posted, its title and what is outside a collapsed block,
-the writer's own words only: by those three readers when it is an
-issue, a pull request or a comment that answers nobody's, by one reader
-on `sonnet`, once, when it answers a person or adds lines to the
-standing issue of rare cases; a comment's readers are
+the writer's own words only: by one reader on `sonnet`, once; by those
+three readers, in place of the one, only when a second person reads
+the page it is on and the text is that issue's title and body, that
+pull request's title and description or a comment on that issue or
+pull request that answers nobody's, lines added to the issue of rare
+cases keeping the one; a second person is anyone other than the owner whom the
+project file's **People** heading gives a login, who opened that issue or
+pull request, is asked to review it, has reviewed it or has commented
+on it; those three read in two rounds at
+most when the text is read whole and one when only passages of it
+are; a comment's readers are
 given the issue or pull request it goes on, a flag on what its reader
 knows is refused, no definition is added and the text is never longer
 after its reading; the readers of any text on GitHub also report each

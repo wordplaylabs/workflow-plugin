@@ -5742,7 +5742,7 @@ describe("what an agent writes for another to read is read cold", () => {
     const text = flat(skill);
     expect(skill).toMatch(/^name: cold-read$/m);
     expect(text).toContain(
-      "three rounds, nine readers, for what a user reads and an issue, a pull request or a comment that answers nobody's.",
+      "three rounds, nine readers, for what a user reads; for a title, body or comment that answers nobody's on a page a second person reads, two rounds, six readers in all, when its whole open copy is read, and one round, three readers, when only passages are.",
     );
     expect(text).toContain("A round in which no two readers share a flag is the last");
     expect(text).toContain("new readers on the same models");
@@ -5835,7 +5835,7 @@ describe("what an agent writes for another to read is read cold", () => {
   it("the catalogue has the read-cold entry, and one-thread names it", () => {
     const decisions = flat(read("docs/decisions.md"));
     expect(decisions).toContain(
-      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most; a text posted on GitHub by those three when everyone on the project reads it and by one, once, when it answers a person. No reader is given the handbook.** (Javi, 1 December, and the texts posted on GitHub, 5 December)",
+      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most; a text posted on GitHub by one, once, and by those three, two rounds at most, only where a second person the project names reads it. No reader is given the handbook.** (Javi, 1 December, the texts posted on GitHub, 5 December, and one reader for most of them, 9 December)",
     );
     expect(decisions).toContain(
       "Once: a model's revision gains in its first step and little after (arXiv 2607.28908).",
@@ -5859,7 +5859,7 @@ describe("what an agent writes for another to read is read cold", () => {
     );
     const stops = flat(/^## When it stops\n([\s\S]*?)(?=^## )/m.exec(skill)![1]).trim();
     expect(stops).toMatch(
-      /^- A plan, a short plan, a brief, a comment on GitHub that answers a person or lines added to the issue of rare cases has one reader and one round\. Fix what it flagged, by the rules of "A round" for one reader's flag, and rewrite any sentence its "In my words" gets wrong; then stop\. /,
+      /^- A plan, a short plan, a brief, a text on GitHub that no second person reads, a comment on GitHub that answers a person or lines added to the issue of rare cases has one reader and one round\. Fix what it flagged, by the rules of "A round" for one reader's flag, and rewrite any sentence its "In my words" gets wrong; then stop\. /,
     );
     expect(stops).toContain(
       "Two rounds at most, four readers, for a doc the project's own agents read;",
@@ -6007,10 +6007,10 @@ describe("what an agent writes for another to read is read cold", () => {
     );
     const stops = flat(/^## When it stops\n([\s\S]*?)(?=^## )/m.exec(skill)![1]).trim();
     expect(stops).toMatch(
-      /^- A plan, a short plan, a brief, a comment on GitHub that answers a person or lines added to the issue of rare cases has one reader and one round\. Fix what it flagged, by the rules of "A round" for one reader's flag, and rewrite any sentence its "In my words" gets wrong; then stop\. /,
+      /^- A plan, a short plan, a brief, a text on GitHub that no second person reads, a comment on GitHub that answers a person or lines added to the issue of rare cases has one reader and one round\. Fix what it flagged, by the rules of "A round" for one reader's flag, and rewrite any sentence its "In my words" gets wrong; then stop\. /,
     );
     expect(stops).toContain(
-      "Two rounds at most, four readers, for a doc the project's own agents read; three rounds, nine readers, for what a user reads and an issue, a pull request or a comment that answers nobody's.",
+      "Two rounds at most, four readers, for a doc the project's own agents read; three rounds, nine readers, for what a user reads; for a title, body or comment that answers nobody's on a page a second person reads, two rounds, six readers in all, when its whole open copy is read, and one round, three readers, when only passages are.",
     );
     expect(text).toContain(
       'With one reader the line is `1 round, 1 reader. Fixed: <"<word>", … | nothing>. Left as written: <"<word>" (<why>), … | nothing>.`',
@@ -6029,7 +6029,7 @@ describe("what an agent writes for another to read is read cold", () => {
     expect(rule).toContain("A project's docs are read cold only when its project file names them,");
     expect(read("agents/cold-reader.md")).toMatch(/^description: .*Used one to four at a time/m);
     expect(flat(read("docs/decisions.md"))).toContain(
-      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most; a text posted on GitHub by those three when everyone on the project reads it and by one, once, when it answers a person. No reader is given the handbook.** (Javi, 1 December, and the texts posted on GitHub, 5 December)",
+      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most; a text posted on GitHub by one, once, and by those three, two rounds at most, only where a second person the project names reads it. No reader is given the handbook.** (Javi, 1 December, the texts posted on GitHub, 5 December, and one reader for most of them, 9 December)",
     );
     const project = readFileSync(new URL("../.claude/workflow.md", import.meta.url), "utf8");
     expect(flat(project)).toContain(
@@ -6049,20 +6049,65 @@ describe("what an agent writes for another to read is read cold", () => {
     );
   });
 
+  it("a text on GitHub has one reader unless a second person reads it", () => {
+    const skill = read("skills/cold-read/SKILL.md");
+    const rows = skill.split("\n");
+    expect(
+      rows.find((row) =>
+        row.startsWith(
+          "| on GitHub, an issue's or a pull request's title and body, or a comment that answers nobody's, such as a review, any of them on a page a second person reads (one other than the owner that the project file's **People** heading gives a login, on that page, by \"A text posted on GitHub\") |",
+        ),
+      ),
+    ).toMatch(
+      /\| three, on `fable`, `opus` and `sonnet`: two rounds at most when the whole open copy is read, one round when only passages of it are/,
+    );
+    expect(
+      rows.find((row) =>
+        row.startsWith(
+          "| on GitHub, any other text: such a title and body or comment that no second person reads,",
+        ),
+      ),
+    ).toMatch(/\| one, on `sonnet`, once \|$/);
+    const github = flat(/^## A text posted on GitHub\n([\s\S]*?)(?=^## )/m.exec(skill)![1]);
+    expect(github).toContain(
+      "- **A second person reads it** when the page the text is on shows one:",
+    );
+    expect(github).toContain(
+      "`gh pr view <n> --json author,reviewRequests,reviews,comments --jq '[.author.login, .reviewRequests[].login, .reviews[].author.login, .comments[].author.login] | map(select(. != null)) | unique | .[]'`",
+    );
+    expect(github).toContain(
+      "`gh issue view <n> --json author,comments --jq '[.author.login, .comments[].author.login] | unique | .[]'`",
+    );
+    expect(flat(read("docs/github.md"))).toContain('"A second person reads it"');
+    expect(flat(read("docs/description.md"))).toContain('"A second person reads it"');
+    expect(flat(read("docs/workflow.md"))).toContain(
+      "A text posted on GitHub for people to read is read before it is posted, its title and what is outside a collapsed block, the writer's own words only: by one reader on `sonnet`, once; by those three readers, in place of the one, only when a second person reads the page it is on and the text is that issue's title and body, that pull request's title and description or a comment on that issue or pull request that answers nobody's, lines added to the issue of rare cases keeping the one; a second person is anyone other than the owner whom the project file's **People** heading gives a login, who opened that issue or pull request, is asked to review it, has reviewed it or has commented on it; those three read in two rounds at most when the text is read whole and one when only passages of it are;",
+    );
+    const decisions = flat(read("docs/decisions.md"));
+    expect(decisions).toContain(
+      "a text posted on GitHub by one, once, and by those three, two rounds at most, only where a second person the project names reads it.",
+    );
+    expect(decisions).toContain(
+      "- ~~What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most; a text posted on GitHub by those three when everyone on the project reads it and by one, once, when it answers a person. No reader is given the handbook.~~ (Javi, 1 December, and the texts posted on GitHub, 5 December)",
+    );
+  });
+
   it("a text posted on GitHub is read cold before it is posted", () => {
     const skill = read("skills/cold-read/SKILL.md");
     const rows = skill.split("\n");
     expect(
       rows.find((row) =>
         row.startsWith(
-          "| on GitHub, an issue's or a pull request's title and body, or a comment that answers nobody's, such as a review |",
+          "| on GitHub, an issue's or a pull request's title and body, or a comment that answers nobody's, such as a review, any of them on a page a second person reads (one other than the owner that the project file's **People** heading gives a login, on that page, by \"A text posted on GitHub\") |",
         ),
       ),
-    ).toMatch(/\| three, on `fable`, `opus` and `sonnet`, three rounds at most \|$/);
+    ).toMatch(
+      /\| three, on `fable`, `opus` and `sonnet`: two rounds at most when the whole open copy is read, one round when only passages of it are \(its new lines, by "A body written again"\) \|$/,
+    );
     expect(
       rows.find((row) =>
         row.startsWith(
-          "| on GitHub, a comment that answers a person, or lines added to the issue of rare cases",
+          "| on GitHub, any other text: such a title and body or comment that no second person reads, a comment that answers a person, or lines added to the issue of rare cases",
         ),
       ),
     ).toMatch(/\| one, on `sonnet`, once \|$/);
@@ -6104,7 +6149,7 @@ describe("what an agent writes for another to read is read cold", () => {
       flat(read("docs/workflow.md")),
     )![0];
     expect(rule).toContain(
-      "A text posted on GitHub for people to read is read before it is posted, its title and what is outside a collapsed block, the writer's own words only: by those three readers when it is an issue, a pull request or a comment that answers nobody's, by one reader on `sonnet`, once, when it answers a person",
+      "A text posted on GitHub for people to read is read before it is posted, its title and what is outside a collapsed block, the writer's own words only: by one reader on `sonnet`, once; by those three readers, in place of the one, only when a second person reads the page it is on and the text is that issue's title and body, that pull request's title and description or a comment on that issue or pull request that answers nobody's, lines added to the issue of rare cases keeping the one; a second person is anyone other than the owner whom the project file's **People** heading gives a login, who opened that issue or pull request, is asked to review it, has reviewed it or has commented on it; those three read in two rounds at most when the text is read whole and one when only passages of it are;",
     );
     expect(rule).toContain("no definition is added and the text is never longer after its reading");
     expect(rule).toContain("a line of `plans/github/read-cold.md`, never in the text.");
@@ -6113,7 +6158,7 @@ describe("what an agent writes for another to read is read cold", () => {
     );
     const decisions = flat(read("docs/decisions.md"));
     expect(decisions).toContain(
-      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most; a text posted on GitHub by those three when everyone on the project reads it and by one, once, when it answers a person. No reader is given the handbook.** (Javi, 1 December, and the texts posted on GitHub, 5 December)",
+      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most; a text posted on GitHub by one, once, and by those three, two rounds at most, only where a second person the project names reads it. No reader is given the handbook.** (Javi, 1 December, the texts posted on GitHub, 5 December, and one reader for most of them, 9 December)",
     );
     expect(decisions).toContain(
       "- ~~What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most. No reader is given the handbook.~~ (Javi, 1 December)",

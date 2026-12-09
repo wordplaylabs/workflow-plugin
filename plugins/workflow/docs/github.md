@@ -15,10 +15,15 @@ comment names `github-writing.md` after "Read with", as `the plugin's
 docs/github-writing.md ("The rules", "<the kind's heading>")`.
 
 A text posted here for people to read is read cold before it is
-posted, by the `cold-read` skill's "A text posted on GitHub": an
-issue's title and body by the skill's three readers; by its one reader, the
-issue of rare cases ("Rare cases the reviews left for later", below),
-when it is made and when lines are added to it, and each comment that answers a person: an answer
+posted, by the `cold-read` skill's "A text posted on GitHub": every
+text by the skill's one reader, except on a page a second person reads
+(that section's "A second person reads it"): there the page's title
+and body and each comment that answers nobody's are read by the
+skill's three in place of the one. An issue
+you make has no page yet, so its title and body take the one reader;
+so do the issue of rare cases ("Rare cases the reviews left for
+later", below), when it is made and when lines are added to it, and
+each comment that answers a person: an answer
 or a question asked back on an event (a comment or other thing the
 app's webhook brings from GitHub), an `On it:` line (the one-line
 reply that says a person's task was taken), and the lines that tell

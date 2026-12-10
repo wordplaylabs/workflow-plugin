@@ -6506,6 +6506,29 @@ describe("the token review in the docs", () => {
     );
   });
 
+  // plans/workflow-tuned-from-all-projects.md, part 6.
+  it("the handbook, the catalogue and the assistant's steps say how every project's numbers are compared", () => {
+    const flat = (path: string) => read(path).replace(/\s+/g, " ");
+    expect(flat("docs/handing-on.md")).toContain(
+      "**What the projects show.** When `<the owner>` asks what the projects' builds show, or what to tune in this project, run `plans numbers` and answer from its lines in plain words. In the project whose repository is the workflow plugin's: each project's cost of a built plan beside the others' and all together, and each line that ends \"the fix would be in the workflow plugin\", with the one change to the plugin you would make for it and the rule of the handbook it changes. In any other project: this project's numbers beside all together, and each line that names this project's setup, with the change that line's last sentence points at: to `.claude/workflow.md`, to the connectors and plugins kept, or to `CLAUDE.md` and the notes its agents keep. Ask once for each change whether to have it planned: a brief through `/workflow:change` for the plugin, this project's own brief for its setup. From a line that says it is too early, or that one project alone measured a number, propose nothing. When `plans numbers` says only this machine's projects are compared, tell him so.",
+    );
+    const handbook = flat("docs/workflow.md");
+    for (const sentence of [
+      "**What every project shows changes the plugin; what one shows changes its setup.**",
+      "the plugin sends nothing and names no server.",
+      "A limit of `plans tokens` past in every project judged points at the workflow, so the fix is in the plugin; past in some only, at what those projects set up differently, so the fix is in their setup.",
+      "(decisions.md#numbers-compared)",
+    ])
+      expect(handbook).toContain(sentence);
+    const catalogue = flat("docs/decisions.md");
+    expect(catalogue).toContain(
+      "- `numbers-compared` **Every project writes its weekly numbers to one folder that the owner's own sync carries, and a number past its limit in every project is the plugin's to fix, in one project that project's.** (Javi, 10 December)",
+    );
+    expect(catalogue).toContain(
+      "`plans numbers` shows each limit against every project's weeks (`numbers-compared`).",
+    );
+  });
+
   // plans/bot-issue-prompts-assistant.md, part 5.
   it("the handbook, the catalogue and the assistant's steps say a label's prompt", () => {
     const flat = (path: string) => read(path).replace(/\s+/g, " ");

@@ -24,6 +24,10 @@ const PICTURE = 6000;
 /** A session of this many turns or fewer that wrote no Building line built nothing. */
 const SHORT = 15;
 
+/** What moves the first turn and what a chat loads at its start: the same parts of a setup. */
+const LOADED_AT_START =
+  "the connectors (outside services its chats can call) and the plugins it keeps on, both of which the command /workflow:setup lists, and the length of its CLAUDE.md (the instructions every chat reads at its start) and of the list of notes its agents keep from one chat to the next";
+
 /**
  * The eleven signals, in the report's order, each with its limit, set from the
  * week of 26 November to 2 December 2026 (the number beside each is that
@@ -31,7 +35,9 @@ const SHORT = 15;
  * other a ceiling; `about` when the number is counted from characters;
  * `where` the fix's place, `plugin` or `setup`; `tested` null until a trial's
  * result settles the limit, then `{ by: "<part>", day, said }`, set by the plan
- * that reads it (decisions.md#worth-by-trial).
+ * that reads it (decisions.md#worth-by-trial); `setup`, what in a project's
+ * setup moves the number, which `plans numbers` names when the number is past
+ * its limit in some projects only (decisions.md#numbers-compared).
  */
 export const SIGNALS = [
   // 15.9%, 13.2%.
@@ -42,6 +48,8 @@ export const SIGNALS = [
     limit: 12,
     where: "plugin",
     tested: null,
+    setup:
+      'which reviews its builds get (a review is a check of a build by another agent; the lines "reviews" and "sensitive" of .claude/workflow.md choose the reviews), and how many lines of code one plan changes',
   },
   // About 9.8%, 9.7%, the tool names counted as JSON at every announcement;
   // this plugin's week measured again on 3 December, the names and the
@@ -54,6 +62,7 @@ export const SIGNALS = [
     limit: 5,
     where: "setup",
     tested: null,
+    setup: LOADED_AT_START,
     about: true,
   },
   // 8.0%, 8.4%.
@@ -64,6 +73,7 @@ export const SIGNALS = [
     limit: 6,
     where: "plugin",
     tested: null,
+    setup: 'what its .claude/workflow.md, under "After the push", asks an executor to do',
   },
   // 1.06, 1.06, as tool calls. Counted as commands since 4 December: 2.40
   // for a second project's week of 27 November, 1.08 as calls there; the
@@ -83,6 +93,8 @@ export const SIGNALS = [
     atLeast: true,
     where: "plugin",
     tested: null,
+    setup:
+      'the places where its .claude/workflow.md, under "While working", asks for a command to be run alone and not joined with other commands on one line',
   },
   // 2.0, 0.7.
   {
@@ -92,6 +104,8 @@ export const SIGNALS = [
     limit: 1,
     where: "setup",
     tested: null,
+    setup:
+      "its tests and other commands whose output is long; a command can be made to print its failures only",
   },
   // About 2.9%, 1.2%.
   {
@@ -101,6 +115,7 @@ export const SIGNALS = [
     limit: 1,
     where: "plugin",
     tested: null,
+    setup: "how many plans wait to be built there at one time",
     about: true,
   },
   // 3.5%, 8.4% (three models a text until 1 December).
@@ -111,6 +126,7 @@ export const SIGNALS = [
     limit: 5,
     where: "plugin",
     tested: null,
+    setup: "which docs its .claude/workflow.md asks to have read by agents that know nothing else",
   },
   // 2.5%, 0.1%.
   {
@@ -120,6 +136,8 @@ export const SIGNALS = [
     limit: 2,
     where: "plugin",
     tested: null,
+    setup:
+      'the line "executors" of its .claude/workflow.md, which sets the most executors it runs at once: more of them than there are plans waiting leaves executors with nothing to build',
   },
   // 3.8%, 1.0%.
   {
@@ -129,6 +147,8 @@ export const SIGNALS = [
     limit: 3,
     where: "plugin",
     tested: null,
+    setup:
+      "tests or waits that leave a chat with nothing to do for over an hour: once the hour has passed, everything the chat has read so far is paid for again",
   },
   // None yet.
   {
@@ -149,6 +169,7 @@ export const SIGNALS = [
     limit: 40_000,
     where: "setup",
     tested: null,
+    setup: LOADED_AT_START,
   },
 ];
 
@@ -609,7 +630,7 @@ export function subKind(meta) {
  * included, in the transcripts of `dirs` (`*.jsonl`, and each session's
  * `<id>/subagents/agent-*.jsonl`, a subagent counted with the agent that
  * started it): `{ since, until, transcripts, total, kinds, agents, pushed,
- * planned, build, plan, signals, pauses, compactions, warm }`, `signals` each
+ * planned, build, plan, signals, counts, pauses, compactions, warm }`, `signals` each
  * signal's number but the last, which needs the review before (`signalsOf`);
  * the last three by agent, each `{ n, cost }` (`priced`'s). `since` is seven days
  * before `now`'s day by default, `until` the day before it.
@@ -743,6 +764,9 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
     build: pushed.size ? agents.executor / pushed.size : 0,
     plan: planned.size ? agents.planner / planned.size : 0,
     signals,
+    // The two sums the `commands` signal is divided from, so weeks and
+    // projects can be added (decisions.md#numbers-compared).
+    counts: { commands: sum(executors, (r) => r.commands), withCalls },
     pauses: byAgent("pauses"),
     compactions: byAgent("compactions"),
     warm: byAgent("warm"),
@@ -764,6 +788,15 @@ const measured = (value) =>
   );
 
 /**
+ * Whether a signal's number is past its limit: below it for a floor
+ * (`atLeast`), above it for any other; for `firstTurn`, either agent's. A
+ * number not measured is not past it.
+ */
+export function pastLimit(signal, value) {
+  return measured(value).some((n) => (signal.atLeast ? n < signal.limit : n > signal.limit));
+}
+
+/**
  * Each signal's number and whether it is flagged: `[{ key, value, flagged }]`
  * in `SIGNALS`' order, the last against `before`'s cost to build a plan (a
  * review's numbers, or none). A number not measured is not flagged.
@@ -773,10 +806,7 @@ export function signalsOf(numbers, before = null) {
     before?.build && numbers.build ? (100 * (numbers.build - before.build)) / before.build : null;
   return SIGNALS.map((signal) => {
     const value = signal.key === "buildChange" ? change : numbers.signals[signal.key];
-    const flagged = measured(value).some((n) =>
-      signal.atLeast ? n < signal.limit : n > signal.limit,
-    );
-    return { key: signal.key, value, flagged };
+    return { key: signal.key, value, flagged: pastLimit(signal, value) };
   });
 }
 

@@ -1371,6 +1371,25 @@ tested; a later plan marks a limit tested only once a finished trial's
 result has settled it.
 (decisions.md#worth-by-trial)
 
+**What every project shows changes the plugin; what one shows changes
+its setup.** Once a week each project writes the numbers of `plans
+tokens`, `plans times`, `plans cost` and `plans worth`, with the dates
+they cover and the project's and machine's names, and no text of the
+project, to `~/.claude/workflow-numbers/mine/<project>/<machine>.json`.
+A program the owner sets up to copy files across machines brings
+every machine's files to `~/.claude/workflow-numbers/all/`; the plugin
+sends nothing and names no server. `plans numbers` compares every
+project's last four weeks; a project is judged once it has two weeks.
+A limit of `plans tokens` past in every project judged points at the
+workflow, so the fix is in the plugin; past in some only, at what
+those projects set up differently, so the fix is in their setup. With
+fewer than two projects measuring a number, or fewer than two judged,
+no fix is named for it. The figure for all projects together weighs
+each by its dollars, so it follows the biggest spender, and gives no
+verdict. Two projects' builds under a trial of one review are added
+into one result, beside each one's counts.
+(decisions.md#numbers-compared)
+
 **The turn audit** (`scripts/turn-audit.mjs`): once per turn, a session
 that changed more than one file says at its Stop why each was needed,
 and "The audit's checks" apply where the project names `ui` and its

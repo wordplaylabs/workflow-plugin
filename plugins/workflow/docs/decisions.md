@@ -1456,10 +1456,12 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   2.40, so the limit is 2.8, a tenth fewer turns as before. None of the
   eleven limits rests on a trial yet: each is marked not yet tested
   (`worth-by-trial`), and idle chats and context paid for again are
-  spend no build uses.
+  spend no build uses. `plans numbers` shows each limit against every
+  project's weeks (`numbers-compared`).
   plans/token-efficiency-review.md, plans/connectors-by-agent.md,
   plans/executor-fuller-turns.md, plans/executor-turns-fuller-still.md,
-  plans/token-limits-tested.md, plans/commands-limit-recounted.md.
+  plans/token-limits-tested.md, plans/commands-limit-recounted.md,
+  plans/workflow-tuned-from-all-projects.md.
 - `listing-given-once` **The prompt hook gives the queue's listing
   whole once a session, then only the lines that changed.** (Javi, 3
   December) The listing, about 1,900 tokens, was 2.6 percent of the
@@ -2205,6 +2207,34 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   arxiv.org/abs/2305.16459, arxiv.org/abs/2509.18361,
   dora.dev/guides/dora-metrics/history, Newcombe, Statistics in Medicine
   17 (1998), 873-890. plans/token-limits-tested.md.
+- `numbers-compared` **Every project writes its weekly numbers to one
+  folder that the owner's own sync carries, and a number past its limit
+  in every project is the plugin's to fix, in one project that
+  project's.** (Javi, 10 December) He asked for every project's numbers
+  brought together, so that what shows in all of them changes the
+  plugin and what shows in one tunes that project's setup. Each project
+  writes its own numbers once a week, with no model call, and the
+  comparison is made where it is read, as Claude Code's own usage
+  monitoring has every machine export its numbers to one store. The
+  store is his home lab's server, over the pairing its chat sync already
+  has (Javi, 10 December); the plugin names no lab and sends nothing
+  (`public-names-no-project`), so it keeps one folder,
+  `~/.claude/workflow-numbers`, which the lab's uploader carries both
+  ways, and the projects of one machine are compared with nothing
+  synced. A number past its limit in every project points at the
+  workflow; past it in some projects only, at what those set up
+  differently: Shewhart's and Deming's rule, a cause common to all fixed
+  in the system, a special cause where it arose. A project is judged
+  only once two of its weeks count, since acting on noise makes results
+  worse. All projects together add dollars, so the largest project leads
+  that number ($3,020 against this plugin's $387 in the week of 3
+  December), and the verdict is taken project by project (Simpson's
+  paradox). A trial of the same review in two projects has its builds
+  added together and is answered sooner: the lot halves each project's
+  builds alike, and the counts by project stand beside the sum.
+  code.claude.com/docs/en/monitoring-usage, deming.org/?p=5858,
+  sjsu.edu/faculty/gerstman/StatPrimer/stratified.PDF.
+  plans/workflow-tuned-from-all-projects.md.
 - `turn-audit` **The turn audit asks once per turn why each file was
   needed and where the decision went.** (Javi, 27 October) A turn that
   changed what a person sees and recorded nothing is how a catalogue

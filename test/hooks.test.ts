@@ -35,6 +35,13 @@ import {
 import { armOf } from "../plugins/workflow/scripts/reviews.mjs";
 import { recordBuilds, sureOf, worthWords } from "../plugins/workflow/scripts/worth.mjs";
 import {
+  keepPool,
+  numbersWords,
+  poolFile,
+  poolOf,
+  readPool,
+} from "../plugins/workflow/scripts/pool.mjs";
+import {
   listToJudge,
   recordTool,
   shellWrites,
@@ -22911,6 +22918,375 @@ describe("several executors build at once", () => {
     );
   });
 
+  /** A week's numbers as the weekly review keeps them, with what `poolFile` adds. */
+  const poolWeek = (
+    until: string,
+    signals: Record<string, unknown> = {},
+    { total = 100, pushed = 2, planned = 1, counts = { commands: 30, withCalls: 10 } } = {},
+  ) => ({
+    since: until,
+    until,
+    numbers: {
+      total,
+      pushed,
+      planned,
+      agents: { executor: total / 2, planner: total / 4, assistant: total / 4 },
+      counts,
+      signals: {
+        reviews: 5,
+        start: 3,
+        afterPush: 2,
+        commands: 3,
+        long: 0.5,
+        listing: 0.5,
+        coldReaders: 2,
+        idle: 1,
+        rewrites: 1,
+        firstTurn: { executor: 30_000, planner: 30_000 },
+        ...signals,
+      },
+    },
+    flags: [],
+    times: { started: 2, pushed: 2, minutes: [30, 40], shell: 600_000, total: 4_200_000 },
+    chats: { executor: { sessions: 2, turns: 50 }, planner: { sessions: 1, turns: 20 } },
+  });
+  const poolNow = new Date(2026, 11, 10, 12).getTime();
+  const poolFileOf = (project: string, machine: string, weeks: object[], extra: object = {}) => ({
+    v: 1,
+    project,
+    machine,
+    at: poolNow,
+    weeks,
+    builds: [],
+    trial: null,
+    ...extra,
+  });
+  const numbersOf = (files: object[], fetched: number | null = poolNow) =>
+    numbersWords(poolOf(files, { now: poolNow, project: "Alpha" }), {
+      fetched,
+      owner: "Javi",
+      now: poolNow,
+    });
+  const lineOf = (lines: string[], key: string) => {
+    const name = SIGNALS.find((one) => one.key === key)?.name as string;
+    return lines.find((line) => line.startsWith(`${name}:`)) as string;
+  };
+
+  it("plans numbers: the file a project sends holds its weeks, times, chats and builds, and no plan's path", () => {
+    const base = temp("numbers-file-");
+    const folder = join(base, "projects", "here");
+    mkdirSync(join(base, ".claude"), { recursive: true });
+    tokensLog(join(folder, "ex.jsonl"), [
+      { type: "agent-setting", agentSetting: "workflow:executor" },
+      turnAt("e1", "2026-12-01T10:00:00Z", { cache_creation_input_tokens: 100_000 }),
+      turnAt("e2", "2026-12-01T10:05:00Z", { cache_read_input_tokens: 100_000 }, [
+        {
+          type: "tool_use",
+          id: "t1",
+          name: "Edit",
+          input: {
+            file_path: "/x/plans/secret-fixture-plan.md",
+            old_string: "# A\n",
+            new_string: "# A\n\n## Building, 1 December 2026, session ex\n",
+          },
+        },
+      ]),
+      resultAt("2026-12-01T10:05:01Z", "t1", "ok"),
+      turnAt("e3", "2026-12-01T10:35:00Z", { cache_read_input_tokens: 100_000 }, [
+        {
+          type: "tool_use",
+          id: "t2",
+          name: "Bash",
+          input: { command: "git push origin HEAD:test" },
+        },
+      ]),
+      resultAt("2026-12-01T10:35:01Z", "t2", "abc..def  HEAD -> test"),
+    ]);
+    writeFileSync(
+      join(base, ".claude", "tokens.json"),
+      JSON.stringify({
+        reviews: [{ at: poolNow, ...poolWeek("2026-12-07"), since: "2026-12-01" }],
+      }),
+    );
+    writeFileSync(
+      join(base, ".claude", "builds.json"),
+      JSON.stringify({
+        at: poolNow,
+        builds: {
+          "plans/secret-fixture-plan.md": {
+            plan: "plans/secret-fixture-plan.md",
+            built: "2026-12-01",
+            back: [{ by: "owner", plan: "plans/secret-fixture-plan-2.md", day: "2026-12-02" }],
+            cost: { all: 3 },
+          },
+        },
+      }),
+    );
+    const file = poolFile({
+      root: base,
+      dirs: [folder],
+      now: poolNow,
+      project: "Alpha",
+      machine: "one",
+      trial: { part: "codex", until: "2027-01-31" },
+    });
+    expect(JSON.stringify(file)).not.toContain("secret-fixture-plan");
+    expect(file).toMatchObject({ v: 1, project: "Alpha", machine: "one", at: poolNow });
+    expect(file.trial).toEqual({ part: "codex", until: "2027-01-31" });
+    expect(file.weeks).toHaveLength(1);
+    expect(file.weeks[0]).toMatchObject({ since: "2026-12-01", until: "2026-12-07" });
+    expect(file.weeks[0].times).toMatchObject({ started: 1, pushed: 1, minutes: [30] });
+    expect(file.weeks[0].chats.executor).toMatchObject({ sessions: 1, turns: 3 });
+    expect(file.builds).toEqual([
+      { built: "2026-12-01", back: [{ by: "owner", day: "2026-12-02" }], cost: { all: 3 } },
+    ]);
+    // Sent once, a week's times and chats come from the file last written, its chat logs gone.
+    rmSync(folder, { recursive: true, force: true });
+    const again = poolFile({
+      root: base,
+      dirs: [folder],
+      last: file,
+      now: poolNow,
+      project: "Alpha",
+      machine: "one",
+    });
+    expect(again.weeks[0].times).toEqual(file.weeks[0].times);
+    expect(again.weeks[0].chats).toEqual(file.weeks[0].chats);
+  });
+
+  it("plans numbers keeps a project's file in the folder, its names cleaned and its size bounded", () => {
+    const dir = join(temp("numbers-keep-"), "workflow-numbers");
+    const file = poolFileOf("Alpha", "one", [poolWeek("2026-12-07")]);
+    // A first write makes the folders.
+    const first = keepPool({ file, dir });
+    expect(first).toEqual({ path: join(dir, "mine", "alpha", "one.json"), written: true });
+    expect(JSON.parse(readFileSync(first.path, "utf8"))).toEqual(file);
+    // Equal but for `at`: not written again.
+    expect(keepPool({ file: { ...file, at: poolNow + 1000 }, dir }).written).toBe(false);
+    expect(JSON.parse(readFileSync(first.path, "utf8")).at).toBe(poolNow);
+    // Names cleaned as the sync carries them.
+    const long = "m".repeat(120);
+    const odd = keepPool({ file: poolFileOf(".My Project!", long, []), dir });
+    expect(odd.path).toBe(join(dir, "mine", "my-project-", `${"m".repeat(95)}.json`));
+    // Over 4,000,000 bytes, the oldest builds are left out until it fits.
+    const builds = Array.from({ length: 5000 }, (_, i) => ({
+      built: `2026-${String(i).padStart(5, "0")}`,
+      note: "x".repeat(1000),
+    })).reverse();
+    const big = keepPool({ file: poolFileOf("Big", "one", [], { builds }), dir });
+    const kept = readFileSync(big.path, "utf8");
+    expect(Buffer.byteLength(kept)).toBeLessThanOrEqual(4_000_000);
+    const left = JSON.parse(kept).builds.map((one: { built: string }) => one.built);
+    expect(left.length).toBeGreaterThan(3000);
+    expect(left).not.toContain("2026-00000");
+    expect(left).toContain("2026-04999");
+  });
+
+  it("plans numbers reads the folder: the newer file of a place, nothing unreadable, no project gone quiet", () => {
+    const dir = temp("numbers-read-");
+    const put = (path: string, value: unknown) => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), typeof value === "string" ? value : JSON.stringify(value));
+    };
+    put("all/alpha/one.json", poolFileOf("Alpha", "one", [poolWeek("2026-12-07")], { at: 1 }));
+    put(
+      "mine/alpha/one.json",
+      poolFileOf("Alpha", "one", [poolWeek("2026-12-07", {}, { total: 50 })], { at: 2 }),
+    );
+    put(
+      "all/beta/two.json",
+      poolFileOf("Beta", "two", [poolWeek("2026-12-07", {}, { total: 300 })], { at: 5 }),
+    );
+    put("mine/beta/two.json", poolFileOf("Beta", "two", [poolWeek("2026-12-07")], { at: 4 }));
+    put("all/gamma/three.json", "{ not json");
+    put("all/delta/four.json", poolFileOf("Delta", "four", [poolWeek("2026-11-01")]));
+    const read = readPool({ dir });
+    expect(read.fetched).toBeNull();
+    expect(read.files.map((one) => [one.project, one.at]).sort()).toEqual([
+      ["Alpha", 2],
+      ["Beta", 5],
+      ["Delta", poolNow],
+    ]);
+    const lines = numbersWords(poolOf(read.files, { now: poolNow, project: "Alpha" }), {
+      fetched: read.fetched,
+      now: poolNow,
+    });
+    expect(lines[1]).toBe(
+      "Only the projects on this machine are compared: nothing has brought other machines' numbers to the folder ~/.claude/workflow-numbers/all yet. The workflow plugin sends nothing anywhere; a sync that the owner sets up carries that folder between machines.",
+    );
+    expect(lines[2]).toMatch(/^Alpha \(1 week\): \$50 spent;/);
+    expect(lines[3]).toMatch(/^Beta \(1 week\): \$300 spent;/);
+    expect(lines.join("\n")).not.toContain("Delta");
+    // Once the sync has fetched, the head says when and the line is gone.
+    put("all/fetched.json", { at: new Date(2026, 11, 9, 8).getTime() });
+    const fetched = readPool({ dir });
+    const head = numbersWords(poolOf(fetched.files, { now: poolNow, project: "Alpha" }), {
+      fetched: fetched.fetched,
+      now: poolNow,
+    });
+    expect(head[0]).toMatch(
+      / The other machines' numbers are those brought to that folder on 9 December\.$/,
+    );
+    expect(head[1]).toMatch(/^Alpha /);
+  });
+
+  it("plans numbers adds dollars, not shares, and counts a project on two machines once", () => {
+    const lines = numbersOf([
+      poolFileOf("Alpha", "one", [poolWeek("2026-12-07", { reviews: 20 }, { total: 100 })]),
+      poolFileOf("Beta", "two", [poolWeek("2026-12-07", { reviews: 10 }, { total: 200 })]),
+      poolFileOf("Beta", "three", [poolWeek("2026-12-07", { reviews: 10 }, { total: 100 })]),
+    ]);
+    expect(lineOf(lines, "reviews")).toContain(
+      ": Alpha 20.0% (from 1 week only), Beta 10.0% (limit 12%)".replace(
+        " (limit",
+        ", all together 12.5% (limit",
+      ),
+    );
+    expect(lines).toContain(
+      "Beta (2 weeks, 2 machines): $300 spent; 4 plans built at $37.50 each and 2 plans written at $37.50 each; building a plan took 35 minutes at the median, from the start of the work to its first push, and for 14% of all that building time the executor was waiting for a shell command to end.",
+    );
+    expect(lines).toContain(
+      "All 2 projects together: $400 spent; 6 plans built at $33.33 each and 3 plans written at $33.33 each; building a plan took 35 minutes at the median, from the start of the work to its first push, and for 14% of all that building time the executor was waiting for a shell command to end.",
+    );
+    expect(lines).toContain(
+      "How many replies an agent gave in one chat, at the median. An executor: Alpha 50, Beta 50. A planner: Alpha 20, Beta 20.",
+    );
+  });
+
+  it("plans numbers counts once a week two machine names of one checkout both hold, and commands by the weeks that counted them", () => {
+    const old = poolWeek("2026-11-30", {}, { counts: null as never });
+    const same = poolWeek("2026-12-07");
+    const lines = numbersOf([
+      poolFileOf("Alpha", "box-1", [old, same], {
+        at: poolNow - 1000,
+        builds: [{ built: "2026-12-01" }],
+      }),
+      poolFileOf("Alpha", "box-2", [old, same], {
+        builds: [{ built: "2026-12-01" }, { built: "2026-12-01" }],
+      }),
+      poolFileOf("Beta", "two", [poolWeek("2026-12-07"), poolWeek("2026-11-30")]),
+    ]);
+    expect(lines.find((line) => line.startsWith("Alpha "))).toMatch(
+      /^Alpha \(2 weeks\): \$200 spent; 4 plans built/,
+    );
+    expect(lineOf(lines, "commands")).toContain(
+      ": Alpha 3.00 (from 1 week only), Beta 3.00, all together 3.00",
+    );
+    expect(lineOf(lines, "commands")).toMatch(/ Too early to say:/);
+    expect(lineOf(lines, "reviews")).toMatch(/ Within its limit in every project\.$/);
+    expect(lines.find((line) => line.startsWith("All builds:"))).toMatch(/^All builds: /);
+    expect(lines.find((line) => line.startsWith("What each review"))).toContain(
+      "(2 builds on record)",
+    );
+  });
+
+  it("plans numbers ends each signal's line by how many projects are past its limit", () => {
+    const two = (reviews: number) => [
+      poolWeek("2026-12-07", { reviews }),
+      poolWeek("2026-11-30", { reviews }),
+    ];
+    const setup = SIGNALS.find((one) => one.key === "reviews")?.setup;
+    // alone
+    expect(lineOf(numbersOf([poolFileOf("Alpha", "one", two(20))]), "reviews")).toMatch(
+      / Only Alpha measured it, so there is nothing to compare it with\.$/,
+    );
+    // early
+    expect(
+      lineOf(
+        numbersOf([
+          poolFileOf("Alpha", "one", two(20)),
+          poolFileOf("Beta", "two", [poolWeek("2026-12-07", { reviews: 20 })]),
+        ]),
+        "reviews",
+      ),
+    ).toMatch(
+      / Too early to say: a project is judged once it has two weeks of numbers, and fewer than two projects have them\.$/,
+    );
+    // none
+    expect(
+      lineOf(
+        numbersOf([poolFileOf("Alpha", "one", two(5)), poolFileOf("Beta", "two", two(6))]),
+        "reviews",
+      ),
+    ).toMatch(/ Within its limit in every project\.$/);
+    // all
+    expect(
+      lineOf(
+        numbersOf([poolFileOf("Alpha", "one", two(20)), poolFileOf("Beta", "two", two(30))]),
+        "reviews",
+      ),
+    ).toMatch(
+      / Past its limit in every project, which points at the workflow itself and not at one project: the fix would be in the workflow plugin\.$/,
+    );
+    // some
+    expect(
+      lineOf(
+        numbersOf([
+          poolFileOf("Alpha", "one", two(20)),
+          poolFileOf("Beta", "two", two(5)),
+          poolFileOf("Gamma", "three", two(6)),
+        ]),
+        "reviews",
+      ),
+    ).toMatch(
+      new RegExp(
+        ` Past its limit in Alpha and within it in Beta and Gamma, which points at something set up differently in Alpha: the fix would be in the setup of Alpha\\. What in a project's setup moves this number, and so where to look \\(\\.claude/workflow\\.md is the project's file of settings for the workflow\\): ${setup?.replace(/[.()]/g, "\\$&")}\\.$`,
+      ),
+    );
+  });
+
+  it("plans numbers adds a trial's builds across projects, by project first", () => {
+    const builds = (until: string, arm: string, n: number, back: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        built: "2026-11-01",
+        trial: { part: "code-review", arm, until },
+        runFailed: i < back,
+      }));
+    const alpha = poolFileOf("Alpha", "one", [poolWeek("2026-12-07")], {
+      trial: { part: "code-review", until: "2027-04-15" },
+      builds: [...builds("2027-04-15", "with", 30, 3), ...builds("2027-04-15", "without", 30, 10)],
+    });
+    const beta = poolFileOf("Beta", "two", [poolWeek("2026-12-07")], {
+      trial: { part: "code-review", until: "2027-03-01" },
+      builds: [...builds("2027-03-01", "with", 10, 1), ...builds("2027-03-01", "without", 10, 4)],
+    });
+    const lines = numbersOf([alpha, beta]);
+    expect(lines.find((line) => line.startsWith("What each review"))).toMatch(
+      /^What each review of a build costs and what it found, in 2 projects together, from 1 November/,
+    );
+    expect(lines.at(-3)).toBe(
+      "The trial of the code review, by project. In this trial the code review, a check of a build by another agent, is left out, at random, of half of the builds of 31 to 300 changed lines, to see whether the builds that went without it need fixing more often. A build came back when that build needed fixing within seven days of its push. Alpha: with the review, 3 of 30 builds came back; without it, 10 of 30. Beta: with the review, 1 of 10 builds came back; without it, 4 of 10.",
+    );
+    expect(lines.at(-2)).toMatch(
+      /: with the review 4 of 40 builds came back, without it 14 of 40\.$/,
+    );
+    expect(lines.at(-1)).toBe(
+      "Without the code review more builds came back: between 10 and 39 more in every 100 (nine chances in ten that the true difference is in that range).",
+    );
+    // A trial in one project only: no builds of two are added together.
+    expect(numbersOf([alpha, { ...beta, trial: null }]).at(-1)).toBe(
+      'Right now fewer than two projects have a trial of the same review (a check of a build by another agent, left out of some builds at random to see what it is worth), so no builds of two projects are added together here. The command "plans worth", run in a project, says what each review costs and finds there.',
+    );
+  });
+
+  it("plans tokens: tokensOf gives the two sums of commands, and every signal but buildChange says what in a setup moves it", () => {
+    const base = temp("tokens-counts-");
+    const folder = join(base, "projects", "here");
+    tokensLog(join(folder, "ex.jsonl"), [
+      { type: "agent-setting", agentSetting: "workflow:executor" },
+      turnAt("c1", "2026-12-01T10:00:00Z", { cache_creation_input_tokens: 1000 }, [
+        { type: "tool_use", id: "u1", name: "Bash", input: { command: "ls && pwd && date" } },
+      ]),
+      turnAt("c2", "2026-12-01T10:01:00Z", { cache_read_input_tokens: 1000 }, [
+        { type: "tool_use", id: "u2", name: "Read", input: { file_path: "/x" } },
+      ]),
+    ]);
+    const week = tokensOf([folder], { since: "2026-12-01", until: "2026-12-01" });
+    expect(week.counts).toEqual({ commands: 4, withCalls: 2 });
+    expect(week.signals.commands).toBe(2);
+    expect(SIGNALS.filter((one) => !one.setup).map((one) => one.key)).toEqual(["buildChange"]);
+  });
+
   it("plans tokens prices a week by kind and by agent, a subagent's turns with the session that started it", () => {
     const one = pool("Tokens", {});
     const folder = join(
@@ -24025,6 +24401,39 @@ else if (args[0] === "-p") {
       for (let i = 0; i < 300 && !existsSync(ran); i++)
         await new Promise((done) => setTimeout(done, 100));
       expect(JSON.parse(readFileSync(ran, "utf8"))).toMatchObject({ flags: [], told: true });
+    },
+  );
+
+  it(
+    "the weekly review keeps the project's numbers in the folder, and a write that fails changes nothing else of the review",
+    { timeout: 60_000 },
+    () => {
+      const run = (numbers: string) => {
+        const dir = project("", []);
+        const file = join(dir, ".claude", "tokens.json");
+        writeFileSync(file, JSON.stringify({ at: at(21, 9), reviews: [] }));
+        queue(dir, ["cost", "--summary"], at(29, 9), {
+          WORKFLOW_NUMBERS: numbers,
+          CLAUDE_PLUGIN_OPTION_MACHINE: "box",
+        });
+        return JSON.parse(readFileSync(file, "utf8"));
+      };
+      const numbers = join(temp("weekly-numbers-"), "workflow-numbers");
+      const review = run(numbers);
+      expect(review).toMatchObject({ at: at(29, 9), since: "2026-11-22", until: "2026-11-28" });
+      const kept = JSON.parse(readFileSync(join(numbers, "mine", "runs", "box.json"), "utf8"));
+      expect(kept).toMatchObject({ v: 1, project: "Runs", machine: "box", at: at(29, 9) });
+      expect(kept.weeks.map((week: { until: string }) => week.until)).toEqual(["2026-11-28"]);
+      // The folder cannot be made: the review is written all the same.
+      const blocked = join(temp("weekly-blocked-"), "a-file");
+      writeFileSync(blocked, "");
+      expect(run(blocked)).toMatchObject({
+        at: at(29, 9),
+        since: "2026-11-22",
+        until: "2026-11-28",
+        flags: review.flags,
+        told: true,
+      });
     },
   );
 

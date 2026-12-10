@@ -144,6 +144,7 @@ import { isDay, timesOf, timesWords } from "./times.mjs";
 import { dayOf, nextReview, reviewDue, tokensOf, tokensWords } from "./tokens.mjs";
 import { asksResult, reviewsOf, reviewsWords } from "./reviews.mjs";
 import { CAUSES, followsOf, recordBuilds, worthWords } from "./worth.mjs";
+import { keepPool, numbersWords, poolDir, poolFile, poolOf, poolPath, readPool } from "./pool.mjs";
 
 export { machine, owner };
 
@@ -260,6 +261,10 @@ const files = {
   // `plans start` read, one JSON line each (decisions.md#worth-by-trial).
   builds: () => join(root, ".claude", "builds.json"),
   follows: () => join(root, ".claude", "follows.jsonl"),
+  // The folder every project of this machine writes its weekly numbers to,
+  // which the owner's own sync carries between machines
+  // (decisions.md#numbers-compared).
+  pool: () => poolDir(),
   // The open assistant chat, the one the queue started last, a copy's
   // included: `{ sessionId, at }` (decisions.md#one-chat).
   assistant: () => join(root, ".claude", "assistant.json"),
@@ -2409,6 +2414,12 @@ export function weeklyReview({
       } catch {
         // The record waits for the next run; the review stands.
       }
+      // This project's numbers, kept where every project's are compared.
+      try {
+        if (keepNumbers(dirs()).written) did.push("kept");
+      } catch {
+        // Written at the next run, or by plans numbers; the review stands.
+      }
     }
     if (!review?.fresh?.length || review.told || proj().form === "compact") return did.join(" ");
     const live = liveSessions({ fresh: true });
@@ -2466,6 +2477,44 @@ function takeTokensGuard() {
       // Gone already.
     }
   };
+}
+
+/**
+ * This project's numbers on this machine, measured in `dirs` and kept in the
+ * folder (`poolFile`, `keepPool`): `{ path, written }`.
+ */
+function keepNumbers(dirs) {
+  const dir = files.pool();
+  const project = proj();
+  const name = machine().name;
+  const last = readJson(poolPath(dir, project.name, name));
+  const file = poolFile({
+    root,
+    dirs,
+    last,
+    now: dailyNow(),
+    project: project.name,
+    machine: name,
+    trial: project.trial,
+  });
+  return keepPool({ file, dir });
+}
+
+/**
+ * **`plans numbers`** (decisions.md#numbers-compared): this project's numbers
+ * kept in the folder, then every project's there compared (`numbersWords`).
+ */
+function numbersCommand() {
+  const now = dailyNow();
+  // A folder that cannot be written still compares what it holds.
+  try {
+    keepNumbers(transcriptFolders(transcriptsDir()));
+  } catch {
+    // Written at the next weekly review.
+  }
+  const { files: found, fetched } = readPool({ dir: files.pool() });
+  const pool = poolOf(found, { now, project: proj().name });
+  return numbersWords(pool, { fetched, owner: owner(), now }).join("\n");
 }
 
 /**
@@ -14817,6 +14866,7 @@ plans times [--since yyyy-mm-dd] [--until yyyy-mm-dd]  how long builds took from
 plans reviews <start> <plan>   which reviews a build runs, given the commit the build began from and the plan's path: every review .claude/workflow.md names, or only the review against the plan when the build is small; the result review only for a plan with a line beginning "Result review:"
 plans tokens [--since yyyy-mm-dd] [--until yyyy-mm-dd]  where this queue's tokens went, by kind and by agent, and the signals the weekly review watches, by default the week the last weekly review measured, or the last seven full days
 plans worth          what each review costs a build and what it found, and how many builds needed fixing afterwards with a review left out at random and with it kept
+plans numbers        every project's weekly cost and build numbers side by side and all together, from the folder each project writes them to once a week: a number past its limit in every project is the plugin's to fix, one past it in some projects only is for those projects' setup
 plans chat [--dry] [args...]  open the maker (compact) or the assistant here, with the project's mcp and inherits
 plans gh <args...>    gh as the project's own GitHub App (WORKFLOW_APP_ID, WORKFLOW_APP_KEY)
 plans webhook [--stop]  listen for the app's webhook on this container, or stop listening
@@ -14908,6 +14958,14 @@ export function main(args = process.argv.slice(2)) {
     if (flag !== undefined) return refuse(`unknown option "${flag}"`);
     if (rest.length) return refuse("plans worth takes nothing after it: plans worth.");
     process.stdout.write(`${worthCommand()}\n`);
+    return;
+  }
+  // **`plans numbers`** (decisions.md#numbers-compared).
+  if (mode === "numbers") {
+    const flag = rest.find((one) => one.startsWith("--"));
+    if (flag !== undefined) return refuse(`unknown option "${flag}"`);
+    if (rest.length) return refuse("plans numbers takes nothing after it: plans numbers.");
+    process.stdout.write(`${numbersCommand()}\n`);
     return;
   }
   // **`plans tokens`** (decisions.md#token-review).

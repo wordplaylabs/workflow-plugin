@@ -430,15 +430,44 @@ function coldLine(builds) {
   return `Cold readers (agents that read a changed doc knowing nothing else): ran in ${plural(ran.length, "build")}, ${dollars(each)} a build${how}.`;
 }
 
+/** The builds of one half (`arm`, "with" or "without") of `trial`. */
+function inTrial(builds, trial, arm) {
+  return builds.filter(
+    (b) =>
+      b.trial?.part === trial.part &&
+      b.trial.arm === arm &&
+      (!b.trial.until || b.trial.until === trial.until),
+  );
+}
+
+/**
+ * A trial's two halves in `builds` (a record's entries), each `{ n, back }`:
+ * the builds pushed more than seven days before `now` and how many of them
+ * came back.
+ */
+export function trialScore(builds, trial, now = Date.now()) {
+  const today = dayOf(now);
+  const score = (arm) => {
+    const old = inTrial(builds, trial, arm).filter((build) => counted(build, today));
+    return { n: old.length, back: old.filter((build) => backBy(build).size).length };
+  };
+  return { with: score("with"), without: score("without") };
+}
+
 /**
  * **`plans worth`'s lines** (decisions.md#worth-by-trial), from
  * `recordBuilds`' record: the head; all builds, their median cost and how
  * many came back; a line each for the plan review, the code review, Codex,
  * the result review and the cold readers, one that ran in no build left out;
  * then the project's `trial` (`{ part, until }`) with its two halves and how
- * sure (`sureOf`), or that none is set. `owner` names the owner; `now` the day.
+ * sure (`sureOf`), or that none is set. `owner` names the owner; `now` the day;
+ * `where`, the words in the first line for whose builds these are, "in <n>
+ * projects together" in `plans numbers` (decisions.md#numbers-compared).
  */
-export function worthWords(record, { trial = null, owner = "the owner", now = Date.now() } = {}) {
+export function worthWords(
+  record,
+  { trial = null, owner = "the owner", now = Date.now(), where = "in this project" } = {},
+) {
   const today = dayOf(now);
   const builds = Object.values(record?.builds || {})
     .filter((build) => build.built)
@@ -446,11 +475,11 @@ export function worthWords(record, { trial = null, owner = "the owner", now = Da
   const lines = [];
   if (!builds.length)
     lines.push(
-      "What each review of a build costs and what it found, in this project: no build is on record yet.",
+      `What each review of a build costs and what it found, ${where}: no build is on record yet.`,
     );
   else {
     lines.push(
-      `What each review of a build costs and what it found, in this project, from ${dayWords(builds[0].built)} to ${dayWords(builds.at(-1).built)} (${plural(builds.length, "build")} on record). A build came back when, within seven days of its push, its checks failed on GitHub, a later plan fixed a fault in what the build made, or ${owner} asked for what it made to be changed.`,
+      `What each review of a build costs and what it found, ${where}, from ${dayWords(builds[0].built)} to ${dayWords(builds.at(-1).built)} (${plural(builds.length, "build")} on record). A build came back when, within seven days of its push, its checks failed on GitHub, a later plan fixed a fault in what the build made, or ${owner} asked for what it made to be changed.`,
     );
     const old = builds.filter((build) => counted(build, today));
     const causes = old.map(backBy);
@@ -470,19 +499,8 @@ export function worthWords(record, { trial = null, owner = "the owner", now = Da
     lines.push("No trial is set here: no review is left out of any build at random.");
     return lines;
   }
-  const half = (arm) =>
-    builds.filter(
-      (b) =>
-        b.trial?.part === trial.part &&
-        b.trial.arm === arm &&
-        (!b.trial.until || b.trial.until === trial.until),
-    );
-  const score = (arm) => {
-    const old = half(arm).filter((build) => counted(build, today));
-    return { n: old.length, back: old.filter((build) => backBy(build).size).length };
-  };
-  const kept = score("with");
-  const left = score("without");
+  const half = (arm) => inTrial(builds, trial, arm);
+  const { with: kept, without: left } = trialScore(builds, trial, now);
   const costs = ["with", "without"].map((arm) =>
     median(
       half(arm)

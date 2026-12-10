@@ -311,3 +311,20 @@ way and ask once: keep the part on every build of the kind the trial
 drew lots among, or leave it out of all of them. Either answer goes as
 a brief through `/workflow:change`, and the brief also asks for the
 `trial` line to be taken out of this project's file.
+
+**What the projects show.** When `<the owner>` asks what the projects'
+builds show, or what to tune in this project, run `plans numbers` and
+answer from its lines in plain words. In the project whose repository
+is the workflow plugin's: each project's cost of a built plan beside
+the others' and all together, and each line that ends "the fix would
+be in the workflow plugin", with the one change to the plugin you
+would make for it and the rule of the handbook it changes. In any
+other project: this project's numbers beside all together, and each
+line that names this project's setup, with the change that line's last
+sentence points at: to `.claude/workflow.md`, to the connectors and
+plugins kept, or to `CLAUDE.md` and the notes its agents keep. Ask
+once for each change whether to have it planned: a brief through
+`/workflow:change` for the plugin, this project's own brief for its
+setup. From a line that says it is too early, or that one project
+alone measured a number, propose nothing. When `plans numbers` says
+only this machine's projects are compared, tell him so.

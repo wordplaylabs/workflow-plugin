@@ -35,6 +35,8 @@ if (dir) {
     ["WORKFLOW_DATA", "data"],
     ["WORKFLOW_BIN", "bin"],
     ["WORKFLOW_PROJECTS", "projects"],
+    // No test writes the numbers of this machine's projects (plans/workflow-tuned-from-all-projects.md).
+    ["WORKFLOW_NUMBERS", "numbers"],
   ]) {
     process.env[key] = join(dir, name);
     mkdirSync(process.env[key], { recursive: true });

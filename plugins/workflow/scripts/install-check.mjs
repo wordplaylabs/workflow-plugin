@@ -43,6 +43,7 @@ export const FILES = [
   "scripts/plan-queue.d.mts",
   "scripts/plan-queue.mjs",
   "scripts/plans-on-path.mjs",
+  "scripts/pool.mjs",
   "scripts/project.mjs",
   "scripts/reviews.mjs",
   "scripts/seen.d.mts",

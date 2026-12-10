@@ -7738,6 +7738,17 @@ process.stdout.write(JSON.stringify(pulls[head] || []));
     };
 
     // plans/planner-falls-back-to-opus.md
+    // The reset three calendar days after the real clock, at 05:00 UTC: a fixed
+    // date would lapse and the limit with it (plans/model-limit-tests-dated.md).
+    const resetDay = new Date(Date.now() + 3 * 86_400_000);
+    const resets = Date.UTC(
+      resetDay.getUTCFullYear(),
+      resetDay.getUTCMonth(),
+      resetDay.getUTCDate(),
+      5,
+    );
+    const resetMonth = new Date(resets).toLocaleString("en", { month: "long", timeZone: "UTC" });
+    const resetDate = new Date(resets).getUTCDate();
     const cutoffLine = (model: string) =>
       JSON.stringify({
         type: "assistant",
@@ -7748,7 +7759,7 @@ process.stdout.write(JSON.stringify(pulls[head] || []));
           content: [
             {
               type: "text",
-              text: `You've hit your ${model} limit · resets Dec 10, 5am (UTC). Run /usage-credits to continue or switch models with /model.`,
+              text: `You've hit your ${model} limit · resets ${resetMonth.slice(0, 3)} ${resetDate}, 5am (UTC). Run /usage-credits to continue or switch models with /model.`,
             },
           ],
         },
@@ -7841,9 +7852,8 @@ process.stdout.write(JSON.stringify(pulls[head] || []));
                 },
               },
             );
-            expect(listed).toMatch(
-              /The planner: none alive; on Opus until 10 December, 05:00 UTC: Fable's limit is reached\./,
-            );
+            const until = `The planner: none alive; on Opus until ${resetDate} ${resetMonth}, 05:00 UTC: Fable's limit is reached.`;
+            expect(listed).toMatch(new RegExp(until.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
             // A later planner's start while the limit holds is on Opus too.
             writeFileSync(
               join(dir, "plans", "c.md"),
@@ -7897,7 +7907,7 @@ process.stdout.write(JSON.stringify(pulls[head] || []));
             );
             expect(deferred.until).toBeGreaterThan(Date.now());
             if (i === 0) {
-              expect(deferred.until).toBeGreaterThanOrEqual(Date.UTC(2026, 11, 10, 5, 0));
+              expect(deferred.until).toBeGreaterThanOrEqual(resets);
               // An executor's own model held, a later start waits for its reset.
               const dry = startIn(dir, { WORKFLOW_CLAUDE: script, STUB_ROWS: rows }, [
                 "--dry",

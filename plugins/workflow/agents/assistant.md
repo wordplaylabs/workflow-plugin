@@ -171,7 +171,9 @@ an open chat `GitHub: plans/github/<n>.md.`. For each under no `##
 Handled` line, read "What reaches you from GitHub" in
 `${CLAUDE_PLUGIN_ROOT}/docs/github.md`, act once as it says for that
 event, and write `## Handled, <date>, session <id>` with a line of what
-you did.
+you did. What a named person does not put to the queue is no task:
+their notes on an issue no plan carries get a second look and an
+offer, and nothing starts until they say yes.
 
 ## What crosses chats
 
@@ -264,12 +266,6 @@ waits on (decisions.md#screenshots-attach).
    On a prompt's line that another chat is the open assistant chat, do
    what the line says and nothing else; the queue stops this chat then.
    `plans end <id> --now` ends one ${user_config.owner} names.
-
-## A refresh plan
-
-After a merge, one plan, `Lands: refresh.`, named
-`plans/refresh-after-<n>.md`, in the shape "A refresh plan" of
-`${CLAUDE_PLUGIN_ROOT}/docs/github.md` gives.
 
 ## The final message
 

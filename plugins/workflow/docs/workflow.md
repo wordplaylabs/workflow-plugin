@@ -516,8 +516,8 @@ takes a slot written as `plans hold`), **After the
 push** (what to watch), **Reading** (which tools read code and docs),
 **Products** (the product people know for each kind of thing, which
 `design-research` follows first), **People** (whose calls are theirs,
-what each decides, and each one's GitHub login in backticks, whose clear
-tasks on GitHub the queue acts on wherever they write them), **Issues** (`Detail:`, a skill or command that
+what each decides, and each one's GitHub login in backticks, whose tasks
+put to the queue on GitHub are acted on wherever they write them), **Issues** (`Detail:`, a skill or command that
 turns a plan into an address an issue links, and `Check:`, a command that
 fails on what may not leave the repository; its presence turns issues on
 with `land: pull-request`, since issues need pull requests),
@@ -1182,8 +1182,11 @@ not move its line past what it missed; `plans` says when it last heard
 GitHub and when none listened; a listener an older copy of the
 plugin started is replaced by the first start that finds it; the assistant
 answers as the app, writes the brief, or writes Ready and starts the
-build, and acts on a clear task from a person **People** names without
-the owner, asking him only what is plainly his. A comment on an
+build, and acts without the owner on a task put to the queue by a
+person **People** names, asking him only what is plainly his; what such a
+person writes of the work on an issue no plan carries, without putting
+it to the queue, gets one reply as the app, which gives a second look
+and offers to take the work on, and nothing is started until they say yes. A comment on an
 issue a brief or a plan carries or names goes where the plan is, to
 the planner that holds it or into a follow-up once it is being
 built, and its writer is answered once as the app; once the plan is

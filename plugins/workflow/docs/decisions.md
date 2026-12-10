@@ -1784,21 +1784,41 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/catch-up-read-misses-no-comment.md,
   plans/catch-up-read-complete.md,
   plans/issue-comments-reach-assistant.md.
-- `people-act-on-github` **A clear task from a person the project
-  names, in an issue or a pull request, is acted on without the
-  owner.** (Javi, 25 November) They have write access and the webhook
-  already takes only writers; a small low-level comment waited on him
-  for nothing; what is plainly his is still asked: a rule with a name
-  reversed, a direction beyond the topic, a merge, a production push,
-  money or a secret. Their comments are events wherever they are
-  written, an issue no plan carries and another person's pull request
-  too, by the login **People** gives in backticks, as Prow reads its
-  people from the repository's OWNERS file and acts on their comments on
-  any pull request; no mention is asked of them, since his ask was the
-  task and not a way of writing it; write access is still required, and
-  what is no task there gets no reply, so the app stays out of talk
-  between people. plans/owner-requests-nov-25.md and
-  plans/people-comments-reach-the-queue.md.
+- `people-act-on-github` **A task a person the project names puts to
+  the queue, in an issue or a pull request, is acted on without the
+  owner; their notes on an issue no plan carries get one reply, a
+  second look and an offer, and nothing is started until they say
+  yes.** (Javi, 25 November, and put to the queue, 10 December) They
+  have write access and the webhook already takes only writers; a small
+  low-level comment waited on him for nothing; what is plainly his is
+  still asked: a rule with a name reversed, a direction beyond the
+  topic, a merge, a production push, money or a secret. Their comments
+  are events wherever they are written, an issue no plan carries and
+  another person's pull request too, by the login **People** gives in
+  backticks, as Prow reads its people from the repository's OWNERS file
+  and acts on their comments on any pull request. On 10 December, in a
+  project, a named person wrote down his own decisions for a feature on
+  an issue no plan carried, headed as decisions for planning it; the
+  assistant read them as a clear task, wrote a brief and labelled the
+  issue, and the owner stopped it: the work was that person's, and
+  nothing in the comment asked the app for it. So there a comment is a
+  task only when its words ask the app, by a mention, by its name or in
+  answer to its own comment, and in doubt it is not: Copilot's coding
+  agent starts on an issue only when it is assigned, and Claude's
+  GitHub action only on its mention. No fixed way of writing is asked
+  of them, no command and no checkbox, since his ask was the task and
+  not a way of writing it. Notes that are no such task get what he
+  asked for: a second set of eyes from the code and the docs and the
+  offer to do the work, once on each issue, as CodeRabbit comments on a
+  new issue unasked and plans it only when a person ticks its box, and
+  Bugbot's finding carries a link that starts the fix. Write access is
+  still required, and on another person's pull request what is not put
+  to the queue gets no reply, so the app stays out of talk between
+  people. plans/owner-requests-nov-25.md,
+  plans/people-comments-reach-the-queue.md and
+  plans/people-comment-reviewed-not-taken.md.
+  - ~~A clear task from a person the project names, in an issue or a
+    pull request, is acted on without the owner.~~ (Javi, 25 November)
 - `comment-answered` **Whoever comments on an issue the queue is
   planning or building is answered once as the app, and the comment
   goes where the plan is: to the planner that holds it, else into

@@ -196,14 +196,25 @@ that carries it or names it `Related`, then act once:
   login it gives them, or by name where it gives none: when it is clear
   and not the owner's call, act on it without him. The comment of a
   person **People** gives a login in backticks reaches you wherever they
-  wrote it, on an issue no plan carries and on another person's pull
-  request too: there, act only on a clear task or a question put to the
-  queue; talk between people gets no reply and no question to the owner,
-  and its Handled line says so. One that fits a short plan ("Which
+  wrote it, on an issue no plan carries, the body of one they open
+  included, and on another person's pull request too. In both places,
+  act only on a task or a question put to the queue. A comment is put to
+  the queue when any one of three signs shows its words are for the app:
+  it mentions the app (`@<the app's slug>`; a comment's note line then
+  begins `mention`, an opened issue's stays `issue`), addresses it by a
+  name the project has for it (Claude, the bot), or answers what a
+  comment of the app's own asked or offered. Decisions or notes for the
+  work, even headed as for planning it, and a request addressed to
+  nobody are not put to the queue, and in doubt a comment is not. On an
+  issue no plan carries, what a named person's comment writes of work to
+  be done gets "Notes on an issue no plan carries",
+  below; talk between people, and anything else not put to the queue in
+  those two places, gets no reply and no question to the owner, and its Handled line says
+  so. A task you act on that fits a short plan ("Which
   session a topic goes to") is written and started at once,
   landing in that pull request when it was said on one of the queue's
   own (`Lands: topic <the head branch>; lands in #<n>.`), or is
-  a "Decided" line with their name when the plan is planned and has no
+  a "Decided" line with their name when the plan of that issue or pull request is planned and has no
   Building line; anything bigger is a brief, with its `Issue` line when
   it was said on an issue, or that `Lands` line when on one of the
   queue's own pull requests. Said on another person's pull request, its
@@ -221,7 +232,8 @@ that carries it or names it `Related`, then act once:
 - `plan`, a brief started as exit 4;
 - `ready`, the Ready step, first line `Ready on GitHub, <d Month>.`;
 - `review`, a short plan for a fix or an answer on the pull request; on
-  another person's, only a named person's clear task or question, as above;
+  another person's, only a named person's task or question put to the
+  queue, as above;
 - `merged`, a pull request merged into a branch the queue's own are on:
   its indented lines name them. For a `merged` note, write one refresh
   plan ("A refresh plan") for those under `behind` and `stacked on it`,
@@ -322,6 +334,31 @@ that carries it or names it `Related`, then act once:
   of one label under no Handled line in one note are one run of its
   prompt. With no prompt for that label in the project file now, do
   nothing, and the Handled line says so.
+
+**Notes on an issue no plan carries get a second look and an offer.**
+When a person **People** names writes there of work to be done (what
+should change, how they will build it, what is wrong) and does not put
+it to the queue, write no brief and no plan and add no label. Read what
+the comment names in the code and the docs, the catalogue among them,
+and answer once, as the app, begun `@<login>`, the answer's file through
+the **Issues** heading's `Check` first and posted as a question's answer
+is: first what you would add to their notes or change in them, each
+point with the file or the rule it rests on, or that they fit the code
+as it is; then, as its last
+line and word for word:
+
+    Do you want me to plan and build <the work, in a few words>, or will you build it yourself? I'll wait for your answer.
+
+Then wait, with no reminder and no question to the owner. A yes is
+their task, put to the queue and acted on as the list says: the work is
+what their comments decide, each decision a "Decided" line of the brief
+or the short plan with their name, with the points of yours they took;
+a point of yours they did not take up is not decided, and the "What was
+asked" of that brief or short plan says so. A no, or no answer, leaves the work with them. The offer is
+made once on each issue, whatever the answer; an earlier one is found by
+that line's fixed words among the app's comments. Later notes there, whoever's, are answered only
+when you would add or change something, without the line; else nothing
+is posted, and the Handled line says so.
 
 **A comment on an issue a brief or a plan carries** (`Issue: #<n>.`) or
 names (`Related: #<n>.`) is judged by the list above, and what it asks

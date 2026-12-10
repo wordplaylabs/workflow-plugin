@@ -4847,7 +4847,7 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
     );
   });
 
-  it("a named person's clear task on GitHub is acted on without the owner", () => {
+  it("a named person's task put to the queue on GitHub is acted on without the owner", () => {
     const reaches = section("docs/github.md", "What reaches you from GitHub");
     expect(reaches).toContain(
       "a task or a change from a person **People** names, by the GitHub login it gives them, or by name where it gives none: when it is clear and not the owner's call, act on it without him.",
@@ -4861,11 +4861,11 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
     );
     expect(reaches).toContain("a change from a writer **People** does not name");
     expect(reaches).toContain(
-      "The comment of a person **People** gives a login in backticks reaches you wherever they wrote it, on an issue no plan carries and on another person's pull request too: there, act only on a clear task or a question put to the queue; talk between people gets no reply and no question to the owner, and its Handled line says so.",
+      "The comment of a person **People** gives a login in backticks reaches you wherever they wrote it, on an issue no plan carries, the body of one they open included, and on another person's pull request too. In both places, act only on a task or a question put to the queue.",
     );
     const docs = flat("docs/workflow.md");
     expect(docs).toContain(
-      "**People** (whose calls are theirs, what each decides, and each one's GitHub login in backticks, whose clear tasks on GitHub the queue acts on wherever they write them)",
+      "**People** (whose calls are theirs, what each decides, and each one's GitHub login in backticks, whose tasks put to the queue on GitHub are acted on wherever they write them)",
     );
     expect(docs).toContain(
       "a comment from a person **People** names by login is an event on any issue or pull request, another writer's only where it mentions the app, where it is on an issue a plan carries or names `Related`, or where it is on one of the queue's own pull requests; a failed run and a merge arrive the same way",
@@ -4873,11 +4873,50 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
     expect(docs).toContain("decisions.md#people-act-on-github)");
     const decisions = flat("docs/decisions.md");
     expect(decisions).toContain(
-      "- `people-act-on-github` **A clear task from a person the project names, in an issue or a pull request, is acted on without the owner.** (Javi, 25 November)",
+      "- `people-act-on-github` **A task a person the project names puts to the queue, in an issue or a pull request, is acted on without the owner; their notes on an issue no plan carries get one reply, a second look and an offer, and nothing is started until they say yes.** (Javi, 25 November, and put to the queue, 10 December)",
     );
     expect(decisions).toContain(
-      "Their comments are events wherever they are written, an issue no plan carries and another person's pull request too, by the login **People** gives in backticks, as Prow reads its people from the repository's OWNERS file and acts on their comments on any pull request; no mention is asked of them, since his ask was the task and not a way of writing it; write access is still required, and what is no task there gets no reply, so the app stays out of talk between people. plans/owner-requests-nov-25.md and plans/people-comments-reach-the-queue.md.",
+      "Their comments are events wherever they are written, an issue no plan carries and another person's pull request too, by the login **People** gives in backticks, as Prow reads its people from the repository's OWNERS file and acts on their comments on any pull request.",
     );
+  });
+
+  // plans/people-comment-reviewed-not-taken.md: when a named person writes decisions on an issue
+  // no plan carries and asks the app for nothing, then the assistant posts one reply, a second
+  // look and the offer, and writes no brief and adds no label; a yes is their task.
+  it("a named person's notes on an issue no plan carries get a second look and an offer", () => {
+    const reaches = section("docs/github.md", "What reaches you from GitHub");
+    expect(reaches).toContain(
+      "A comment is put to the queue when any one of three signs shows its words are for the app: it mentions the app (`@<the app's slug>`; a comment's note line then begins `mention`, an opened issue's stays `issue`), addresses it by a name the project has for it (Claude, the bot), or answers what a comment of the app's own asked or offered.",
+    );
+    expect(reaches).toContain("and in doubt a comment is not.");
+    expect(reaches).toContain(
+      "**Notes on an issue no plan carries get a second look and an offer.** When a person **People** names writes there of work to be done (what should change, how they will build it, what is wrong) and does not put it to the queue, write no brief and no plan and add no label.",
+    );
+    expect(reaches).toContain(
+      "Do you want me to plan and build <the work, in a few words>, or will you build it yourself? I'll wait for your answer.",
+    );
+    expect(reaches).toContain(
+      "A yes is their task, put to the queue and acted on as the list says",
+    );
+    expect(reaches).toContain("The offer is made once on each issue");
+    expect(reaches).toContain("only a named person's task or question put to the queue, as above");
+    expect(reaches.indexOf("**Notes on an issue no plan carries get")).toBeGreaterThan(-1);
+    expect(reaches.indexOf("**Notes on an issue no plan carries get")).toBeLessThan(
+      reaches.indexOf("**A comment on an issue a brief or a plan carries**"),
+    );
+    expect(section("agents/assistant.md", "What reaches you from GitHub")).toContain(
+      "What a named person does not put to the queue is no task: their notes on an issue no plan carries get a second look and an offer, and nothing starts until they say yes.",
+    );
+    expect(read("agents/assistant.md")).not.toContain("## A refresh plan");
+    expect(read("docs/github.md")).toContain("## A refresh plan");
+    expect(flat("docs/workflow.md")).toContain(
+      "and acts without the owner on a task put to the queue by a person **People** names, asking him only what is plainly his; what such a person writes of the work on an issue no plan carries, without putting it to the queue, gets one reply as the app, which gives a second look and offers to take the work on, and nothing is started until they say yes.",
+    );
+    const decisions = flat("docs/decisions.md");
+    expect(decisions).toContain(
+      "- ~~A clear task from a person the project names, in an issue or a pull request, is acted on without the owner.~~ (Javi, 25 November)",
+    );
+    expect(decisions).toContain("in doubt it is not");
   });
 
   // plans/issue-comments-reach-assistant.md, part 4: when the assistant gets a comment on a plan's

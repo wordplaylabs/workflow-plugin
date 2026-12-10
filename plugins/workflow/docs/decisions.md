@@ -2244,7 +2244,10 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   differently: Shewhart's and Deming's rule, a cause common to all fixed
   in the system, a special cause where it arose. A project is judged
   only once two of its weeks count, since acting on noise makes results
-  worse. All projects together add dollars, so the largest project leads
+  worse. A project measured alone, with nothing to compare it with, is
+  still told whether it is past its limit or within it, its value
+  marked when it rests on one week (Javi, 10 December). All projects
+  together add dollars, so the largest project leads
   that number ($3,020 against this plugin's $387 in the week of 3
   December), and the verdict is taken project by project (Simpson's
   paradox). A trial of the same review in two projects has its builds
@@ -2252,7 +2255,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   builds alike, and the counts by project stand beside the sum.
   code.claude.com/docs/en/monitoring-usage, deming.org/?p=5858,
   sjsu.edu/faculty/gerstman/StatPrimer/stratified.PDF.
-  plans/workflow-tuned-from-all-projects.md.
+  plans/workflow-tuned-from-all-projects.md,
+  plans/numbers-alone-says-past-limit.md.
 - `turn-audit` **The turn audit asks once per turn why each file was
   needed and where the decision went.** (Javi, 27 October) A turn that
   changed what a person sees and recorded nothing is how a catalogue

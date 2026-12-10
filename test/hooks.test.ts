@@ -23209,9 +23209,21 @@ describe("several executors build at once", () => {
       poolWeek("2026-11-30", { reviews }),
     ];
     const setup = SIGNALS.find((one) => one.key === "reviews")?.setup;
-    // alone
+    // alone, past its limit and within it
     expect(lineOf(numbersOf([poolFileOf("Alpha", "one", two(20))]), "reviews")).toMatch(
-      / Only Alpha measured it, so there is nothing to compare it with\.$/,
+      / Only Alpha measured it, so there is nothing to compare it with; it is past its limit there\.$/,
+    );
+    expect(lineOf(numbersOf([poolFileOf("Alpha", "one", two(5))]), "reviews")).toMatch(
+      / Only Alpha measured it, so there is nothing to compare it with; it is within its limit there\.$/,
+    );
+    // alone with one week of numbers: still past or within
+    expect(
+      lineOf(
+        numbersOf([poolFileOf("Alpha", "one", [poolWeek("2026-12-07", { reviews: 20 })])]),
+        "reviews",
+      ),
+    ).toMatch(
+      / \(from 1 week only\).* Only Alpha measured it, so there is nothing to compare it with; it is past its limit there\.$/,
     );
     // early
     expect(

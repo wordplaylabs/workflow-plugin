@@ -406,7 +406,9 @@ const weeksFor = (signal, one) => (signal.key === "commands" ? one.commandWeeks 
  * Which of the five cases a signal's line ends with: `alone`, fewer than two
  * projects measured it; `early`, fewer than two of those judged; `none`, no
  * judged project past its limit; `all`, every judged one past it; `some`, the
- * rest. `past` and `within`, the judged projects' names on each side.
+ * rest. `past` and `within`, the judged projects' names on each side; for
+ * `alone`, `pastThere`, whether the one measured project is past its limit,
+ * however many weeks it has.
  */
 export function signalCase(signal, projects) {
   const measured = projects.filter((one) => valueWords(signal, one.numbers.signals[signal.key]));
@@ -415,7 +417,10 @@ export function signalCase(signal, projects) {
   const names = (list) => list.map((one) => one.name);
   const within = judged.filter((one) => !past.includes(one));
   const said = { measured: names(measured), past: names(past), within: names(within) };
-  if (measured.length < 2) return { case: "alone", ...said };
+  if (measured.length < 2) {
+    const pastThere = measured.some((one) => pastLimit(signal, one.numbers.signals[signal.key]));
+    return { case: "alone", ...said, pastThere };
+  }
   if (judged.length < 2) return { case: "early", ...said };
   if (!past.length) return { case: "none", ...said };
   if (!within.length) return { case: "all", ...said };
@@ -438,7 +443,7 @@ function signalWords(signal, projects, all) {
   const head = `${signal.name}: ${values.join(", ")}, all together ${together} (${limit}).`;
   const one = signalCase(signal, projects);
   const ends = {
-    alone: `Only ${one.measured[0]} measured it, so there is nothing to compare it with.`,
+    alone: `Only ${one.measured[0]} measured it, so there is nothing to compare it with; it is ${one.pastThere ? "past" : "within"} its limit there.`,
     early:
       "Too early to say: a project is judged once it has two weeks of numbers, and fewer than two projects have them.",
     none: "Within its limit in every project.",

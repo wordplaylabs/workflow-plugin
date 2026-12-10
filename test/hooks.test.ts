@@ -23251,7 +23251,7 @@ describe("several executors build at once", () => {
       "within its limit  cold readers, the agents that read a plan or a doc knowing nothing else: 3.5% of the week's dollars (limit 5%).",
     );
     expect(lines).toContain(
-      "flagged  commands and other tool calls per turn by executors, a shell call that runs three commands counting as three (fewer, fuller turns cost less): 2.43 (limit: at least 2.7). The fix would be in the workflow plugin.",
+      "flagged  commands and other tool calls per turn by executors, a shell call that runs three commands counting as three (fewer, fuller turns cost less): 2.43 (limit: at least 2.8). The fix would be in the workflow plugin.",
     );
     expect(lines).toContain(
       "within its limit  the cost to build a plan against the review before, of 26 November: down 2% (limit: up 15%).",
@@ -23830,7 +23830,7 @@ else if (args[0] === "-p") {
         dir.replace(/[^a-zA-Z0-9]/g, "-"),
       );
       mkdirSync(folder, { recursive: true });
-      // An executor making one call a turn, under the 2.7 its signal asks for, and
+      // An executor making one call a turn, under the 2.8 its signal asks for, and
       // building nothing.
       const turn = (n: number, day: number) =>
         JSON.stringify({

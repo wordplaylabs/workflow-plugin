@@ -72,12 +72,14 @@ export const SIGNALS = [
   // in the 14 chats before the rule and 2.59 in the 9 after, counted before
   // a `$(` closed at its own parenthesis and a looked-up value counted
   // (2.44 for the week then, 2.53 since)
-  // (plans/executor-turns-fuller-still.md).
+  // (plans/executor-turns-fuller-still.md). The second project's week
+  // recounted after aa2150e, with both: 2.56, so the limit is 2.56 / 0.9,
+  // 2.8 (plans/commands-limit-recounted.md).
   {
     key: "commands",
     name: "commands and other tool calls per turn by executors, a shell call that runs three commands counting as three (fewer, fuller turns cost less)",
     unit: "ratio",
-    limit: 2.7,
+    limit: 2.8,
     atLeast: true,
     where: "plugin",
     tested: null,

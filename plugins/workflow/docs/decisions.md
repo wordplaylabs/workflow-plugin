@@ -1449,14 +1449,17 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   and the 9 chats after the rule of 4 December made every edit that way,
   176 scripts with about 570 edits. A `$(` closes at its own
   parenthesis since the same day; before, it hid the rest of its shell
-  call, so the figures above and the limit were counted that way: the
-  week of 3 December reads 2.44 counted so, 2.46 with the assignment
-  counted, 2.53 with both. None of the eleven limits rests on a trial
-  yet: each is marked not yet tested (`worth-by-trial`), and idle chats
-  and context paid for again are spend no build uses.
+  call, so the figures above were counted that way: the week of 3
+  December reads 2.44 counted so, 2.46 with the assignment counted, 2.53
+  with both. The limit was set again from the same week of 27 November,
+  recounted with both (Javi, 10 December): 2.56 commands a turn, not
+  2.40, so the limit is 2.8, a tenth fewer turns as before. None of the
+  eleven limits rests on a trial yet: each is marked not yet tested
+  (`worth-by-trial`), and idle chats and context paid for again are
+  spend no build uses.
   plans/token-efficiency-review.md, plans/connectors-by-agent.md,
   plans/executor-fuller-turns.md, plans/executor-turns-fuller-still.md,
-  plans/token-limits-tested.md.
+  plans/token-limits-tested.md, plans/commands-limit-recounted.md.
 - `listing-given-once` **The prompt hook gives the queue's listing
   whole once a session, then only the lines that changed.** (Javi, 3
   December) The listing, about 1,900 tokens, was 2.6 percent of the

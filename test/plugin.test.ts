@@ -6385,7 +6385,7 @@ describe("the token review in the docs", () => {
     for (const lead of [
       "- `token-review` **The queue prices its own week from the transcripts every seven days, with no model call, and tells the assistant only a signal newly past its threshold.** (Javi, 3 December)",
       "- `listing-given-once` **The prompt hook gives the queue's listing whole once a session, then only the lines that changed.** (Javi, 3 December)",
-      "- `reads-together` **The executor does in one response all that waits on no result still to come: the outline of every file a plan names, then the ranges of all; a step's edits, then their tests; and it cuts long output before it enters the chat.** (Javi, 4 December)",
+      "- `reads-together` **The executor does in one response all that waits on no result still to come: the outline of every file a plan names, then the ranges of all; from then on, a function or a passage found and read by one command; a step's edits, then their tests; a build's reviews started together; and it cuts long output before it enters the chat, and has no wake-up timer.** (Javi, 10 December)",
       "read on 3 December 2026; a model is priced at its own prices",
     ])
       expect(catalogue).toContain(lead);
@@ -6587,7 +6587,7 @@ describe("the token review in the docs", () => {
   it("the executor's file, the push steps, the handbook and the catalogue say a response does all that waits on no result", () => {
     const executor = read("agents/executor.md");
     expect(executor).toContain(
-      "- A response takes in the whole context again, so each does all that waits on no result still to come, as several calls or one chained command (several commands joined in one shell call). Reading: first the outline of every file the plan names (a grep for its functions or headings), then the ranges you need of all of them, not file by file. Editing: a step's edits together, then their tests, the output cut by tail or grep so that the failing tests' lines come back whole and no second run is needed. Deferred tools, which Claude Code lists by name only until they are loaded, are loaded once, the first time one is needed, by one call of ToolSearch, the tool that loads them, sent beside other calls and naming every deferred tool the build will call from then on (SendMessage among them, and ReadNotifications when the session lists it).",
+      "- A response takes in the whole context again, so each does all that waits on no result still to come, as several calls or one chained command (commands joined in one shell call). Reading: the outline of every file the plan names (a grep for its functions or headings), then, in the next response, the ranges you need of all. From then on, find and read a function or passage in one command: `grep -n -A40`, or its line number in a variable for `sed -n`. Editing: all of a step's edits in one response, then one run of their tests, the output cut by tail or grep so the failing tests' lines come back whole. Deferred tools (named but not loaded) are loaded once, by one ToolSearch call (the tool that loads them) beside other calls, naming all the build calls (SendMessage among them, and ReadNotifications when the session lists it).",
     );
     expect(executor).toContain(
       "- Cut long output before it comes back: pipe a command through tail, head or grep, or write it to a file and search that, so no result is over about 20,000 characters.",
@@ -6598,16 +6598,25 @@ describe("the token review in the docs", () => {
     );
     const handbook = read("docs/workflow.md");
     expect(handbook).toContain(
-      "Each response of the model takes in the whole context again, so in each response the executor does all that waits on no result still to come, as several tool calls or one chained command: it reads the outline of every file a plan names before the ranges of any, writes a step's edits together before it runs their tests, takes few responses for what follows a build's push, and cuts a command's long output before it comes back. (decisions.md#one-thread, decisions.md#reads-together)",
+      "Each response of the model takes in the whole context again, so in each response the executor does all that waits on no result still to come, as several tool calls or one chained command: it reads the outline of every file a plan names before the ranges of any, from then on finds and reads a function or a passage by one command, writes a step's edits together before it runs their tests, starts together the build's reviews that wait on no other, takes few responses for what follows a build's push, and cuts a command's long output before it comes back. It has no `ScheduleWakeup`, Claude Code's tool that sends a chat its prompt again after a delay: a command or an agent it left running brings it back when that ends. (decisions.md#one-thread, decisions.md#reads-together)",
     );
     expect(handbook).toContain(
-      "each a measure of waste such as how little an executor's turn (one response of the model with its tool calls) does or the share of the week spent on reviews, against a limit set in `scripts/tokens.mjs`. In the signal of what an executor's turn does, a shell call counts by the commands it runs one after another (those joined by `;`, `&&`, `||` or a line break; a pipe is one command, and `cd`, `echo`, an assignment alone and the like, which only set up or print, are none, though a shell call counts one at least) and any other tool call counts one, since an executor fills a turn by chaining commands more often than by several calls.",
+      "each a measure of waste such as how little an executor's turn (one response of the model with its tool calls) does or the share of the week spent on reviews, against a limit set in `scripts/tokens.mjs`. In the signal of what an executor's turn does, a shell call counts by the commands it runs one after another (those joined by `;`, `&&`, `||` or a line break; a pipe is one command; `cd`, `echo`, an assignment of plain text and the like, which only set up or print, are none; an assignment that takes its value from a command, as `n=$(grep -n x a.md)` does, counts one, for that command; and a shell call counts one at least) and any other tool call counts one, since an executor fills a turn by chaining commands more often than by several calls.",
     );
+    expect(read("docs/push.md")).toContain(
+      "Run those, each as below, the ones of `codex`, `plan` and `code-review` it names started in one response, since none waits on another:",
+    );
+    expect(executor).toContain(
+      "- Beside the `Built:` message, `ReadNotifications` when the session lists it, and `plans`.",
+    );
+    expect(executor).not.toContain("- Before the final message, `ReadNotifications`");
     const catalogue = read("docs/decisions.md");
     for (const line of [
       "So the rule names the order that ends a run. Known limit: nothing checks a build's turns as it runs; the weekly review is the check.",
       "- ~~The executor sends reads that do not depend on each other in one response and cuts long output before it enters the chat.~~ (Javi, 3 December)",
       "The executors' signal counts commands, a chained shell call by each it runs (Javi, 4 December): 74 percent of an executor's shell calls chain, and a count of tool calls read a full turn as one call; its limit asks what 1.2 asked of tool calls, a tenth fewer turns.",
+      "- `reads-together` **The executor does in one response all that waits on no result still to come: the outline of every file a plan names, then the ranges of all; from then on, a function or a passage found and read by one command; a step's edits, then their tests; a build's reviews started together; and it cuts long output before it enters the chat, and has no wake-up timer.** (Javi, 10 December)",
+      "An assignment that takes its value from a command counts one, for that command (10 December): an executor finds a line number and prints from it in one call, and the count read that as one command, in 56 of a week's 583 one-command turns.",
     ])
       expect(catalogue).toContain(line);
   });
@@ -6679,6 +6688,10 @@ describe("the token review in the docs", () => {
       /^disallowedTools: (.*)$/m.exec(raw(agent))?.[1].split(", ") || [];
     for (const agent of ["executor", "planner", "assistant"])
       expect(disallowed(agent)).toContain("Workflow");
+    expect(disallowed("executor")).toContain("ScheduleWakeup");
+    for (const agent of ["planner", "assistant"])
+      expect(disallowed(agent)).not.toContain("ScheduleWakeup");
+    expect(raw("executor").split(/^---$/m)[2]).not.toContain("ScheduleWakeup");
     expect(read("agents/executor.md")).toContain(
       '- A tool your plan tells you to call that you do not have is turned off for executors in `.claude/settings.executor.json`: say so under "Needs a decision", with the tool\'s name.',
     );

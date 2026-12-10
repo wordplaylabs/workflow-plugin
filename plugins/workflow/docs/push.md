@@ -27,7 +27,9 @@ the landing the agent file names.
    `plans reviews <start> plans/<topic>.md`: its one line, beginning
    `Reviews:`, names the reviews this build runs, from the project
    file's `reviews` key and the build's size ("A small build runs the
-   plan review alone"). Run those, each as below:
+   plan review alone"). Run those, each as below, the ones of `codex`,
+   `plan` and `code-review` it names started in one response, since none
+   waits on another:
    1. `codex`: in the background, a Bash command, never during a suite:
       `<the plugin>/scripts/codex-review.sh <start> <file> "<plan
       title>"`, `<file>` the absolute path of

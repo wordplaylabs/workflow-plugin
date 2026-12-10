@@ -1405,26 +1405,37 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/resources-and-time-to-done.md.
 - `token-review` **The queue prices its own week from the transcripts
   every seven days, with no model call, and tells the assistant only a
-  signal newly past its threshold.** (Javi, 3 December) He asked for
-  the review to be constant; a check that spent tokens weekly to save
-  tokens would defeat its purpose (`reuse-check-cheap`). The signals
-  are what ccusage and Claude Code's cost page count (tokens by kind,
-  one turn per message id) and what the trajectory studies found
-  (repeated and oversized reads, context carried from turn to turn,
+  signal newly past its threshold.** (Javi, 3 December) He asked for the
+  review to be constant; a check that spent tokens weekly to save tokens
+  would defeat its purpose (`reuse-check-cheap`). The signals are what
+  ccusage and Claude Code's cost page count (tokens by kind, one turn
+  per message id) and what the trajectory studies found (repeated and
+  oversized reads, context carried from turn to turn,
   arxiv.org/abs/2509.23586, arxiv.org/pdf/2601.16746), with thresholds
-  set from the week of 26 November, when the first project's queue
-  spent $2,211 and this plugin's $547. A subagent is counted with the
-  chat that started it, a fifth of that week. The last twelve reviews'
-  numbers are kept, so a week is compared with the one before once
-  its transcripts are gone. Tool names are counted once between two
+  set from the week of 26 November, when the first project's queue spent
+  $2,211 and this plugin's $547. A subagent is counted with the chat
+  that started it, a fifth of that week. The last twelve reviews'
+  numbers are kept, so a week is compared with the one before once its
+  transcripts are gone. Tool names are counted once between two
   compactions and at their length as read, not as JSON at every
   announcement, and a fresh chat's first turn, which holds the tools
   given whole, has its own line. The executors' signal counts commands,
   a chained shell call by each it runs (Javi, 4 December): 74 percent of
   an executor's shell calls chain, and a count of tool calls read a full
   turn as one call; its limit asks what 1.2 asked of tool calls, a tenth
-  fewer turns. plans/token-efficiency-review.md,
-  plans/connectors-by-agent.md, plans/executor-fuller-turns.md.
+  fewer turns. An assignment that takes its value from a command counts
+  one, for that command (10 December): an executor finds a line number
+  and prints from it in one call, and the count read that as one
+  command, in 56 of a week's 583 one-command turns. Known limit: a
+  script in a heredoc counts one command however many edits it makes,
+  and the 9 chats after the rule of 4 December made every edit that way,
+  176 scripts with about 570 edits. A `$(` closes at its own
+  parenthesis since the same day; before, it hid the rest of its shell
+  call, so the figures above and the limit were counted that way: the
+  week of 3 December reads 2.44 counted so, 2.46 with the assignment
+  counted, 2.53 with both. plans/token-efficiency-review.md,
+  plans/connectors-by-agent.md, plans/executor-fuller-turns.md,
+  plans/executor-turns-fuller-still.md.
 - `listing-given-once` **The prompt hook gives the queue's listing
   whole once a session, then only the lines that changed.** (Javi, 3
   December) The listing, about 1,900 tokens, was 2.6 percent of the
@@ -1434,27 +1445,42 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   a line gone is said as gone, so no chat acts on work that left the
   queue; a compaction takes the listing out, so it is given whole again.
   plans/token-efficiency-review.md.
-- `reads-together` **The executor does in one response all that waits
-  on no result still to come: the outline of every file a plan names,
-  then the ranges of all; a step's edits, then their tests; and it cuts
-  long output before it enters the chat.** (Javi, 4 December) A turn
-  reads the whole context again: executors made 1.06 calls a turn where
-  planners made 1.86, and 368 results a week were over 20,000
-  characters. Claude Code's cost page: a hook or a command filters
-  output before the model reads it. The rule of 3 December named reads
-  alone, and the five builds after it made 1.08, 1.05, 1.03, 1.08 and
-  1.55 calls a turn: an executor already chained its reads in one shell
-  call, about 2.4 commands a turn, and what was left was runs of turns that
-  each did one thing, file after file and edit after edit. In a second
-  project's week of 27 November a third of executor turns did one thing
-  (planners' 18 percent), 38 percent one read alone and 20 percent one
-  edit alone, in 351 runs of lone reads and 189 of lone edits; halving
-  each run saves about a fifth of the turns, and a turn read $0.026 of
-  cache there, so a tenth fewer is about $13 a week; 163 turns were a lone ToolSearch, and
-  one build took nine turns after its push. So the rule names the order
-  that ends a run. Known limit: nothing checks a build's turns as it
-  runs; the weekly review is the check. plans/token-efficiency-review.md,
-  plans/executor-fuller-turns.md.
+- `reads-together` **The executor does in one response all that waits on
+  no result still to come: the outline of every file a plan names, then
+  the ranges of all; from then on, a function or a passage found and
+  read by one command; a step's edits, then their tests; a build's
+  reviews started together; and it cuts long output before it enters the
+  chat, and has no wake-up timer.** (Javi, 10 December) A turn reads the
+  whole context again: executors made 1.06 calls a turn where planners
+  made 1.86, and 368 results a week were over 20,000 characters. Claude
+  Code's cost page: a hook or a command filters output before the model
+  reads it. The rule of 3 December named reads alone, and the five
+  builds after it made 1.08, 1.05, 1.03, 1.08 and 1.55 calls a turn: an
+  executor already chained its reads in one shell call, about 2.4
+  commands a turn, and what was left was runs of turns that each did one
+  thing, file after file and edit after edit. In a second project's week
+  of 27 November a third of executor turns did one thing (planners' 18
+  percent), 38 percent one read alone and 20 percent one edit alone, in
+  351 runs of lone reads and 189 of lone edits; halving each run saves
+  about a fifth of the turns, and a turn read $0.026 of cache there, so
+  a tenth fewer is about $13 a week; 163 turns were a lone ToolSearch,
+  and one build took nine turns after its push. So the rule names the
+  order that ends a run. Known limit: nothing checks a build's turns as
+  it runs; the weekly review is the check. In this plugin's week of 3
+  December the 14 executor chats started before that rule made 2.36
+  commands a turn and the 9 after it 2.59, a third of turns doing one
+  thing before and a quarter after; the week's 2.44 mixed the two. In
+  the 9, a turn that only read followed another 191 times, and in 107
+  the first found line numbers that the second printed, so the rule
+  names the command that does both. All 14 ScheduleWakeup calls were a
+  turn of their own beside a notification that came first; of the week's
+  6 timers that fired, 4 sent a built plan's prompt into a finished chat
+  and none found a stuck job, and the tool's own description says a chat
+  is called back when work it started ends, so the tool is taken away
+  (`one-thread`: a setting, not an instruction). In 5 of the 9
+  `/code-review` started a response after the other reviews, alone.
+  plans/token-efficiency-review.md, plans/executor-fuller-turns.md,
+  plans/executor-turns-fuller-still.md.
   - ~~The executor sends reads that do not depend on each other in one
     response and cuts long output before it enters the chat.~~ (Javi, 3
     December)

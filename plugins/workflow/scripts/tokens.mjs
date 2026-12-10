@@ -62,7 +62,11 @@ export const SIGNALS = [
   // 1.06, 1.06, as tool calls. Counted as commands since 4 December: 2.40
   // for a second project's week of 27 November, 1.08 as calls there; the
   // limit asks a tenth fewer turns for the same commands, as 1.2 did for calls
-  // (plans/executor-fuller-turns.md).
+  // (plans/executor-fuller-turns.md). This plugin's week of 3 December: 2.36
+  // in the 14 chats before the rule and 2.59 in the 9 after, counted before
+  // a `$(` closed at its own parenthesis and a looked-up value counted
+  // (2.44 for the week then, 2.53 since)
+  // (plans/executor-turns-fuller-still.md).
   {
     key: "commands",
     name: "commands and other tool calls per turn by executors, a shell call that runs three commands counting as three (fewer, fuller turns cost less)",
@@ -177,7 +181,11 @@ function resultSize(content) {
 const NO_COMMAND =
   /^(?:(?:cd|echo|printf|export|set|true|sleep|for|while|until|if|elif|case|esac|fi|done|test|:)(?=\s|$)|[[})])/;
 
-/** Whether one stage of a pipeline runs a command: not empty, an assignment alone or `cd` and the like. */
+/**
+ * Whether one stage of a pipeline runs a command: not empty, an assignment
+ * alone or `cd` and the like, though an assignment alone that holds `$()`,
+ * the mark of a command's output, runs that command.
+ */
 function runs(stage) {
   let text = stage;
   for (let rest = ""; rest !== text;) {
@@ -185,7 +193,9 @@ function runs(stage) {
     text = text.trim().replace(/^(?:[({!]|(?:do|then|else)(?=\s|$))/, "");
   }
   text = text.trim();
-  return !(!text || /^(?:[A-Za-z_]\w*=\S*\s*)+$/.test(text) || NO_COMMAND.test(text));
+  if (NO_COMMAND.test(text)) return false;
+  if (/^(?:[A-Za-z_]\w*=\S*\s*)+$/.test(text)) return text.includes("$()");
+  return !!text;
 }
 
 /** The index of the character that closes what opens at `i` (a quote, a backtick or `$(`), else the end. */
@@ -199,11 +209,16 @@ function closing(s, i) {
     for (let j = i + 1; j < s.length; j++) {
       if (s[j] === "\\") j++;
       else if (s[j] === open) return j;
+      // In double quotes a substitution's own quotes are its own.
+      else if (open === '"' && s[j] === "`") j = closing(s, j);
+      else if (open === '"' && s[j] === "$" && s[j + 1] === "(") j = closing(s, j + 1);
     }
     return s.length;
   }
-  // `$(`, nested parentheses and quotes inside it skipped.
-  let depth = 0;
+  // `$(`, nested parentheses and quotes inside it skipped; the depth counts
+  // the `(` at `i`, so a lone `$(cmd)` closes at its own `)` (until 10
+  // December it ran to the call's end and hid what came after).
+  let depth = 1;
   for (let j = i + 1; j < s.length; j++) {
     if (s[j] === "\\") j++;
     else if (s[j] === "'" || s[j] === '"' || s[j] === "`") j = closing(s, j);
@@ -217,6 +232,9 @@ function closing(s, i) {
  * The commands a shell call runs one after another, 1 at least, read left to
  * right as the shell would: heredoc bodies, quoted text, substitutions and
  * comments taken out, a backslash before a line break joining the lines,
+ * a command's output in a backtick, a `$(` or a double-quoted text holding
+ * either marked `$()` so that an assignment of it counts that command
+ * (`n=$(grep -n x a)` runs grep), single quotes and `$((…))` marked `''`,
  * what is left split on `;`, `&&`, `||` and line breaks (a pipe, and a line
  * break after one, joins its stages into one command; a lone `&` splits
  * nothing), and a part counted none when none of its stages runs a command.
@@ -238,8 +256,14 @@ export function commandsIn(command) {
       i++;
       stage += s[i] === "\n" ? " " : "_";
     } else if (c === "'" || c === '"' || c === "`" || (c === "$" && s[i + 1] === "(")) {
-      i = closing(s, c === "$" ? i + 1 : i);
-      stage += "''";
+      const j = closing(s, c === "$" ? i + 1 : i);
+      const output =
+        c === "`" ||
+        ((c === '"' || (c === "$" && s[i + 2] === "(")) &&
+          /`|\$\((?!\()/.test(s.slice(i + 1, j).replace(/\\./g, ""))) ||
+        (c === "$" && s[i + 2] !== "(");
+      stage += output ? "$()" : "''";
+      i = j;
     } else if (c === "#" && (!stage || /[\s;&|(]$/.test(stage))) {
       const j = s.indexOf("\n", i);
       i = (j < 0 ? s.length : j) - 1;

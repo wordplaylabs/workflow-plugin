@@ -884,9 +884,11 @@ model with its tool calls) does or the share of the week spent on
 reviews, against a limit set in `scripts/tokens.mjs`. In the signal of
 what an executor's turn does, a shell call counts by the commands it
 runs one after another (those joined by `;`, `&&`, `||` or a line
-break; a pipe is one command, and `cd`, `echo`, an assignment alone
-and the like, which only set up or print, are none, though a shell
-call counts one at least) and any other tool call counts one, since an
+break; a pipe is one command; `cd`, `echo`, an assignment of plain
+text and the like, which only set up or print, are none; an assignment
+that takes its value from a command, as `n=$(grep -n x a.md)` does,
+counts one, for that command; and a shell call counts one at least)
+and any other tool call counts one, since an
 executor fills a turn by chaining commands more often than by several
 calls. In the signal of
 what a chat loads at its start, the list of tool names Claude Code
@@ -1229,10 +1231,14 @@ cold"); never a second executor; `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`
 is 1. Each response of the model takes in the whole context again, so in
 each response the executor does all that waits on no result still to
 come, as several tool calls or one chained command: it reads the outline
-of every file a plan names before the ranges of any, writes a step's
-edits together before it runs their tests, takes few responses for what
-follows a build's push, and cuts a command's long output before it comes
-back. (decisions.md#one-thread, decisions.md#reads-together)
+of every file a plan names before the ranges of any, from then on finds
+and reads a function or a passage by one command, writes a step's edits
+together before it runs their tests, starts together the build's
+reviews that wait on no other, takes few responses for what follows a build's push, and cuts
+a command's long output before it comes back. It has no
+`ScheduleWakeup`, Claude Code's tool that sends a chat its prompt again
+after a delay: a command or an agent it left running brings it back
+when that ends. (decisions.md#one-thread, decisions.md#reads-together)
 
 **A small build runs the plan review alone.** Once a plan's work is
 committed, the executor runs `plans reviews <start> plans/<topic>.md`,

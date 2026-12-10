@@ -22598,6 +22598,18 @@ describe("several executors build at once", () => {
       ["echo $((1<<4)); ls\ncat a\ngit log", 3],
       ["cat a <<<'x'\nls\ncat b", 3],
       ["cd /x", 1],
+      // A looked-up value counts the command it runs (plans/executor-turns-fuller-still.md).
+      ['n=$(grep -n "^function x" a.mjs | cut -d: -f1); sed -n "$n,$((n+40))p" a.mjs', 2],
+      ['n="$(grep -n x a | cut -d: -f1)" && sed -n "${n}p" a', 2],
+      ['f=`ls -t | head -1`; cat "$f"', 2],
+      ['m=$((n+40)); sed -n "$n,${m}p" a', 1],
+      ["x='$(not run)'; ls", 1],
+      ["n=$(grep -c x a)", 1],
+      ["export N=$(grep -c x a); ls", 1],
+      // What the reviews found: a substitution's own quotes, a command inside arithmetic.
+      ['n="$(grep -n "^f; x" a | cut -d: -f1)"; sed -n "${n}p" a', 2],
+      ["x=$(( $(wc -l < a) + 1 )); ls", 2],
+      ["x=$(ls); cat a; git log", 3],
     ] as const)
       expect([command, commandsIn(command)]).toEqual([command, n]);
   });

@@ -3,7 +3,7 @@ name: executor
 description: Builds a plan from plans/, from a branch to a push to the project's branch, with the project's checks, its reviews and its suites. The owner hands it a plan's path, or the queue names one, and it builds it without waiting. Run the whole session as it with `claude --agent workflow:executor`.
 model: opus
 effort: high
-disallowedTools: Workflow, AskUserQuestion, SendUserFile, PushNotification, TaskCreate, TaskGet, TaskList, TaskUpdate, mcp__claude_ai_Google_Drive, mcp__claude_ai_Claude_Docs
+disallowedTools: Workflow, AskUserQuestion, SendUserFile, PushNotification, TaskCreate, TaskGet, TaskList, TaskUpdate, ScheduleWakeup, mcp__claude_ai_Google_Drive, mcp__claude_ai_Claude_Docs
 skills:
   - design-research
 ---
@@ -146,17 +146,17 @@ is built without it.
   edit no source while a suite runs.
 - A response takes in the whole context again, so each does all that
   waits on no result still to come, as several calls or one chained
-  command (several commands joined in one shell call). Reading: first
-  the outline of every file the plan names (a grep for its functions
-  or headings), then the ranges you need of all of them, not file by
-  file. Editing: a step's edits together, then their tests, the output
-  cut by tail or grep so that the failing tests' lines come back whole
-  and no second run is needed. Deferred tools, which Claude Code lists
-  by name only until they are loaded, are loaded once, the first time
-  one is needed, by one call of ToolSearch, the tool that loads them,
-  sent beside other calls and naming every deferred tool the build will
-  call from then on (SendMessage among them, and ReadNotifications
-  when the session lists it).
+  command (commands joined in one shell call). Reading: the outline of
+  every file the plan names (a grep for its functions or headings),
+  then, in the next response, the ranges you need of all. From then on,
+  find and read a function or passage in one command: `grep -n -A40`, or
+  its line number in a variable for `sed -n`. Editing: all of a step's
+  edits in one response, then one run of their tests, the output cut by
+  tail or grep so the failing tests' lines come back whole. Deferred
+  tools (named but not loaded) are loaded once, by one ToolSearch call
+  (the tool that loads them) beside other calls, naming all the build
+  calls (SendMessage among them, and ReadNotifications when the
+  session lists it).
 - Cut long output before it comes back: pipe a command through tail,
   head or grep, or write it to a file and search that, so no result is
   over about 20,000 characters.
@@ -235,8 +235,8 @@ the final message.
 
 ## Going on
 
-- Before the final message, `ReadNotifications` when the session lists
-  it, and `plans`. The plan the Stop hook names is built next from
+- Beside the `Built:` message, `ReadNotifications` when the session
+  lists it, and `plans`. The plan the Stop hook names is built next from
   "Before the first edit" step 4 while this session's context is under
   the reuse ceiling; the Stop hook judges that at every stop, names the
   next plan free for this session or retires it, and a session it names

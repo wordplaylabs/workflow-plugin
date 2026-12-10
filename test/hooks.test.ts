@@ -4175,12 +4175,20 @@ describe("the planner queue", () => {
             '<cross-session-message from="uds:/tmp/x.sock" from-name="Executor">\nBuilt: plans/q.md.\n</cross-session-message>',
           ),
         ).toBe(closed);
+        // The queue check's message is passed on too (plans/heartbeat-only-when-quiet.md).
+        expect(
+          said(
+            '<cross-session-message from="uds:/tmp/q.sock">\nQueue check, for the assistant: plans/a.md\'s executor is not running.\n</cross-session-message>',
+          ),
+        ).toBe(closed);
         // No address found: he is told which chat to use.
         expect(said("Anything new?", { WORKFLOW_SOCKS: join(dir, "none") })).toBe(
           "Test Assistant [96100000] is the open assistant chat, and this one is closed: tell Javi in one line `This chat is closed. Write in the open Test Assistant chat, [96100000] in your list.`, and do nothing else.",
         );
-        // A heartbeat gets the heartbeat's line.
-        expect(said("Heartbeat.")).toBe("Nothing is under way.");
+        // An older chat's heartbeat gets the line that retires it.
+        expect(said("Heartbeat.")).toBe(
+          "The queue checks itself now and sends this chat a message only for a fault. Delete this scheduled prompt with CronDelete, set no scheduled prompt again, and answer ok.",
+        );
         // The open chat's own prompt is its own.
         expect(contextOf(hook("prompt", open.sessionId, { prompt: "Hi" }))).toBe("");
         // Its stop arms the timer, which stops it; the record's chat is untouched.
@@ -7166,8 +7174,11 @@ process.stdout.write(JSON.stringify(pulls[head] || []));
         { session_id: `refreshes-${process.pid}`, agent_type: "assistant", prompt: text },
       );
     const told = join(dir, ".claude", "refreshes.told.json");
-    // A heartbeat is not his message: nothing is told, and nothing is marked.
-    expect(prompt("Heartbeat.")).not.toContain("Refreshed since");
+    // An older chat's heartbeat is not his message: it is retired, nothing is told, and nothing
+    // is marked.
+    expect(JSON.parse(prompt("Heartbeat.")).hookSpecificOutput.additionalContext).toBe(
+      "The queue checks itself now and sends this chat a message only for a fault. Delete this scheduled prompt with CronDelete, set no scheduled prompt again, and answer ok.",
+    );
     expect(existsSync(told)).toBe(false);
     const first = prompt();
     expect(JSON.parse(first).hookSpecificOutput.additionalContext).toBe(
@@ -7176,82 +7187,192 @@ process.stdout.write(JSON.stringify(pulls[head] || []));
     expect(prompt()).toBe("");
   });
 
-  // plans/one-assistant-chat.md, part 2: when the assistant's prompt is
-  // Heartbeat., then the prompt hook adds one line and not the queue's listing.
-  it("answers the assistant's heartbeat with one line of the work under way", () => {
-    const dir = fixture("Heartbeat", "land: pull-request\n");
-    const transcript = join(dir, "transcript.jsonl");
-    const context = (tokens: number) =>
-      writeFileSync(
-        transcript,
-        `${JSON.stringify({ type: "assistant", timestamp: new Date().toISOString(), message: { model: "claude-opus-5-5", usage: { input_tokens: tokens } } })}\n`,
-      );
-    // The building plan's executor is listed with no process: not running.
+  // plans/heartbeat-only-when-quiet.md: the queue looks for its own faults every half hour while
+  // work is under way, and sends the open assistant chat a message only for a fault.
+  describe("the queue check", () => {
+    const assistant = "9a000000-0000-0000-0000-000000000000";
     const gone = "99999999-0000-0000-0000-000000000000";
-    const rows = JSON.stringify([
-      { sessionId: gone, name: "Heartbeat Executor 1", kind: "background", cwd: dir },
-    ]);
-    const said = (prompt = "Heartbeat.") => {
-      const out = runIn(
-        dir,
-        ["prompt"],
-        { CLAUDE_PLUGIN_OPTION_OWNER: "Javi", WORKFLOW_LIVE: rows },
-        {
-          session_id: `heartbeat-${process.pid}`,
-          agent_type: "workflow:assistant",
-          prompt,
-          transcript_path: transcript,
-        },
+    const half = 30 * 60_000;
+    /**
+     * A project with pull requests, its open assistant chat at pid 2600 with a socket, a
+     * building plan's executor listed with no process, and a `claude` that records what it sends.
+     */
+    const project = (name: string) => {
+      const dir = fixture(name, "land: pull-request\n");
+      const socks = join(dir, "socks");
+      mkdirSync(socks);
+      writeFileSync(join(socks, "2600.sock"), "");
+      writeFileSync(
+        join(dir, ".claude", "assistant.json"),
+        JSON.stringify({ sessionId: assistant, at: Date.now() }),
       );
-      return out ? JSON.parse(out).hookSpecificOutput.additionalContext : "";
+      writeFileSync(
+        join(dir, "claude"),
+        `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args[0] === "-p") {
+  fs.appendFileSync(process.env.STUB_SENT, JSON.stringify({ args }) + "\\n");
+  console.log(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: [{ type: "text", text: '{"success":true}' }] }] } }));
+}
+`,
+      );
+      chmodSync(join(dir, "claude"), 0o755);
+      const rows = [
+        { sessionId: gone, name: `${name} Executor 1`, kind: "background", cwd: dir },
+        {
+          sessionId: assistant,
+          name: `${name} Assistant`,
+          kind: "background",
+          pid: 2600,
+          state: "done",
+          status: "idle",
+          cwd: dir,
+        },
+      ];
+      const env = {
+        CLAUDE_PLUGIN_OPTION_OWNER: "Javi",
+        WORKFLOW_LIVE: JSON.stringify(rows),
+        WORKFLOW_SOCKS: socks,
+        WORKFLOW_CLAUDE: join(dir, "claude"),
+        WORKFLOW_CHECK_LOG: join(dir, "check.log"),
+        WORKFLOW_STOP_LOG: join(dir, "stops.log"),
+        WORKFLOW_GH: "/bin/false",
+        STUB_SENT: join(dir, "sent.log"),
+      };
+      const record = join(dir, ".claude", "assistant.check.json");
+      const lines = (file: string) =>
+        existsSync(join(dir, file))
+          ? readFileSync(join(dir, file), "utf8").split("\n").filter(Boolean)
+          : [];
+      return {
+        dir,
+        record,
+        /** The timer due by now, as the record has it, or another (`stale`). */
+        check: ({ stale = false } = {}) => {
+          const at = Date.now() - 1;
+          writeFileSync(record, JSON.stringify({ pid: null, at }));
+          return runIn(dir, ["check", "--timer", String(stale ? at - 1000 : at)], env);
+        },
+        armed: () => lines("check.log").map((line) => Number(/^check at (\d+)$/.exec(line)![1])),
+        sent: () => lines("sent.log").map((line) => JSON.parse(line).args.at(-1)),
+        hook: (mode: string, prompt = "") => {
+          const out = runIn(dir, [mode], env, {
+            session_id: assistant,
+            agent_type: "workflow:assistant",
+            prompt,
+          });
+          return out ? JSON.parse(out).hookSpecificOutput?.additionalContext || "" : "";
+        },
+        plan: (file: string, building = false) =>
+          writeFileSync(
+            join(dir, "plans", file),
+            `# A plan\n\nPlan only, 10 December 2026, for Javi; the executor builds it.\n${building ? `\n## Building, 10 December 2026, session ${gone}\n` : ""}`,
+          ),
+        note: (minutes: number) => {
+          mkdirSync(join(dir, "plans", "github"), { recursive: true });
+          const note = join(dir, "plans", "github", "7.md");
+          writeFileSync(
+            note,
+            "# GitHub #7: T\n\nfailed, 10 December 2026 15:00, Checks run 1 on 4f1c2b9a: https://github.com/o/r/actions/runs/1\n\n",
+          );
+          const at = (Date.now() - minutes * 60_000) / 1000;
+          utimesSync(note, at, at);
+        },
+      };
     };
-    context(40_000);
-    expect(said()).toBe("Nothing is under way.");
-    writeFileSync(
-      join(dir, "plans", "ready.md"),
-      "# Ready\n\nPlan only, 24 November 2026, for Javi; the executor builds it.\n",
-    );
-    writeFileSync(
-      join(dir, "plans", "building.md"),
-      `# Building\n\nPlan only, 24 November 2026, for Javi; the executor builds it.\n\n## Building, 24 November 2026, session ${gone}\n`,
-    );
-    // A fault, in a clause.
-    expect(said()).toBe(
-      "Work under way: 1 building, 1 waiting, 0 asking; plans/building.md's executor is not running.",
-    );
-    expect(said()).not.toContain("Plans in the queue");
-    // Over its ceiling, the chat is told nothing of it (plans/assistant-handover-that-happens.md).
-    context(160_000);
-    expect(said()).toBe(
-      "Work under way: 1 building, 1 waiting, 0 asking; plans/building.md's executor is not running.",
-    );
-    expect(said("What is building?")).toBe("");
-    // plans/open-assistant-reads-github-notes.md, part 3: when the heartbeat comes while a note
-    // waits unhandled, then its line ends naming it, with or without plans under way.
-    context(40_000);
-    mkdirSync(join(dir, "plans", "github"));
-    const note = join(dir, "plans", "github", "7.md");
-    writeFileSync(
-      note,
-      "# GitHub #7: T\n\nfailed, 24 November 2026 15:00, Checks run 1 on 4f1c2b9a: https://github.com/o/r/actions/runs/1\n\n",
-    );
-    const old = (Date.now() - 11 * 60_000) / 1000;
-    utimesSync(note, old, old);
-    expect(said()).toBe(
-      "Work under way: 1 building, 1 waiting, 0 asking; plans/building.md's executor is not running; plans/github/7.md from GitHub is not handled.",
-    );
-    rmSync(join(dir, "plans", "ready.md"));
-    rmSync(join(dir, "plans", "building.md"));
-    expect(said()).toBe(
-      "Work under way: 0 building, 0 waiting, 0 asking; plans/github/7.md from GitHub is not handled.",
-    );
-    // A note under ten minutes old keeps the heartbeat, unnamed (Codex C7).
-    utimesSync(note, new Date(), new Date());
-    expect(said()).toBe("Work under way: 0 building, 0 waiting, 0 asking.");
-    // The chat runs the assistant's agent: its state says so (part 1).
-    const state = stateFile(`heartbeat-${process.pid}`);
-    expect(JSON.parse(readFileSync(state, "utf8")).agent).toBe("assistant");
-    rmSync(state, { force: true });
+
+    // When work is under way and a building plan's executor is not running, then within thirty
+    // minutes the assistant chat is sent the Queue check message naming it.
+    it("the queue check tells the open assistant chat each fault", () => {
+      const { dir, check, armed, sent, plan, note, record } = project("Faulty");
+      plan("building.md", true);
+      const until = Date.now() + 60 * 60_000;
+      writeFileSync(
+        join(dir, ".claude", "executor.deferred"),
+        JSON.stringify({ until, why: "the usage limit" }),
+      );
+      note(11);
+      const before = Date.now();
+      expect(check()).toBe("");
+      const hhmm = new Date(until).toTimeString().slice(0, 5);
+      expect(sent()).toEqual([
+        `Recipient: uds:${join(dir, "socks", "2600.sock")}\nText:\nQueue check, for the assistant: plans/building.md's executor is not running; a start waits until ${hhmm}: the usage limit; plans/github/7.md from GitHub is not handled. For each fault, follow "Hiccups" in your agent file, then tell Javi only of a fault you could not clear.`,
+      ]);
+      // The next timer is armed, thirty minutes on, and the record names it.
+      expect(armed()).toHaveLength(1);
+      expect(Math.abs(armed()[0] - (before + half))).toBeLessThan(60_000);
+      expect(JSON.parse(readFileSync(record, "utf8"))).toEqual({ pid: null, at: armed()[0] });
+      // A fault that stands is told again at the next check.
+      check();
+      expect(sent()).toHaveLength(2);
+    });
+
+    // When Javi writes in the assistant chat while work is under way and no fault stands, then
+    // no Heartbeat. and no ok follow: the check sends nothing.
+    it("the queue check sends nothing with work under way and no fault, and arms the next", () => {
+      const { check, armed, sent, plan, note, dir } = project("Quiet");
+      plan("ready.md");
+      const before = Date.now();
+      check();
+      expect(sent()).toEqual([]);
+      expect(armed()).toHaveLength(1);
+      expect(Math.abs(armed()[0] - (before + half))).toBeLessThan(60_000);
+      // A note under ten minutes old keeps the check and is not named.
+      rmSync(join(dir, "plans", "ready.md"));
+      note(2);
+      check();
+      expect(sent()).toEqual([]);
+      expect(armed()).toHaveLength(2);
+      // A timer the record does not name does nothing.
+      note(11);
+      check({ stale: true });
+      expect(sent()).toEqual([]);
+      expect(armed()).toHaveLength(2);
+    });
+
+    it("the queue check stops with nothing under way, and a stop of the open assistant chat arms it once", () => {
+      const { check, armed, sent, hook, record } = project("Idle");
+      check();
+      expect(existsSync(record)).toBe(false);
+      expect(armed()).toEqual([]);
+      expect(sent()).toEqual([]);
+      // The chat's stop arms one; a second stop leaves it, so the check is not put off.
+      hook("stop");
+      expect(armed()).toHaveLength(1);
+      hook("stop");
+      expect(armed()).toHaveLength(1);
+      expect(JSON.parse(readFileSync(record, "utf8")).at).toBe(armed()[0]);
+    });
+
+    // When a chat opened before this change gets its Heartbeat., then its line tells it to
+    // delete the job.
+    it("the queue check retires a heartbeat an older chat set", () => {
+      const { hook, dir } = project("Retired");
+      writeFileSync(
+        join(dir, "plans", "refresh-after-41.md"),
+        "# The queue's open pull requests carry test after #41\n\nShort plan, 15 November 2026, by the assistant with Javi; the executor builds it.\n\nLands: refresh.\n\n## Built, 15 November 2026\n\nRefreshed: #43 at 1a2b3c4d.\n\n## What was asked\n",
+      );
+      expect(hook("prompt", "Heartbeat.")).toBe(
+        "The queue checks itself now and sends this chat a message only for a fault. Delete this scheduled prompt with CronDelete, set no scheduled prompt again, and answer ok.",
+      );
+      // The queue check's message is not his: no line, the refresh's included.
+      expect(
+        hook(
+          "prompt",
+          '<cross-session-message from="uds:/tmp/q.sock">\nQueue check, for the assistant: plans/a.md\'s executor is not running. For each fault, follow "Hiccups" in your agent file, then tell Javi only of a fault you could not clear.\n</cross-session-message>',
+        ),
+      ).toBe("");
+      expect(existsSync(join(dir, ".claude", "refreshes.told.json"))).toBe(false);
+      // A line of it Javi quotes in his own words leaves his prompt his.
+      expect(hook("prompt", "What does this mean?\nQueue check, for the assistant: x")).toContain(
+        "Refreshed since Javi last wrote here",
+      );
+      // The chat runs the assistant's agent: its state says so.
+      const state = stateFile(assistant);
+      expect(JSON.parse(readFileSync(state, "utf8")).agent).toBe("assistant");
+      rmSync(state, { force: true });
+    });
   });
 
   it("reads the run a fix pushed straight sets off after the pull requests' checks, in the pull request mode", () => {
@@ -24443,7 +24564,7 @@ process.exit(0);
     writeFileSync(stateFile(assistant), JSON.stringify({ agent: "assistant", warmed: 20 }));
     queue(["prompt"], { session_id: assistant, agent_type: "assistant", prompt: warm });
     expect(state(assistant).warmed).toBe(20);
-    queue(["prompt"], { session_id: assistant, agent_type: "assistant", prompt: "Heartbeat." });
+    queue(["prompt"], { session_id: assistant, agent_type: "assistant", prompt: "Anything new?" });
     expect(state(assistant).warmed).toBeUndefined();
   });
 });

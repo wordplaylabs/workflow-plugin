@@ -267,6 +267,9 @@ const files = {
   // file of the queue's own, which no older copy of the hooks writes
   // (decisions.md#one-chat).
   assistantCopy: () => join(root, ".claude", "assistant.copy.json"),
+  // The queue check's timer, `{ pid, at }`: its process and the time it is
+  // due (decisions.md#queue-check).
+  assistantCheck: () => join(root, ".claude", "assistant.check.json"),
   // The daily prompt's last give, its tries and its timer
   // (decisions.md#daily-prompt): `{ given, tried, timer, giving }`.
   daily: () => join(root, ".claude", "assistant.daily.json"),
@@ -10598,18 +10601,28 @@ function refreshedLine() {
   }
 }
 
-/** The assistant's scheduled prompt, which keeps its chat warm while work is under way. */
+/**
+ * The prompt of the scheduled job an assistant chat opened before 10 December
+ * set itself, which the prompt hook has it delete (decisions.md#queue-check).
+ */
 const HEARTBEAT = "Heartbeat.";
 
+/** The line the prompt hook adds to an older chat's `Heartbeat.`. */
+const HEARTBEAT_RETIRED =
+  "The queue checks itself now and sends this chat a message only for a fault. Delete this scheduled prompt with CronDelete, set no scheduled prompt again, and answer ok.";
+
+/** The start of the message the queue check sends the open assistant chat. */
+const QUEUE_CHECK = "Queue check, for the assistant:";
+
 /**
- * **The heartbeat's line** (decisions.md#one-chat): the plans building,
- * waiting (ready or handed for an executor, a brief waiting for or with a
- * planner) and asking, with a fault the assistant tells the owner (a
- * building plan whose executor is not running, a start deferred, a note
- * from GitHub waiting unhandled over ten minutes); or
- * `Nothing is under way.`, on which the assistant deletes its job.
+ * **The work under way and its faults** (decisions.md#queue-check): `under`
+ * false with no plan building, waiting (ready or handed for an executor, a
+ * brief waiting for or with a planner) or asking and no note from GitHub
+ * waiting; `faults` what the owner is told: a building plan whose executor is
+ * not running, a start deferred, a note from GitHub waiting unhandled over
+ * ten minutes.
  */
-function workLine({ plans = null, live = liveSessions(), deferred = null } = {}) {
+function workState({ plans = null, live = liveSessions(), deferred = null } = {}) {
   const read = withAsking(plans || readPlans(join(root, "plans"), liveIds(live)), live);
   const building = read.filter((p) => p.state === "building");
   const asking = read.filter((p) => p.askingIn);
@@ -10619,12 +10632,12 @@ function workLine({ plans = null, live = liveSessions(), deferred = null } = {})
   );
   // **A note nobody handled is a fault he is told**
   // (decisions.md#note-sent-to-open-chat): one waiting more than ten minutes
-  // is named, and any note waiting keeps the heartbeat, with nothing else
-  // under way too, so it is still there at ten minutes. Only with pull
-  // requests, where `plans` lists them.
+  // is named, and any note waiting keeps the check, with nothing else under
+  // way too, so it is still there at ten minutes. Only with pull requests,
+  // where `plans` lists them.
   const notes = proj().land === "pull-request" ? notesWaitingNow() : [];
   if (!building.length && !asking.length && !waiting.length && !notes.length)
-    return "Nothing is under way.";
+    return { under: false, faults: [] };
   // A Building line whose session is listed with no process, or is gone
   // from the list (read as waiting, `stale`).
   const faults = live
@@ -10644,10 +10657,85 @@ function workLine({ plans = null, live = liveSessions(), deferred = null } = {})
       .filter((one) => Date.now() - one.mtime > NOTE_UNHANDLED)
       .map((one) => `${one.path} from GitHub is not handled`),
   );
-  return `Work under way: ${building.length} building, ${waiting.length} waiting, ${asking.length} asking${faults.length ? `; ${faults.join("; ")}` : ""}.`;
+  return { under: true, faults };
 }
 
-/** How long a note waits unhandled before the heartbeat names it. */
+/** How often the queue checks itself while work is under way. */
+const CHECK_EVERY = 30 * MINUTE;
+
+/** The command line of the queue check's timer. */
+const CHECK_TIMER = /plan-queue\.mjs check --timer /;
+
+/**
+ * **The queue check's timer** (decisions.md#queue-check): `plan-queue.mjs
+ * check --timer <at>`, detached, `CHECK_EVERY` on, its pid and time in
+ * `.claude/assistant.check.json`. A timer alive in another process is left,
+ * so a later stop never puts the check off. In the tests the log
+ * (`WORKFLOW_CHECK_LOG`) records `check at <at>`, nothing is started with
+ * only `WORKFLOW_STOP_LOG` either, and a timer with no pid stands for a live one.
+ */
+function armCheck(at = Date.now() + CHECK_EVERY) {
+  const record = readJson(files.assistantCheck());
+  const logged = Boolean(process.env.WORKFLOW_CHECK_LOG || process.env.WORKFLOW_STOP_LOG);
+  const alive =
+    record &&
+    record.pid !== process.pid &&
+    (logged ? !record.pid : CHECK_TIMER.test(commandOf(record.pid)));
+  if (alive) return;
+  let pid = null;
+  if (process.env.WORKFLOW_CHECK_LOG)
+    appendFileSync(process.env.WORKFLOW_CHECK_LOG, `check at ${at}\n`);
+  else if (!logged)
+    pid = detached(
+      process.execPath,
+      [join(here, "plan-queue.mjs"), "check", "--timer", String(at)],
+      { ...process.env, WORKFLOW_ROOT: root },
+    );
+  writeJson(files.assistantCheck(), { pid, at });
+}
+
+/**
+ * **The queue check fires** (decisions.md#queue-check), in the timer's own
+ * process: a record whose `at` is not `at` is another timer's, and nothing is
+ * done. Else the record is cleared; with nothing under way no timer is armed,
+ * and the open assistant chat's next stop arms one. With work under way the
+ * next is armed first, then a fault is sent to the open chat through `relay`;
+ * with no chat or no address nothing is sent, and the next check tries.
+ */
+function queueCheck(at) {
+  if (readJson(files.assistantCheck())?.at !== at) return;
+  rmSync(files.assistantCheck(), { force: true });
+  const live = liveSessions({ fresh: true });
+  const { under, faults } = workState({ live });
+  if (!under) return;
+  armCheck();
+  if (!faults.length) return;
+  const chat = assistantChat(live);
+  if (chat?.address) relay(chat.address, checkMessage(faults));
+}
+
+/**
+ * Whether a prompt is the queue check's message: as sent, or as it arrives
+ * from another session, on the line after its opening tag; a line of it the
+ * owner quotes in his own words is his.
+ */
+function isQueueCheck(prompt) {
+  const lines = String(prompt || "")
+    .split("\n")
+    .map((line) => line.trim());
+  return lines.some(
+    (line, i) =>
+      line.startsWith(QUEUE_CHECK) &&
+      (i === 0 || lines[i - 1].startsWith("<cross-session-message")),
+  );
+}
+
+/** The message the queue check sends the open assistant chat for `faults`. */
+function checkMessage(faults) {
+  return `${QUEUE_CHECK} ${faults.join("; ")}. For each fault, follow "Hiccups" in your agent file, then tell ${owner()} only of a fault you could not clear.`;
+}
+
+/** How long a note waits unhandled before the queue check names it. */
 const NOTE_UNHANDLED = 10 * MINUTE;
 
 /**
@@ -10951,14 +11039,16 @@ function hook(mode, input) {
     noteShared(input, sessionId);
     return;
   }
-  // **The assistant chat's prompt**: the heartbeat's line in place of
-  // anything else, and what was refreshed at any other prompt
-  // (decisions.md#merge-refreshes-the-rest). **An earlier chat passes on what
-  // reaches it** (decisions.md#one-chat): any prompt but a heartbeat, his or
-  // another chat's, gets the line naming the open chat alone.
+  // **The assistant chat's prompt**: an older chat's `Heartbeat.` gets the
+  // line that has it delete its job, and the queue check's message none, as
+  // neither is his (decisions.md#queue-check); any other prompt what was
+  // refreshed (decisions.md#merge-refreshes-the-rest). **An earlier chat
+  // passes on what reaches it** (decisions.md#one-chat): any prompt but a
+  // heartbeat, his or another chat's, gets the line naming the open chat alone.
   if (mode === "prompt" && kindOf(input) === "assistant") {
     promptWarmed(sessionId, input.prompt);
-    const heartbeat = String(input.prompt || "").trim() === HEARTBEAT;
+    const prompt = String(input.prompt || "").trim();
+    const heartbeat = prompt === HEARTBEAT;
     const record = readJson(files.assistant());
     if (!heartbeat && record?.sessionId && !sameSession(record.sessionId, sessionId)) {
       const live = liveSessions();
@@ -10968,7 +11058,9 @@ function hook(mode, input) {
         return;
       }
     }
-    const line = heartbeat ? workLine() : refreshedLine();
+    // The queue check's message, reaching an earlier chat, was passed on above.
+    if (isQueueCheck(prompt)) return;
+    const line = heartbeat ? HEARTBEAT_RETIRED : refreshedLine();
     if (line) hookOutput("UserPromptSubmit", line);
     return;
   }
@@ -11005,8 +11097,15 @@ function hook(mode, input) {
         armSoon(sessionId, live);
       } else armCopy(sessionId, { live, usage, forward: true });
     }
-    // **The open chat is kept warm while it is quiet** (decisions.md#kept-warm).
-    armWarm(sessionId, null, { keep: openAssistant(sessionId) });
+    // **The open chat is kept warm while it is quiet** (decisions.md#kept-warm),
+    // and **the queue checks itself** while it is open (decisions.md#queue-check).
+    const open = openAssistant(sessionId);
+    armWarm(sessionId, null, { keep: open });
+    try {
+      if (open) armCheck();
+    } catch {
+      // A record that cannot be written arms no check; the next stop tries again.
+    }
     // **Ready plans never wait with no executor**
     // (decisions.md#plans-reach-an-executor): its cheap gate reads no
     // sessions unless a plan is ready and the lock is free.
@@ -14831,6 +14930,22 @@ export function main(args = process.argv.slice(2)) {
     const numbers = tokensOf(transcriptFolders(transcriptsDir()), days);
     const told = { review, trial: proj().trial, now: dailyNow() };
     process.stdout.write(`${tokensWords(numbers, told).join("\n")}\n`);
+    return;
+  }
+  // **The queue check's timer** (decisions.md#queue-check): its wait, then
+  // `queueCheck`, printing nothing.
+  if (mode === "check" && rest.includes("--timer")) {
+    const at = Number(rest[rest.indexOf("--timer") + 1]);
+    setTimeout(
+      () => {
+        try {
+          queueCheck(at);
+        } catch {
+          // A check that fails sends nothing: the next stop arms another.
+        }
+      },
+      Math.max(0, at - Date.now()),
+    );
     return;
   }
   if (mode === "check") {

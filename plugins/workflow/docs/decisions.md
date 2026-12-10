@@ -1520,8 +1520,26 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   with a hand-over costs more than the turns for every wait measured,
   61 to 416 minutes. Stopping at half the rewrite's cost bounds a chat
   nobody returns to at 1.5 times doing nothing (the ski-rental rule).
-  A chat with a question open takes no message and is left.
+  A chat with a question open takes no message and is left. Since 10
+  December the assistant chat sets no scheduled prompt, so this
+  message is its only turn with nothing to do (`queue-check`).
   plans/fewer-paid-pauses.md.
+- `queue-check` **The queue looks for its own faults every half
+  hour while work is under way, outside any chat, and the assistant
+  chat is sent a message only for a fault.** (Javi, 10 December)
+  The assistant chat's own scheduled prompt answered `ok` twice an
+  hour, minutes after the owner's own messages, to a check that had
+  found nothing. A prompt hook can stop a prompt but shows a
+  message every time (Claude Code's hooks page), so the check left
+  the chat: a timer of the queue's, as the keep-warm timer is, and
+  the Rule of Silence (The Art of Unix Programming), a program with
+  nothing surprising to say says nothing. It runs on the clock,
+  whatever is said in the chat, so a fault is told within half an
+  hour, and one that stands is told again. The chat's cache is the
+  keep-warm message's alone (`kept-warm`). A chat opened before
+  this deletes its scheduled prompt at that prompt's next run, and is
+  told to set none again, since its older instructions would.
+  plans/heartbeat-only-when-quiet.md.
 - `compaction-window` **The assistant chat's auto-compact window is
   worked out from its own compactions: what one leaves, what it writes
   again and how fast the chat grows.** (Javi, 3 December) With the

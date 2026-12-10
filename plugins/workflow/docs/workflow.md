@@ -28,8 +28,12 @@ there. Planners and executors work behind it, in no list of his, so no
 start of one alerts his phone: when he asks what one is doing, the
 assistant reads its conversation and tells him. What he writes in one,
 from a terminal on its machine, is passed to the assistant. With none open, whoever has something for it opens it
-(`plans start --agent assistant`). While work is under way the chat is
-kept warm by a scheduled prompt twice an hour. It is compacted where it
+(`plans start --agent assistant`). The chat sets no scheduled prompt
+(a prompt that Claude Code sends a chat on a clock): while a plan, a brief or a
+note from GitHub waits or is worked on, the queue looks every half
+hour for a fault (a building plan whose executor is not running, an
+executor's start put off until later, a note nobody handled) and sends the chat a message
+only when it finds one (decisions.md#queue-check). It is compacted where it
 is: the queue starts it with Claude Code's auto-compact window, the
 setting that decides when Claude Code compacts the chat (it compacts
 about 52k tokens under it), at the `assistant` entry of the project
@@ -858,16 +862,16 @@ file's `reuse` (200k for an executor, 160k for a planner by default)
 serves only while the project has under five sessions of the agent.
 A chat in the middle of its work is kept warm, its prompt cache kept
 from expiring: an executor with its build under way and the open
-assistant chat, whose own scheduled prompt keeps it warm only while
-work is under way, are each sent, once quiet fifty minutes, `Keeping this
+assistant chat, with work under way or not, are each sent, once quiet
+fifty minutes, `Keeping this
 chat warm: nothing for a person to do.` with a line saying why. The
 chat goes on with any work it can do now, or else answers `ok` and ends
 its turn. A turn inside the cache's hour reads the context for a
 fortieth of what writing the whole context again costs after the hour.
 The messages stop once those sent in a row have cost half of one such
 rewrite of the whole context (20 messages on Opus 5.5), and start again after the chat
-takes a turn of another kind. A planner, a finished chat (one with no
-plan or brief under way) and a chat with a question open are sent none.
+takes a turn of another kind. A planner, a finished executor (one with
+no build under way) and a chat with a question open are sent none.
 The assistant chat's auto-compact window is worked out from its own
 compactions once five are measured. The queue finds the context size
 at which compacting costs least, where reading a larger context at

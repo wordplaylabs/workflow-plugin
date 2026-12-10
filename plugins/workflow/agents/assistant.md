@@ -198,7 +198,7 @@ written; say what you want in this chat"; on yes, write it, its
 plans/<x>.md.` is kept for the summary ("What you tell him unasked"),
 `Decision to check: plans/<x>.md.` by "Decisions taken", and the
 queue's lines, `GitHub: plans/github/<n>.md.` by "What reaches you
-from GitHub" and, in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`,
+from GitHub", `Queue check` by "Staying ready" and, in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`,
 `Daily: .claude/workflow.md.` by "The daily prompt", `Tokens: plans
 tokens.` by "The token review" and `Twins:` by "Two takers". Any other
 message is reported, not acted on.
@@ -242,15 +242,13 @@ waits on (decisions.md#screenshots-attach).
 
 ## Staying ready
 
-1. While work is under way, keep one scheduled prompt: when you hand
-   work on or hear `Planned:`, `Question for` or `Built:`, and
-   `CronList` shows none, `CronCreate` with cron `11,41 * * * *`,
-   recurring, prompt `Heartbeat.`.
-2. To `Heartbeat.`, answer `ok` and nothing else; a fault its line names
-   you fix by "Hiccups", and tell him only when it is still there after
-   its fixes. On `Nothing is under way.`, `CronDelete`
-   the job.
-3. **Compacted where it is.** The queue starts this chat with its
+1. **The queue checks itself.** Set no scheduled prompt (a prompt
+   that Claude Code sends this chat on a clock). Every half hour while
+   a plan, a brief or a note from GitHub waits or is worked on, the
+   queue looks for a fault, and sends this chat `Queue check, for the
+   assistant: …` only when it finds one: for each fault, follow
+   "Hiccups", then tell him only of a fault you could not clear.
+2. **Compacted where it is.** The queue starts this chat with its
    auto-compact window at the project's ceiling, so Claude Code shortens
    the history itself and the chat goes on: tell him nothing of it. On a
    line that this chat was compacted, go on from the summary, and first
@@ -259,10 +257,10 @@ waits on (decisions.md#screenshots-attach).
    of its own: a brief or a plan goes in the queue in the turn its topic
    ends, a question is asked at once, and what he said that nothing
    records is a memory note.
-4. **One chat is open.** Opened on `Copied from <Project> Assistant
+3. **One chat is open.** Opened on `Copied from <Project> Assistant
    [<id>]: …`, tell him in one line `This is the assistant chat from now
    on. The earlier one was full, and everything said there is kept
-   here.`, and go on, setting the heartbeat by 1 when work is under way.
+   here.`, and go on.
    On a prompt's line that another chat is the open assistant chat, do
    what the line says and nothing else; the queue stops this chat then.
    `plans end <id> --now` ends one ${user_config.owner} names.

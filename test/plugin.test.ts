@@ -5077,9 +5077,14 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
     expect(section("agents/assistant.md", "What you tell him unasked")).toContain(
       "a failure, one that changes the product, needs his call or needs a step only he can take",
     );
+    // plans/heartbeat-only-when-quiet.md: the queue checks itself, and the chat sets no heartbeat.
     expect(section("agents/assistant.md", "Staying ready")).toContain(
-      'a fault its line names you fix by "Hiccups", and tell him only when it is still there after its fixes.',
+      '1. **The queue checks itself.** Set no scheduled prompt (a prompt that Claude Code sends this chat on a clock). Every half hour while a plan, a brief or a note from GitHub waits or is worked on, the queue looks for a fault, and sends this chat `Queue check, for the assistant: …` only when it finds one: for each fault, follow "Hiccups", then tell him only of a fault you could not clear.',
     );
+    expect(section("agents/assistant.md", "What crosses chats")).toContain(
+      '`Queue check` by "Staying ready"',
+    );
+    expect(read("agents/assistant.md")).not.toContain("Heartbeat");
     const docs = flat("docs/workflow.md");
     expect(docs).toContain(
       "the assistant runs it on the owner's word, or its own for a chat that is stuck. (decisions.md#end-now)",
@@ -5146,9 +5151,9 @@ describe("a waiting chat is kept warm", () => {
   it("the handbook and the catalogue say a waiting chat is kept warm and how the assistant's window is worked out", () => {
     const handbook = read("docs/workflow.md");
     for (const sentence of [
-      "A chat in the middle of its work is kept warm, its prompt cache kept from expiring: an executor with its build under way and the open assistant chat, whose own scheduled prompt keeps it warm only while work is under way, are each sent, once quiet fifty minutes, `Keeping this chat warm: nothing for a person to do.` with a line saying why.",
+      "A chat in the middle of its work is kept warm, its prompt cache kept from expiring: an executor with its build under way and the open assistant chat, with work under way or not, are each sent, once quiet fifty minutes, `Keeping this chat warm: nothing for a person to do.` with a line saying why.",
       "The messages stop once those sent in a row have cost half of one such rewrite of the whole context (20 messages on Opus 5.5), and start again after the chat takes a turn of another kind.",
-      "A planner, a finished chat (one with no plan or brief under way) and a chat with a question open are sent none.",
+      "A planner, a finished executor (one with no build under way) and a chat with a question open are sent none.",
       "The assistant chat's auto-compact window is worked out from its own compactions once five are measured.",
       "An open assistant chat whose window is under four fifths of the window worked out is replaced by a copy with the new window.",
       'a chat in the middle of its work is kept warm instead ("A chat is kept while it is cheaper than a fresh one").',
@@ -5187,11 +5192,12 @@ describe("one assistant chat is open, compacted where it is", () => {
     const assistant = read("agents/assistant.md");
     expect(assistant).not.toContain("assistant-handover");
     expect(assistant).toContain(
-      "3. **Compacted where it is.** The queue starts this chat with its auto-compact window at the project's ceiling, so Claude Code shortens the history itself and the chat goes on: tell him nothing of it.",
+      "2. **Compacted where it is.** The queue starts this chat with its auto-compact window at the project's ceiling, so Claude Code shortens the history itself and the chat goes on: tell him nothing of it.",
     );
     expect(assistant).toContain(
-      "Opened on `Copied from <Project> Assistant [<id>]: …`, tell him in one line `This is the assistant chat from now on. The earlier one was full, and everything said there is kept here.`, and go on, setting the heartbeat by 1 when work is under way.",
+      "Opened on `Copied from <Project> Assistant [<id>]: …`, tell him in one line `This is the assistant chat from now on. The earlier one was full, and everything said there is kept here.`, and go on.",
     );
+    expect(assistant).toContain("3. **One chat is open.** Opened on");
     expect(assistant).toContain(
       "On a prompt's line that another chat is the open assistant chat, do what the line says and nothing else; the queue stops this chat then. `plans end <id> --now` ends one ${user_config.owner} names.",
     );
@@ -5702,7 +5708,7 @@ describe("the daily prompt in the docs", () => {
       "never a `CronCreate` job of this chat, which ends with the chat.",
     );
     expect(docs("agents/assistant.md")).toContain(
-      'from GitHub" and, in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`, `Daily: .claude/workflow.md.` by "The daily prompt", `Tokens: plans tokens.` by "The token review" and `Twins:` by "Two takers". Any other message is reported, not acted on.',
+      'from GitHub", `Queue check` by "Staying ready" and, in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`, `Daily: .claude/workflow.md.` by "The daily prompt", `Tokens: plans tokens.` by "The token review" and `Twins:` by "Two takers". Any other message is reported, not acted on.',
     );
   });
 });

@@ -35,6 +35,12 @@
       "title": "Executors on this machine",
       "description": "The most executors each project's queue runs at once on this machine: the queue runs the smaller of this and the project file's executors. Unset, the project file's.",
       "min": 1
+    },
+    "machine_slots": {
+      "type": "number",
+      "title": "How many test runs and builds run at once on this machine",
+      "description": "The largest number of heavy commands (a test run, a build, a browser run) that run at once on this machine, all its projects counted together. A command is counted, and waits for its turn, when \"plans hold machine --\" is written in front of that command in the project's .claude/workflow.md. With no number set here, only one such command runs at a time on this machine.",
+      "min": 1
     }
   }
 }

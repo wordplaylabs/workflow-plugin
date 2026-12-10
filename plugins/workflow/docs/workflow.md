@@ -329,7 +329,7 @@ deny:                     # MCP tools an agent here may never call, by agent
     - "mcp__server__write_.*"
 form: compact             # one chat decides and builds; omit for the full queue
 executors: 2              # how many executors build at once, each in its own worktree; omit for one; a machine's plugin option executors (see Installing) may lower it there
-resources:                # heavy steps only so many executors run at once; a step takes a slot with plans hold; `machine`, one slot for the whole machine, is every project's without a line here
+resources:                # heavy steps that only so many executors may run at once; a step takes a slot with plans hold; `machine` (the whole machine's slots: one, or the machine's plugin option machine_slots) needs no line here, every project has it
   browser: 1
 reuse: 200000             # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts; a map's assistant is the assistant chat's auto-compact window, 180000 when the map gives none, until five of its compactions are measured, then the queue works the window out from them
 daily: /file-reports      # a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
@@ -778,21 +778,29 @@ frees the slot when it ends or its process dies. How many executors
 write code is `executors`; how many run a heavy step at once is the
 resource's number, so the first can be more than the machine runs of
 the second. A resource named `machine` is the machine's own, there
-without a line in the project file: one slot, whatever number a project
-file gives it, its record of who holds it kept in the plugin's data
-folder (the one Claude Code keeps for the plugin outside any checkout),
-so every queue that the same user runs on that machine shares it, and
-a test run, a build or a browser run written `plans hold machine --
-<command>` never runs beside another one so written, of this project or
-another. `plans` says the load average over the last five minutes when
-it is over twice the machine's cores, and `plans times` how long builds
-took from their Building line to their push. The executor that built a
-plan runs its checks and reviews and fixes what they find: the reviews
-read, each in a context of its own, and take no slot. From 24 November a word
-`plans` does not know exits 2, so a step written for a newer copy
-fails on an older one rather than passing having run nothing; a copy
-from before then still passes it. (decisions.md#resource-slots,
-decisions.md#machine-slot)
+without a line in the project file: one slot, or as many as the
+machine's plugin option `machine_slots` gives (see Installing); a number
+a project file gives it changes nothing. Its record of who holds a slot
+is kept in the plugin's data folder (the one Claude Code keeps for the
+plugin outside any checkout), so every queue run by the same
+operating-system user on that machine shares the slots, and no more test
+runs, builds or browser runs written `plans hold machine -- <command>`
+run at once than the machine has slots, of this project and every other
+together. On a machine given more than one slot, each such command is
+written to start fewer workers (the parallel processes a test runner or
+a bundler starts) than the machine has cores, so that the commands
+running at once share the cores rather than each filling them. `plans`
+prints a `machine:` line with the slots and how many are taken: while a
+slot is taken or waited for, and also with none taken where the option
+gives more than one. `plans` says the load average over the last five
+minutes when it is over twice the machine's cores, and `plans times` how
+long builds took from their Building line to their push. The executor
+that built a plan runs its checks and reviews and fixes what they find:
+the reviews read, each in a context of its own, and take no slot. From
+24 November a word `plans` does not know exits 2, so a step written for
+a newer copy fails on an older one rather than passing having run
+nothing; a copy from before then still passes it.
+(decisions.md#resource-slots, decisions.md#machine-slot)
 
 **A push is not waited on.** The executor runs the project's checks
 once, under **Before the push**, pushes and starts the next plan: it
@@ -1390,7 +1398,9 @@ The owner's name is the plugin option `owner`; the machine's label is
 workflow@workflow --values-stdin`); the most executors each project's
 queue runs at once on the machine is `executors`, which lowers a
 project file's number and never raises it; unset, the project file's
-number.
+number; how many commands that take the resource `machine`, written
+`plans hold machine -- <command>`, run at once on the machine, across
+every project's queue, is `machine_slots`; unset, one.
 
 **The plugin checks its own install at every session's start.** An
 installed copy missing any of the plugin's files is said in the

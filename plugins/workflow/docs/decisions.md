@@ -1380,29 +1380,47 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   step on a copy older than it had printed the usage, exited 0 and
   passed having run nothing.
   plans/parallel-executors-follow-up.md, plans/unknown-subcommand-fails.md.
-- `machine-slot` **A resource named `machine` has one slot that every
-  queue on the machine shares; `plans` says the load over twice the
+- `machine-slot` **A resource named `machine` is shared by every queue
+  on the machine and has one slot, or as many as the machine's plugin
+  option `machine_slots` gives; `plans` says the load over twice the
   cores, and `plans times` measures a build from its Building line to
-  its push.** (Javi, 3 December) He asked why simple fixes were not
-  done. On a machine of four cores, one project's four executors and
-  another's two ran tests, builds and browser runs at once: load 80
-  to 170 for two days, 43 of 49 builds reporting test timeouts, a
-  build taking 152 minutes at the median where one executor had taken
-  21 two weeks before, for 18 builds a day against 13. A resource's
-  slots were files in one checkout, so nothing ordered two projects.
-  Vitest, a browser runner and a bundler each start as many workers as
-  the machine has cores, so one such command fills it; Jenkins users
-  whose builds use every core give a node one executor. One slot,
-  which no project file changes, since two files would disagree. GNU
-  make's `-l` starts no second job above a load limit; the queue says
-  the load and does not gate on it, since a process left running
-  would then stop every build. The plugin's own tests had left 683 git
-  fsmonitor daemons, one per temporary repository, the person's
+  its push.** (Javi, 3 December, and the option, 10 December) He asked
+  why simple fixes were not done. On a machine of four cores, one
+  project's four executors and another's two ran tests, builds and
+  browser runs at once: load 80 to 170 for two days, 43 of 49 builds
+  reporting test timeouts, a build taking 152 minutes at the median
+  where one executor had taken 21 two weeks before, for 18 builds a day
+  against 13. A resource's slots were files in one checkout, so nothing
+  ordered two projects. Vitest, a browser runner and a bundler each
+  start as many workers as the machine has cores, so one such command
+  fills it; Jenkins users whose builds use every core give a node one
+  executor. GNU make's `-l` starts no second job above a load limit; the
+  queue says the load and does not gate on it, since a process left
+  running would then stop every build. The plugin's own tests had left
+  683 git fsmonitor daemons, one per temporary repository, the person's
   settings turning `core.fsmonitor` on; git's own test of it stops the
-  daemon before deleting a repository, and the tests now turn it off.
-  Known limits: a machine of many cores still has one slot; two
-  containers on one host share no data folder and so no slot.
-  plans/resources-and-time-to-done.md.
+  daemon before deleting a repository, and the tests now turn it off. A
+  desktop of sixteen threads then ran one heavy step at a time behind
+  the one slot, and he asked that the queue use its threads (10
+  December). The number is the machine's, by its option, as Jenkins sets
+  a node's executors on the node and GitLab Runner's `concurrent` is in
+  the machine's own config file; one stays the default and no project
+  file changes it, since two files would disagree. Jenkins's help says a
+  higher number raises throughput and slows each build, so a machine
+  given more has its projects bound each command's workers. The
+  environment is read before the settings, since one project copies its
+  settings folder between its machines and only each machine's own
+  environment stays with it. `plans` prints the line with none taken
+  where the option gives more than one, as Jenkins lists a node's idle
+  executors. Known limits: two containers on one host share no data
+  folder and so no slot; where the environment and the settings both
+  give a number and they differ, a command run in a chat reads the
+  environment's while Claude Code may hand a hook the settings', so a
+  machine sets one of the two. plans/resources-and-time-to-done.md,
+  plans/machine-slots-per-machine.md.
+  - ~~A resource named `machine` has one slot on every machine, whatever
+    its cores.~~ (Javi, 3 December; a desktop of sixteen threads ran one
+    heavy step at a time)
 - `token-review` **The queue prices its own week from the transcripts
   every seven days, with no model call, and tells the assistant only a
   signal newly past its threshold.** (Javi, 3 December) He asked for the

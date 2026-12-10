@@ -36,6 +36,7 @@ import {
   dailyOf,
   defaultBranch,
   executorsCap,
+  machineSlots,
   readFrontmatter,
   ignoreQueueFiles,
   init,
@@ -752,6 +753,23 @@ describe("the plugin's queue in any project", () => {
     expect(executorsCap({ CLAUDE_PLUGIN_OPTION_EXECUTORS: "1.5" }, settings)).toBe(1);
   });
 
+  it("reads the machine's slots from the option, then the settings, else one", () => {
+    const settings = join(dir("settings-"), "settings.json");
+    expect(machineSlots({}, settings)).toBe(1);
+    writeFileSync(
+      settings,
+      JSON.stringify({ pluginConfigs: { "workflow@workflow": { options: { machine_slots: 2 } } } }),
+    );
+    expect(machineSlots({ CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "3" }, settings)).toBe(3);
+    expect(machineSlots({}, settings)).toBe(2);
+    // A value that is no number of 1 or more is passed over for the next; a
+    // fraction gives its whole part.
+    expect(machineSlots({ CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "two" }, settings)).toBe(2);
+    expect(machineSlots({ CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "0" }, settings)).toBe(2);
+    expect(machineSlots({ CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "0" }, `${settings}.none`)).toBe(1);
+    expect(machineSlots({ CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "2.5" }, `${settings}.none`)).toBe(2);
+  });
+
   it("the handbook, the catalogue and the manifest name the executors option beside machine", () => {
     const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
     const read = (path: string) => readFileSync(join(plugin, path), "utf8");
@@ -760,14 +778,21 @@ describe("the plugin's queue in any project", () => {
       "one by default, numbered. A machine whose plugin option `executors` (a setting of the plugin on that machine, set with `claude plugin configure`) is lower runs only that many in each project's queue, never more than the file's; `plans`, on the line that lists the executors, says the option lowered the file's number (decisions.md#executors-per-machine).",
     );
     expect(handbook).toContain(
-      "the machine's label is `machine` (`echo '{\"machine\":\"<label>\"}' | claude plugin configure workflow@workflow --values-stdin`); the most executors each project's queue runs at once on the machine is `executors`, which lowers a project file's number and never raises it; unset, the project file's number.",
+      "the machine's label is `machine` (`echo '{\"machine\":\"<label>\"}' | claude plugin configure workflow@workflow --values-stdin`); the most executors each project's queue runs at once on the machine is `executors`, which lowers a project file's number and never raises it; unset, the project file's number;",
     );
     expect(read("docs/decisions.md")).toContain(
       "- `executors-per-machine` **A machine's plugin option `executors`\n  caps the project file's `executors` there:",
     );
     const manifest = JSON.parse(read(".claude-plugin/plugin.json"));
-    expect(Object.keys(manifest.userConfig)).toEqual(["owner", "machine", "executors"]);
+    expect(Object.keys(manifest.userConfig)).toEqual([
+      "owner",
+      "machine",
+      "executors",
+      "machine_slots",
+    ]);
     expect(manifest.userConfig.executors.type).toBe("number");
+    expect(manifest.userConfig.machine_slots.type).toBe("number");
+    expect(manifest.userConfig.machine_slots.min).toBe(1);
   });
 
   it("reads the machine from the option, then the settings, then the hostname", () => {
@@ -6328,7 +6353,8 @@ describe("the tests' git", () => {
   });
 });
 
-// plans/resources-and-time-to-done.md: one slot for the whole machine, the load line and plans times.
+// plans/resources-and-time-to-done.md: one slot for the whole machine, the load line and plans times;
+// plans/machine-slots-per-machine.md: or as many as the machine's option machine_slots gives.
 describe("the machine's slot in the docs", () => {
   const read = (path: string) =>
     readFileSync(new URL(`../plugins/workflow/${path}`, import.meta.url), "utf8").replace(
@@ -6338,20 +6364,29 @@ describe("the machine's slot in the docs", () => {
   it("the handbook and the catalogue say the machine's slot, the load line and plans times", () => {
     const handbook = read("docs/workflow.md");
     expect(handbook).toContain(
-      "A resource named `machine` is the machine's own, there without a line in the project file: one slot, whatever number a project file gives it,",
+      "A resource named `machine` is the machine's own, there without a line in the project file: one slot, or as many as the machine's plugin option `machine_slots` gives (see Installing); a number a project file gives it changes nothing.",
     );
     expect(handbook).toContain(
-      "never runs beside another one so written, of this project or another. `plans` says the load average over the last five minutes when it is over twice the machine's cores, and `plans times` how long builds took from their Building line to their push.",
+      "no more test runs, builds or browser runs written `plans hold machine -- <command>` run at once than the machine has slots, of this project and every other together. On a machine given more than one slot, each such command is written to start fewer workers (the parallel processes a test runner or a bundler starts) than the machine has cores, so that the commands running at once share the cores rather than each filling them. `plans` prints a `machine:` line with the slots and how many are taken: while a slot is taken or waited for, and also with none taken where the option gives more than one. `plans` says the load average over the last five minutes when it is over twice the machine's cores, and `plans times` how long builds took from their Building line to their push.",
+    );
+    expect(handbook).toContain(
+      "how many commands that take the resource `machine`, written `plans hold machine -- <command>`, run at once on the machine, across every project's queue, is `machine_slots`; unset, one.",
     );
     expect(handbook).toContain(
       "Where a pull request's checks run a suite whole, the project file's **Before the push** is written to run only the tests of what the change touched.",
     );
     expect(handbook).toContain(
-      "`machine`, one slot for the whole machine, is every project's without a line here",
+      "`machine` (the whole machine's slots: one, or the machine's plugin option machine_slots) needs no line here, every project has it",
     );
     const catalogue = read("docs/decisions.md");
     expect(catalogue).toContain(
-      "- `machine-slot` **A resource named `machine` has one slot that every queue on the machine shares; `plans` says the load over twice the cores, and `plans times` measures a build from its Building line to its push.** (Javi, 3 December)",
+      "- `machine-slot` **A resource named `machine` is shared by every queue on the machine and has one slot, or as many as the machine's plugin option `machine_slots` gives; `plans` says the load over twice the cores, and `plans times` measures a build from its Building line to its push.** (Javi, 3 December, and the option, 10 December)",
+    );
+    expect(catalogue).toContain(
+      "Known limits: two containers on one host share no data folder and so no slot; where the environment and the settings both give a number and they differ, a command run in a chat reads the environment's while Claude Code may hand a hook the settings', so a machine sets one of the two.",
+    );
+    expect(catalogue).toContain(
+      "- ~~A resource named `machine` has one slot on every machine, whatever its cores.~~ (Javi, 3 December; a desktop of sixteen threads ran one heavy step at a time)",
     );
     expect(catalogue).toContain(
       "Where the checks run a suite whole the local run is of the touched tests only:",

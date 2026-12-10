@@ -116,6 +116,7 @@ import {
   init,
   kindOf,
   machine,
+  machineSlots,
   owner,
   ownerReads,
   pluginAgents,
@@ -14162,8 +14163,9 @@ export async function ghCommand(
  * makes a resource a lock names. A ticket is `executor.wait.<name>.<pid>.json`,
  * a slot `executor.hold.<name>.<k>.json`, both in the checkout's `.claude/`,
  * so every worktree's executor shares them. `machine` is every project's
- * (decisions.md#machine-slot): one slot, its files in the plugin's data
- * folder, so every queue of the person on the machine shares it.
+ * (decisions.md#machine-slot): one slot, or as many as the machine's plugin
+ * option `machine_slots` gives, its files in the plugin's data folder, so
+ * every queue of the person on the machine shares them.
  */
 const HOLD_POLL = 5000;
 /** The default wait for a slot, in minutes, and the exit when none came (EX_TEMPFAIL). */
@@ -14173,7 +14175,7 @@ const HOLD_GAVE_UP = 75;
 const HOLD_STALE = 60_000;
 const HOLD_FILE = /^executor\.(hold|wait)\.([a-z0-9-]+)\.([0-9]+)\.json$/;
 
-/** The resource every project has, with one slot that no project file changes. */
+/** The resource every project has, its slots the machine's option's (one unset), which no project file changes. */
 const MACHINE = "machine";
 
 /** Where a resource's files are: the data folder for the machine's, else the checkout's `.claude/`. */
@@ -14185,8 +14187,13 @@ const holdFiles = {
   ticket: (name, pid) => join(holdDir(name), `executor.wait.${name}.${pid}.json`),
 };
 
-/** How many may hold a resource at once: the project file's number, else one (`machine` has none). */
+/**
+ * How many may hold a resource at once: the project file's number, else one;
+ * for `machine`, the machine's option `machine_slots`, read anew at each call
+ * so a waiting command judges by the number as it stands at each look.
+ */
 function slotsOf(name, resources = proj().resources) {
+  if (name === MACHINE) return machineSlots();
   return (Object.hasOwn(resources, name) && resources[name]) || 1;
 }
 
@@ -14280,9 +14287,15 @@ function inBrackets(holders, name = "") {
   return holders.length ? ` (${holdersWords(holders, name)})` : "";
 }
 
-/** `plans`'s line per resource in use or waited for. */
+/**
+ * `plans`'s line per resource in use or waited for, and the machine's with
+ * none taken where its option gives it more than one slot, as Jenkins lists a
+ * node's idle executors: the person who set the option sees it read.
+ */
 function resourceLines(holds = holdsNow()) {
-  return [...holds]
+  const idle =
+    !holds.has(MACHINE) && machineSlots() > 1 ? [[MACHINE, { slots: [], waiting: [] }]] : [];
+  return [...holds, ...idle]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(
       ([name, { slots, waiting }]) =>
@@ -14318,7 +14331,7 @@ function takeSlot(name, me) {
     const ticket = holdFiles.ticket(name, me.pid);
     if (!existsSync(ticket)) writeJson(ticket, me);
     const { slots = [], waiting = [] } = holdsNow({ drop: name }).get(name) || {};
-    // The number as the file says it now, not as it said when the wait began.
+    // The number as the file, or for `machine` the machine's option, says it now, not as it said when the wait began.
     const free = slotsOf(name, project(root).resources) - slots.length;
     const place = waiting.findIndex((one) => one.pid === me.pid);
     if (place < 0 || place >= free) return 0;
@@ -14662,7 +14675,7 @@ export function main(args = process.argv.slice(2)) {
     const machineLine =
       slots && typeof slots === "object" && !Array.isArray(slots) && Object.hasOwn(slots, MACHINE)
         ? [
-            `The line ${MACHINE}: ${slotsWritten(slots[MACHINE])} under resources in .claude/workflow.md has no effect: this computer has one machine slot, shared by every project on it, whatever a project's file says.`,
+            `The line "${MACHINE}: ${slotsWritten(slots[MACHINE])}" under "resources" in .claude/workflow.md has no effect. The number of commands with "plans hold ${MACHINE} --" in front that run at once is set on each computer separately, for all its projects together, and never in a project's file. On this computer that number is ${machineSlots()}. To change it, type /plugin configure workflow in a chat on this computer and set "How many test runs and builds run at once on this machine" (machine_slots in the settings file).`,
           ]
         : [];
     // Said, and no fault: without issues no issue's event reaches the queue

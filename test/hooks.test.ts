@@ -22156,9 +22156,56 @@ describe("several executors build at once", () => {
       );
   });
 
+  // plans/machine-slots-per-machine.md: the machine's option gives its slots, to every project's queue.
+  it("runs three steps at once where the machine's machine_slots option is 3, and the fourth waits", async () => {
+    const shared = {
+      WORKFLOW_DATA: temp("machine-three-"),
+      CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "3",
+    };
+    const acme = holding("", "Acme");
+    const workflow = holding("", "Workflow", acme.log);
+    // Long enough for the fourth to wait, and the list to be read, under load while all three hold.
+    const held = { seconds: 10 };
+    const a = acme.hold("a", ["machine"], {
+      ...held,
+      extra: { ...shared, WORKFLOW_EXECUTOR: "1" },
+    });
+    const b = acme.hold("b", ["machine"], {
+      ...held,
+      extra: { ...shared, WORKFLOW_EXECUTOR: "2" },
+    });
+    const c = workflow.hold("c", ["machine"], {
+      ...held,
+      extra: { ...shared, WORKFLOW_EXECUTOR: "1" },
+    });
+    await acme.until(() => ["a", "b", "c"].every((tag) => acme.lines().includes(`start ${tag}`)));
+    const d = workflow.hold("d", ["machine"], { extra: { ...shared, WORKFLOW_EXECUTOR: "2" } });
+    await acme.until(() =>
+      existsSync(join(shared.WORKFLOW_DATA, `executor.wait.machine.${d.child.pid}.json`)),
+    );
+    const listed = workflow.queue(["list"], {}, shared);
+    await Promise.all([a.done, b.done, c.done, d.done]);
+    const lines = acme.lines();
+    expect(lines.slice(0, 3).sort()).toEqual(["start a", "start b", "start c"]);
+    // The fourth starts only once one of the three has ended.
+    expect(lines.indexOf("start d")).toBeGreaterThan(
+      Math.min(...["a", "b", "c"].map((tag) => lines.indexOf(`end ${tag}`))),
+    );
+    expect(listed).toMatch(
+      /\nmachine: 3 of 3 taken \([^\n]*\), 1 waiting \(executor 2 in Workflow, /,
+    );
+    expect((await d.done).err).toMatch(/^Waiting for machine: 3 of 3 taken \(/);
+    expect(readdirSync(shared.WORKFLOW_DATA).filter((f) => f.includes(".machine."))).toEqual([]);
+  });
+
   it("gives the machine one slot whatever the project file says", async () => {
     const one = holding("resources:\n  machine: 3\n");
-    const extra = { WORKFLOW_DATA: temp("machine-one-") };
+    // A machine that sets nothing: no option in the environment, and a home folder with no settings.
+    const extra = {
+      WORKFLOW_DATA: temp("machine-one-"),
+      CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "",
+      HOME: temp("machine-home-"),
+    };
     // Long enough that a second slot, were there one, would start b before a ends under load.
     const a = one.hold("a", ["machine"], { seconds: 8, extra });
     await one.until(() => one.lines().includes("start a"));
@@ -22916,12 +22963,32 @@ describe("several executors build at once", () => {
 
   it("plans check says a number given to machine is not read", () => {
     const one = pool("Machine", {}, "resources:\n  machine: 2\n  browser: 1\n");
-    // Said, and no fault: the line changes nothing.
-    const said = one.queue(["check"]);
-    expect(said).toContain(
-      "The line machine: 2 under resources in .claude/workflow.md has no effect: this computer has one machine slot, shared by every project on it, whatever a project's file says.",
+    const note = (slots: number) =>
+      `The line "machine: 2" under "resources" in .claude/workflow.md has no effect. The number of commands with "plans hold machine --" in front that run at once is set on each computer separately, for all its projects together, and never in a project's file. On this computer that number is ${slots}. To change it, type /plugin configure workflow in a chat on this computer and set "How many test runs and builds run at once on this machine" (machine_slots in the settings file).`;
+    // Said, and no fault (the check exits 0, or queue would throw): the line changes nothing.
+    const said = one.queue(
+      ["check"],
+      {},
+      { CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "", HOME: temp("machine-home-") },
     );
+    expect(said).toContain(note(1));
     expect(said).not.toContain("browser");
+    expect(one.queue(["check"], {}, { CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "3" })).toContain(
+      note(3),
+    );
+  });
+
+  // plans/machine-slots-per-machine.md: a person who set the option sees it read.
+  it("plans prints the machine's line with none taken where machine_slots is above one", () => {
+    const one = pool("Slots", {});
+    const data = { WORKFLOW_DATA: temp("machine-idle-"), WORKFLOW_LIVE: "[]" };
+    expect(one.queue(["list"], {}, { ...data, CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "3" })).toMatch(
+      /\nmachine: 0 of 3 taken, 0 waiting\n/,
+    );
+    const unset = { ...data, CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "", HOME: temp("machine-home-") };
+    const listed = one.queue(["list"], {}, unset);
+    expect(listed).toMatch(/^Plans on /m);
+    expect(listed).not.toMatch(/^machine:/m);
   });
 
   // plans/fixes-part-two-same-day.md, part 1: plans check names a timezone

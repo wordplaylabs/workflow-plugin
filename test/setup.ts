@@ -22,6 +22,10 @@ process.env.WORKFLOW_LOAD = "0";
 // folder's settings may give: the option, read before the settings, caps nothing
 // at 99 (plans/executors-per-machine.md); the cap's own tests give theirs.
 process.env.CLAUDE_PLUGIN_OPTION_EXECUTORS = "99";
+// No test's heavy steps follow this machine's `machine_slots` option either: one
+// slot, as a machine that sets none has (plans/machine-slots-per-machine.md); the
+// slots' own tests give theirs.
+process.env.CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS = "1";
 process.env.GIT_CONFIG_COUNT = "1";
 process.env.GIT_CONFIG_KEY_0 = "core.fsmonitor";
 process.env.GIT_CONFIG_VALUE_0 = "false";

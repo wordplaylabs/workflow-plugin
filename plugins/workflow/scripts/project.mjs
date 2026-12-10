@@ -144,6 +144,12 @@ export function machine(env = process.env, settings = USER_SETTINGS) {
   };
 }
 
+/** A number option's first value that is a number of 1 or more, its whole part, else 0. */
+function countOption(key, env, settings) {
+  const counts = optionValues(key, env, settings).map((one) => Math.floor(Number(one)));
+  return counts.find((n) => Number.isFinite(n) && n >= 1) || 0;
+}
+
 /**
  * **How many executors this machine runs at most**, by the plugin's
  * `executors` option, read as `owner` is: the first value that is a number
@@ -151,8 +157,18 @@ export function machine(env = process.env, settings = USER_SETTINGS) {
  * and the project file's `executors` (decisions.md#executors-per-machine).
  */
 export function executorsCap(env = process.env, settings = USER_SETTINGS) {
-  const caps = optionValues("executors", env, settings).map((one) => Math.floor(Number(one)));
-  return caps.find((n) => Number.isFinite(n) && n >= 1) || 0;
+  return countOption("executors", env, settings);
+}
+
+/**
+ * **How many slots the resource `machine` has on this machine**, by the
+ * plugin's `machine_slots` option, read as `executors` is: the first value
+ * that is a number of 1 or more, its whole part, else one. It is the
+ * machine's, shared by every project on it, and no project file changes it
+ * (decisions.md#machine-slot).
+ */
+export function machineSlots(env = process.env, settings = USER_SETTINGS) {
+  return countOption("machine_slots", env, settings) || 1;
 }
 
 /** This plugin's name, its agents' prefix (`workflow:executor`), from its manifest beside `scripts/`. */
@@ -545,8 +561,9 @@ export const RESOURCE_NAME = /^[a-z0-9-]+$/;
  * The `resources` key as a map of a name to its slots, a whole number of 1 or
  * more each; a value that is no such number is left out, which `plans check`
  * says, and the name then has one slot as any name the file does not give.
- * `machine` is left out whatever its value: the machine's one slot is every
- * project's, so no project file changes it (decisions.md#machine-slot).
+ * `machine` is left out whatever its value: the machine's slots are every
+ * project's, set by the machine's plugin option `machine_slots`, so no project
+ * file changes them (decisions.md#machine-slot).
  */
 export function resourcesOf(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -688,7 +705,7 @@ branch: ${defaultBranch(root, { checkedOut: true })}
 #     - "mcp__server__write_.*"
 # form: compact          one chat decides and builds; omit for the full queue
 # executors: 2  # how many executors build at once, each in its own worktree; omit for one; a machine's plugin option executors may lower it there
-# resources:                # heavy steps only so many executors run at once; a step takes a slot with plans hold
+# resources:                # heavy steps that only so many executors may run at once; a step takes a slot with plans hold
 #   browser: 1
 # reuse: 200000 # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts; a map's assistant is the assistant chat's auto-compact window, 180000 when the map gives none, until five of its compactions are measured, then the queue works the window out from them
 # daily: /file-reports   a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)

@@ -12694,7 +12694,12 @@ describe("github-app", () => {
 describe("plans gh", () => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-  const env = { PATH: process.env.PATH || "", WORKFLOW_APP_ID: "123", WORKFLOW_APP_KEY: pem };
+  const env = {
+    PATH: process.env.PATH || "",
+    WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
+    WORKFLOW_APP_ID: "123",
+    WORKFLOW_APP_KEY: pem,
+  };
   const now = Date.UTC(2026, 10, 3, 12);
   /** GitHub, as far as the token goes: the calls counted, each token an hour long from `now`. */
   const github = () => {
@@ -13187,7 +13192,12 @@ describe("plans gh", () => {
     chmodSync(fake, 0o755);
     const done = spawnSync("node", [join(here, "plan-queue.mjs"), "gh", "issue", "list"], {
       encoding: "utf8",
-      env: { PATH: process.env.PATH || "", WORKFLOW_ROOT: repo, WORKFLOW_GH: fake },
+      env: {
+        PATH: process.env.PATH || "",
+        WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
+        WORKFLOW_ROOT: repo,
+        WORKFLOW_GH: fake,
+      },
     });
     expect(done.status).toBe(1);
     expect(done.stderr).toMatch(/^The project's Claude has no GitHub App here: /);
@@ -13229,6 +13239,7 @@ describe("secrets from a file", () => {
       encoding: "utf8",
       env: {
         PATH: process.env.PATH || "",
+        WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
         WORKFLOW_ROOT: checkout,
         WORKFLOW_SECRETS_FILE: ".devcontainer/workflow.env",
       },
@@ -14445,6 +14456,7 @@ describe("github webhook", () => {
           encoding: "utf8",
           env: {
             PATH: process.env.PATH || "",
+            WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
             WORKFLOW_ROOT: dir,
             CLAUDE_PROJECT_DIR: dir,
             WORKFLOW_GH: join(stub, "gh"),
@@ -15534,6 +15546,7 @@ else say([]);
       const script = join(stubDir, "claude");
       const env = () => ({
         PATH: process.env.PATH || "",
+        WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
         WORKFLOW_ROOT: dir,
         CLAUDE_PROJECT_DIR: dir,
         WORKFLOW_WEBHOOK_SECRET: "s3cret",
@@ -16743,6 +16756,7 @@ else if (args[0] === "pr" && args[1] === "list") {
           encoding: "utf8",
           env: {
             PATH: process.env.PATH || "",
+            WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
             TMPDIR: tmpdir(),
             WORKFLOW_ROOT: dir,
             CLAUDE_PROJECT_DIR: dir,
@@ -16982,6 +16996,7 @@ else if (args[0] === "-p") {
         const port = await freePort();
         const env = {
           PATH: process.env.PATH || "",
+          WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
           TMPDIR: tmpdir(),
           ...set,
           CLAUDE_PROJECT_DIR: dir,
@@ -17073,6 +17088,7 @@ else if (args[0] === "-p") {
             encoding: "utf8",
             env: {
               PATH: process.env.PATH || "",
+              WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
               WORKFLOW_ROOT: dir,
               WORKFLOW_GH: "/bin/false",
               WORKFLOW_LIVE: "[]",
@@ -17097,7 +17113,12 @@ else if (args[0] === "-p") {
         const inbox = () =>
           spawnSync("node", [join(here, "plan-queue.mjs"), "github", "--inbox"], {
             encoding: "utf8",
-            env: { PATH: process.env.PATH || "", WORKFLOW_ROOT: dir, WORKFLOW_GH: "/bin/false" },
+            env: {
+              PATH: process.env.PATH || "",
+              WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
+              WORKFLOW_ROOT: dir,
+              WORKFLOW_GH: "/bin/false",
+            },
           }).stdout;
         expect(inbox()).toBe("GitHub: nothing new.\n");
         expect(existsSync(join(dir, ".claude", "github-seen.json"))).toBe(false);
@@ -17115,6 +17136,7 @@ else if (args[0] === "-p") {
     let port: number;
     const env = () => ({
       PATH: process.env.PATH || "",
+      WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
       WORKFLOW_ROOT: dir,
       WORKFLOW_WEBHOOK_SECRET: "s3cret",
       WORKFLOW_WEBHOOK_PORT: String(port),
@@ -17443,6 +17465,7 @@ describe("an app that sends no failed run", () => {
     };
     const env = (port: number, extra: Record<string, string> = {}) => ({
       PATH: process.env.PATH || "",
+      WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
       WORKFLOW_ROOT: dir,
       CLAUDE_PROJECT_DIR: dir,
       WORKFLOW_WEBHOOK_SECRET: "s3cret",

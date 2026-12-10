@@ -2941,7 +2941,8 @@ export function decideEnd({
  * (decisions.md#kept-warm), decided from facts alone when its keep-warm timer
  * fires: a background chat with a process, idle (no turn, question or prompt
  * open), an executor with a plan under way (`on`) or the open assistant chat
- * (`open`), whose last turn (`usage.at`) is at least `QUIET` old and under
+ * (`open`) while work is under way (`under`, as the queue check counts it),
+ * whose last turn (`usage.at`) is at least `QUIET` old and under
  * the cache's hour, and whose
  * keep-warm messages sent in a row (`warmed`) are under the cap: its model's
  * write price over its read price, halved, so those turns cost at most half
@@ -2952,6 +2953,7 @@ export function decideWarm({
   kind = "",
   on = "",
   open = false,
+  under = false,
   usage = null,
   warmed = 0,
   model = "",
@@ -2963,6 +2965,7 @@ export function decideWarm({
   if (kind === "executor" && !on) return { send: false, why: "it has no build under way" };
   if (kind === "assistant" && !open)
     return { send: false, why: "it is not the open assistant chat" };
+  if (kind === "assistant" && !under) return { send: false, why: "nothing is under way" };
   if (kind !== "executor" && kind !== "assistant")
     return { send: false, why: "only an executor and the assistant are kept warm" };
   if (!usage?.at) return { send: false, why: "its last turn could not be read" };
@@ -4583,7 +4586,8 @@ function openAssistant(sessionId, state = readState(sessionId)) {
 
 /**
  * **The keep-warm timer fires** (decisions.md#kept-warm): `decideWarm` on the
- * chat's live row, its state, its plan under way and its transcript; sent, the
+ * chat's live row, its state, its plan under way, for the open assistant chat
+ * whether work is under way (`workState`), and its transcript; sent, the
  * keep-warm message goes through `relay` to `addressOf`'s address and
  * `warmed` grows by one. A timer whose `at` is not the registration's is
  * one a later stop replaced, and does nothing; the registration is cleared
@@ -4605,12 +4609,16 @@ function keepWarm(sessionId, at) {
           (p) => p.state === "building" && sameSession(p.session, sessionId),
         )?.path || ""
       : "";
+  const open = kind === "assistant" && openAssistant(sessionId, state);
   const usage = sessionUsage(transcriptOf(row));
   const verdict = decideWarm({
     row,
     kind,
     on,
-    open: kind === "assistant" && openAssistant(sessionId, state),
+    open,
+    // The assistant chat only while work is under way, read as the queue
+    // check reads it; no other chat reads the plans for it.
+    under: open && workState({ live }).under,
     usage,
     warmed: state.warmed || 0,
     model: usage?.model,
@@ -11146,7 +11154,8 @@ function hook(mode, input) {
         armSoon(sessionId, live);
       } else armCopy(sessionId, { live, usage, forward: true });
     }
-    // **The open chat is kept warm while it is quiet** (decisions.md#kept-warm),
+    // **The open chat is kept warm while work is under way**
+    // (decisions.md#kept-warm): armed at every stop, its timer decides,
     // and **the queue checks itself** while it is open (decisions.md#queue-check).
     const open = openAssistant(sessionId);
     armWarm(sessionId, null, { keep: open });

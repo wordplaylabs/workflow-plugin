@@ -24926,7 +24926,7 @@ process.exit(0);
     });
   });
 
-  it("the open assistant chat is kept warm while it is quiet", () => {
+  it("the open assistant chat is kept warm while work is under way", () => {
     queue(["stop"], { session_id: assistant, agent_type: "assistant" });
     expect(armed()).toEqual([expect.stringMatching(new RegExp(`^warm ${assistant} at \\d+$`))]);
     fire(assistant);
@@ -24952,6 +24952,51 @@ process.exit(0);
         JSON.stringify({ sessionId: assistant }),
       );
     }
+  });
+
+  it("the open assistant chat is sent no keep-warm message with nothing under way", () => {
+    // plans/assistant-kept-warm-only-while-work-runs.md: the fixture's building plans set aside.
+    const aside = mkdtempSync(join(tmpdir(), "warm-aside-"));
+    const brief = join(dir, "plans", "d.md");
+    for (const name of ["a", "b", "c"])
+      renameSync(join(dir, "plans", `${name}.md`), join(aside, `${name}.md`));
+    try {
+      // Its stop still arms the timer; fired with nothing under way, it sends nothing.
+      queue(["stop"], { session_id: assistant, agent_type: "assistant" });
+      expect(armed()).toEqual([expect.stringMatching(new RegExp(`^warm ${assistant} at \\d+$`))]);
+      fire(assistant);
+      expect(sent()).toEqual([]);
+      expect(state(assistant).warmed).toBeUndefined();
+      // Work that starts inside the fifty minutes is found when they end.
+      writeFileSync(brief, "# d\n\nBrief for the planner, 10 December 2026.\n");
+      fire(assistant);
+      expect(sent()).toEqual([message(206)]);
+      // A chat past its hour is sent nothing, work or not, until it takes a turn.
+      lastTurn(assistant, 75);
+      fire(assistant);
+      expect(sent()).toHaveLength(1);
+      queue(["stop"], { session_id: assistant, agent_type: "assistant" });
+      expect(armed()).toHaveLength(2);
+      lastTurn(assistant, 55);
+      fire(assistant);
+      expect(sent()).toEqual([message(206), message(206)]);
+    } finally {
+      rmSync(brief, { force: true });
+      for (const name of ["a", "b", "c"])
+        renameSync(join(aside, `${name}.md`), join(dir, "plans", `${name}.md`));
+      rmSync(aside, { recursive: true, force: true });
+    }
+    const quiet = { context: 100_000, at: Date.now() - 55 * MIN, model: "claude-opus-5-5" };
+    const idle = { kind: "background", pid: 1, state: "done", status: "idle" };
+    expect(
+      decideWarm({ row: idle, kind: "assistant", open: true, under: false, usage: quiet }),
+    ).toEqual({ send: false, why: "nothing is under way" });
+    expect(
+      decideWarm({ row: idle, kind: "assistant", open: true, under: true, usage: quiet }),
+    ).toEqual({ send: true });
+    expect(
+      decideWarm({ row: idle, kind: "executor", on: "plans/a.md", under: false, usage: quiet }),
+    ).toEqual({ send: true });
   });
 
   it("the keep-warm message stops once its turns have cost half of the rewrite", () => {

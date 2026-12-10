@@ -5151,9 +5151,10 @@ describe("a waiting chat is kept warm", () => {
   it("the handbook and the catalogue say a waiting chat is kept warm and how the assistant's window is worked out", () => {
     const handbook = read("docs/workflow.md");
     for (const sentence of [
-      "A chat in the middle of its work is kept warm, its prompt cache kept from expiring: an executor with its build under way and the open assistant chat, with work under way or not, are each sent, once quiet fifty minutes, `Keeping this chat warm: nothing for a person to do.` with a line saying why.",
+      "A chat in the middle of its work is kept warm, its prompt cache kept from expiring: an executor with its build under way, and the open assistant chat while a plan, a brief or a note from GitHub waits or is worked on, are each sent, once quiet fifty minutes, `Keeping this chat warm: nothing for a person to do.` with a line saying why.",
       "The messages stop once those sent in a row have cost half of one such rewrite of the whole context (20 messages on Opus 5.5), and start again after the chat takes a turn of another kind.",
-      "A planner, a finished executor (one with no build under way) and a chat with a question open are sent none.",
+      "A planner, a finished executor (one with no build under way), the assistant chat with nothing waiting or worked on, and any chat with a question open are sent none.",
+      "The assistant chat then goes cold after its hour, and the owner's next message there pays to write its context again.",
       "The assistant chat's auto-compact window is worked out from its own compactions once five are measured.",
       "An open assistant chat whose window is under four fifths of the window worked out is replaced by a copy with the new window.",
       'a chat in the middle of its work is kept warm instead ("A chat is kept while it is cheaper than a fresh one").',
@@ -5162,7 +5163,7 @@ describe("a waiting chat is kept warm", () => {
       expect(handbook).toContain(sentence);
     const catalogue = read("docs/decisions.md");
     expect(catalogue).toContain(
-      "- `kept-warm` **The queue keeps warm a chat waiting in the middle of its work: an executor with its build under way and the open assistant chat are sent a message fifty minutes after they go quiet, until those turns have cost half of what writing the context again would.** (Javi, 3 December)",
+      "- `kept-warm` **The queue keeps warm a chat waiting in the middle of its work: an executor with its build under way, and the open assistant chat while work is under way, are sent a message fifty minutes after they go quiet, until those turns have cost half of what writing the context again would.** (Javi, 3 December, and the assistant chat only while work is under way, 10 December)",
     );
     expect(catalogue).toContain(
       "- `compaction-window` **The assistant chat's auto-compact window is worked out from its own compactions: what one leaves, what it writes again and how fast the chat grows.** (Javi, 3 December)",

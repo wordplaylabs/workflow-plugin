@@ -1511,10 +1511,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
     response and cuts long output before it enters the chat.~~ (Javi, 3
     December)
 - `kept-warm` **The queue keeps warm a chat waiting in the middle of
-  its work: an executor with its build under way and the open
-  assistant chat are sent a message fifty minutes after they go quiet,
-  until those turns have cost half of what writing the context again
-  would.** (Javi, 3 December) In the first project's week of 26
+  its work: an executor with its build under way, and the open
+  assistant chat while work is under way, are sent a message fifty
+  minutes after they go quiet, until those turns have cost half of
+  what writing the context again would.** (Javi, 3 December, and the
+  assistant chat only while work is under way, 10 December) In the first project's week of 26
   November, 27 builds waited over an hour on a background run and paid
   $40 to write their context again, the assistant $9; a turn inside
   the hour reads the cache for a fortieth of that (Anthropic's
@@ -1523,9 +1524,26 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   61 to 416 minutes. Stopping at half the rewrite's cost bounds a chat
   nobody returns to at 1.5 times doing nothing (the ski-rental rule).
   A chat with a question open takes no message and is left. Since 10
-  December the assistant chat sets no scheduled prompt, so this
-  message is its only turn with nothing to do (`queue-check`).
-  plans/fewer-paid-pauses.md.
+  December the assistant chat sets no scheduled prompt
+  (`queue-check`), and this message, its only turn with nothing to
+  do, is sent to it only while work is under way, counted as the
+  queue check counts it. Javi asked that the chat take no turn it
+  does not need, and chose a chat that goes cold after an hour with
+  nothing running, his next message paying to write its context
+  again, over an `ok` every fifty minutes. gRPC's keepalive does the
+  same by default: no ping without a call in flight. The fifty
+  minutes count from the chat's last turn and work is looked for
+  when they end; a chat past its hour is sent nothing, since that
+  turn would pay the write the message is there to save. Known
+  limit: work that starts in the hour's last ten minutes, with no
+  turn of the chat, finds the timer fired, and the chat goes cold.
+  plans/fewer-paid-pauses.md,
+  plans/assistant-kept-warm-only-while-work-runs.md.
+  - ~~The queue keeps warm a chat waiting in the middle of its work:
+    an executor with its build under way and the open assistant chat
+    are sent a message fifty minutes after they go quiet, until those
+    turns have cost half of what writing the context again would.~~
+    (Javi, 3 December)
 - `queue-check` **The queue looks for its own faults every half
   hour while work is under way, outside any chat, and the assistant
   chat is sent a message only for a fault.** (Javi, 10 December)

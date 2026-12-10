@@ -861,9 +861,9 @@ file's size), never over 480k, its cache still warm; the project
 file's `reuse` (200k for an executor, 160k for a planner by default)
 serves only while the project has under five sessions of the agent.
 A chat in the middle of its work is kept warm, its prompt cache kept
-from expiring: an executor with its build under way and the open
-assistant chat, with work under way or not, are each sent, once quiet
-fifty minutes, `Keeping this
+from expiring: an executor with its build under way, and the open
+assistant chat while a plan, a brief or a note from GitHub waits or is
+worked on, are each sent, once quiet fifty minutes, `Keeping this
 chat warm: nothing for a person to do.` with a line saying why. The
 chat goes on with any work it can do now, or else answers `ok` and ends
 its turn. A turn inside the cache's hour reads the context for a
@@ -871,7 +871,10 @@ fortieth of what writing the whole context again costs after the hour.
 The messages stop once those sent in a row have cost half of one such
 rewrite of the whole context (20 messages on Opus 5.5), and start again after the chat
 takes a turn of another kind. A planner, a finished executor (one with
-no build under way) and a chat with a question open are sent none.
+no build under way), the assistant chat with nothing waiting or worked
+on, and any chat with a question open are sent none. The assistant chat
+then goes cold after its hour, and the owner's next message there pays
+to write its context again.
 The assistant chat's auto-compact window is worked out from its own
 compactions once five are measured. The queue finds the context size
 at which compacting costs least, where reading a larger context at

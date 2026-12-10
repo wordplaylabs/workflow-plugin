@@ -214,6 +214,8 @@ catalogue: docs/patterns
       ".claude/refreshes.*",
       ".claude/handover.*",
       ".claude/tokens.*",
+      ".claude/builds.*",
+      ".claude/follows.*",
       ".claude/twins.*",
       ".claude/settings.local.json",
       ".claude/settings.executor.json",
@@ -260,7 +262,7 @@ catalogue: docs/patterns
     gitIn(root)("init", "-q");
     writeFileSync(join(root, ".gitignore"), ".claude/executor.*\n.claude/planner.*\n");
     expect(ignoreQueueFiles(root)).toBe(
-      "Added .claude/asking.*, .claude/handed.*, .claude/assistant.*, .claude/worktrees/, .claude/app-token.*, .claude/github-*, .claude/webhook.*, .claude/refreshes.*, .claude/handover.*, .claude/tokens.*, .claude/twins.*, .claude/settings.local.json, .claude/settings.executor.json, .claude/settings.planner.json, .claude/settings.assistant.json, .claude/settings.maker.json to .git/info/exclude.",
+      "Added .claude/asking.*, .claude/handed.*, .claude/assistant.*, .claude/worktrees/, .claude/app-token.*, .claude/github-*, .claude/webhook.*, .claude/refreshes.*, .claude/handover.*, .claude/tokens.*, .claude/builds.*, .claude/follows.*, .claude/twins.*, .claude/settings.local.json, .claude/settings.executor.json, .claude/settings.planner.json, .claude/settings.assistant.json, .claude/settings.maker.json to .git/info/exclude.",
     );
     expect(ignoreQueueFiles(root)).toBe("");
     writeFileSync(join(root, ".gitignore"), "!.claude/**\n");
@@ -279,7 +281,7 @@ catalogue: docs/patterns
     writeFileSync(join(root, ".gitignore"), ".claude/worktrees\n");
     init(root);
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(
-      ".claude/worktrees\n.claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
+      ".claude/worktrees\n.claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
     );
   });
 
@@ -304,7 +306,7 @@ catalogue: docs/patterns
     expect(project(root).found).toBe(true);
     expect(init(root)).toBe(".claude/workflow.md exists already; edit it instead.");
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(
-      ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
+      ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
     );
     expect(text).toContain(
       "# deny:                  MCP tools an agent here may never call, by agent (regular expressions)",
@@ -6436,6 +6438,44 @@ describe("the token review in the docs", () => {
     );
     expect(read("docs/push.md")).toContain(
       'each index line under 150 characters. Nothing the commit message or the plan\'s "Built" already says is a note.',
+    );
+  });
+
+  // plans/token-limits-tested.md, part 7.
+  it("the handbook, the catalogue and the assistant's steps say what a part of a build is worth", () => {
+    const catalogue = read("docs/decisions.md");
+    for (const lead of [
+      "- `worth-by-trial` **A part of a build is measured by what it caught and, by lot, by how many builds come back without it; the owner rates none.** (Javi, 10 December)",
+      "None of the eleven limits rests on a trial yet: each is marked not yet tested (`worth-by-trial`), and idle chats and context paid for again are spend no build uses.",
+      "A project's `trial` key leaves the code review or Codex out of some larger builds by lot, and the `Reviews:` line says so (`worth-by-trial`).",
+    ])
+      expect(catalogue).toContain(lead);
+    const handbook = read("docs/workflow.md");
+    expect(handbook).toContain("**A part is worth what builds lose without it.**");
+    expect(handbook).toContain("(decisions.md#worth-by-trial)");
+    expect(handbook).toContain(
+      'A project\'s `trial` key leaves the code review or Codex out of some larger builds by lot, and the line says so ("A part is worth what builds lose without it").',
+    );
+    const push = read("docs/push.md");
+    for (const line of [
+      "`Codex review: not run (left out by lot; the Reviews line in this section says why).`",
+      "`Plan review: <n> findings; fixed <n>.`",
+      "`Code review: <n> findings; fixed <n>; not a bug <n> (<why>); out of scope <n> (Needs a decision).`",
+      "`Code review: not run (left out by lot; the Reviews line in this section says why).`",
+      "`Run failed: <the run's id>; fixed in <sha>.`",
+    ])
+      expect(push).toContain(line);
+    const handing = read("docs/handing-on.md");
+    expect(handing.split("Follows: plans/<x>.md, <review | run | later | owner>.")).toHaveLength(3);
+    for (const sentence of [
+      "**A plan that corrects a built one** carries, under its header line, `Follows: plans/<x>.md, <cause>.`: the built plan and one cause.",
+      "`plans start` records the line, and `plans worth` counts the causes `run`, `later` and `owner` as that build come back.",
+      "**What a part is worth.** When `<the owner>` asks whether a part of a build (one of its reviews, or its cold readers) is worth its cost, run `plans worth` and answer from its lines in plain words:",
+      "Either answer goes as a brief through `/workflow:change`, and the brief also asks for the `trial` line to be taken out of this project's file.",
+    ])
+      expect(handing).toContain(sentence);
+    expect(handbook).toContain(
+      'Of what the owner says, only his own request for a change counts, as `owner`; his silence, or a vague "it\'s okay", counts for nothing, and he rates no build.',
     );
   });
 

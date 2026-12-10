@@ -30,7 +30,10 @@ import {
   REUSE_DEFAULT,
   checkoutOf,
   executorsOf,
+  trialOf,
 } from "../plugins/workflow/scripts/project.mjs";
+import { armOf } from "../plugins/workflow/scripts/reviews.mjs";
+import { recordBuilds, sureOf, worthWords } from "../plugins/workflow/scripts/worth.mjs";
 import {
   listToJudge,
   recordTool,
@@ -47,9 +50,12 @@ import {
   inputsOf,
   measure,
   measureFile,
+  priceOf,
 } from "../plugins/workflow/scripts/cost.mjs";
 import {
+  SIGNALS,
   commandsIn,
+  lastRunLine,
   nextReview,
   tokensOf,
   tokensWords,
@@ -181,6 +187,7 @@ import {
   fixesBranch,
   fixesTitle,
   ownersDay,
+  tokensMessage,
 } from "../plugins/workflow/scripts/plan-queue.mjs";
 import { statusFrom } from "../plugins/workflow/scripts/statusline.mjs";
 import {
@@ -3063,7 +3070,7 @@ describe("plan-queue", () => {
       g(clone, "checkout", "-q", "--detach", "origin/test");
       writeFileSync(
         join(clone, ".gitignore"),
-        ".claude/executor.*\n.claude/planner.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
+        ".claude/executor.*\n.claude/planner.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
       );
       g(clone, "commit", "-q", "-am", "two kinds");
       const behind = g(clone, "rev-parse", "HEAD");
@@ -3097,7 +3104,7 @@ describe("plan-queue", () => {
       g(clone, "checkout", "-q", "--detach", "origin/test");
       writeFileSync(
         join(clone, ".gitignore"),
-        ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
+        ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
       );
       g(clone, "commit", "-q", "-am", "three kinds");
       const behind = g(clone, "rev-parse", "HEAD");
@@ -22395,6 +22402,223 @@ describe("several executors build at once", () => {
     message: { content: [{ type: "tool_result", tool_use_id: id, content }] },
   });
 
+  /** A plan whose "Built" section is dated `day` and holds `lines`. */
+  const builtPlan = (title: string, day: string, lines: string[] = [], head = "") =>
+    `# ${title}\n\nPlan only, ${day}, for Javi; the executor builds it.\n${head}\n## Built, ${day}\n\nPushed abc1234 to \`test\`.\n\n${lines.join("\n")}\n\n## Building it\n\n1. Build it.\n`;
+
+  it("plans worth records a build from its transcript and its plan's Built section", () => {
+    const base = temp("worth-record-");
+    const folder = join(base, "projects", "here");
+    const plans = join(base, "plans");
+    mkdirSync(plans, { recursive: true });
+    const file = join(base, ".claude", "builds.json");
+    const follows = join(base, ".claude", "follows.jsonl");
+    tokensLog(join(folder, "ex.jsonl"), [
+      { type: "agent-setting", agentSetting: "workflow:executor" },
+      {
+        type: "user",
+        timestamp: "2026-12-01T10:00:00Z",
+        message: { content: "Build plans/a.md." },
+      },
+      turnAt("e1", "2026-12-01T10:00:00Z", { cache_creation_input_tokens: 100_000 }),
+      turnAt("e2", "2026-12-01T10:05:00Z", { cache_read_input_tokens: 100_000 }, [
+        {
+          type: "tool_use",
+          id: "t1",
+          name: "Edit",
+          input: {
+            file_path: "/x/plans/a.md",
+            old_string: "# A\n",
+            new_string: "# A\n\n## Building, 1 December 2026, session ex\n",
+          },
+        },
+      ]),
+      resultAt("2026-12-01T10:05:01Z", "t1", "ok"),
+      turnAt("e3", "2026-12-01T10:10:00Z", { cache_read_input_tokens: 100_000 }),
+    ]);
+    // A subagent of each part, one turn each, and one of none.
+    const subagent = (name: string, meta: object) => {
+      tokensLog(join(folder, "ex", "subagents", `agent-${name}.jsonl`), [
+        turnAt(
+          name,
+          "2026-12-01T10:06:00Z",
+          { cache_creation_input_tokens: 10_000 },
+          [],
+          "claude-opus-5-5",
+          true,
+        ),
+      ]);
+      writeFileSync(
+        join(folder, "ex", "subagents", `agent-${name}.meta.json`),
+        JSON.stringify(meta),
+      );
+    };
+    subagent("p1", { agentType: "workflow:reviewer" });
+    subagent("c1", { agentType: "general-purpose", description: "code-review of the diff" });
+    subagent("k1", { agentType: "workflow:cold-reader" });
+    subagent("r1", { agentType: "workflow:result-reviewer" });
+    subagent("x1", { agentType: "Explore" });
+    writeFileSync(
+      join(plans, "a.md"),
+      builtPlan("A", "1 December 2026", [
+        "Read cold: 2 rounds, 4 readers.",
+        "Reviews: plan, codex. 120 lines added or deleted in 3 files. The code review is left out of this build. Until 15 April 2027 that review is left out, at random, of half of the builds.",
+        "Codex review: 3 findings; fixed C1, C2; not a bug C3 (it reads the file).",
+        "Plan review: 2 findings; fixed 1.",
+        "Code review: not run (left out by lot; the Reviews line in this section says why).",
+        "Result review: as asked.",
+        "Run failed: 48594170285; fixed in abc1234.",
+      ]),
+    );
+    const { price } = priceOf("claude-opus-5-5");
+    const sub = (10_000 * price.write) / 1e6;
+    const main = (100_000 * price.write + 200_000 * price.read) / 1e6;
+    const record = recordBuilds({ dirs: [folder], plans, file, follows });
+    const a = record.builds["plans/a.md"];
+    expect(a.cost.all).toBeCloseTo(main + 5 * sub, 6);
+    expect(a.cost.planReview).toBeCloseTo(sub, 6);
+    expect(a.cost.codeReview).toBeCloseTo(sub, 6);
+    expect(a.cost.coldReaders).toBeCloseTo(sub, 6);
+    expect(a.cost.resultReview).toBeCloseTo(sub, 6);
+    expect(a).toMatchObject({
+      built: "2026-12-01",
+      turns: 3,
+      reviews: ["plan", "codex"],
+      lines: 120,
+      trial: { part: "code-review", arm: "without", until: "2027-04-15" },
+      findings: {
+        plan: { found: 2, fixed: 1 },
+        codeReview: { ran: false },
+        codex: { found: 3, fixed: 2 },
+        result: { found: 0, fixed: 0 },
+      },
+      readCold: { rounds: 2, readers: 4 },
+      runFailed: true,
+    });
+    expect(JSON.parse(readFileSync(file, "utf8")).builds["plans/a.md"].cost.all).toBeCloseTo(
+      a.cost.all,
+      6,
+    );
+    // A second chat on the same plan is summed; the first, unchanged, is not read again.
+    tokensLog(join(folder, "ex2.jsonl"), [
+      { type: "agent-setting", agentSetting: "workflow:executor" },
+      {
+        type: "user",
+        timestamp: "2026-12-01T12:00:00Z",
+        message: { content: "Resume plans/a.md at step 3." },
+      },
+      turnAt("f1", "2026-12-01T12:00:00Z", { cache_creation_input_tokens: 100_000 }),
+    ]);
+    const again = recordBuilds({ dirs: [folder], plans, file, follows }).builds["plans/a.md"];
+    expect(again.cost.all).toBeCloseTo(a.cost.all + (100_000 * price.write) / 1e6, 6);
+    expect(again.turns).toBe(4);
+    // Its transcripts and its plan gone, the entry keeps what was recorded.
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(join(plans, "a.md"));
+    const kept = recordBuilds({ dirs: [folder], plans, file, follows }).builds["plans/a.md"];
+    expect(kept).toEqual(again);
+  });
+
+  it("plans worth counts a build come back by a Follows line read at plans start and by a Run failed line", () => {
+    const at = (day: number) => String(new Date(2026, 11, day, 12).getTime());
+    const one = pool(
+      "Worth",
+      {
+        // Pushed on 1 December: counted on 10 December.
+        "a.md": builtPlan("A", "1 December 2026"),
+        "c.md": builtPlan("C", "1 December 2026", ["Run failed: 48594170285; fixed in abc1234."]),
+        "d.md": builtPlan("D", "1 December 2026"),
+        "g.md": builtPlan("G", "1 December 2026"),
+        // Pushed on 5 December: not counted yet, whatever follows it.
+        "e.md": builtPlan("E", "5 December 2026"),
+        "f.md": `# F\n\nPlan only, 2 December 2026, for Javi; the executor builds it.\nFollows: plans/a.md, owner.\n\n## Building it\n\n1. Build it.\n`,
+        "h.md": `# H\n\nPlan only, 2 December 2026, for Javi; the executor builds it.\nFollows: plans/d.md, review.\n\n## Building it\n\n1. Build it.\n`,
+        "i.md": `# I\n\nPlan only, 6 December 2026, for Javi; the executor builds it.\nFollows: plans/e.md, later.\n\n## Building it\n\n1. Build it.\n`,
+        "j.md": `# J\n\nPlan only, 2 December 2026, for Javi; the executor builds it.\nFollows: plans/g.md because it broke.\n\n## Building it\n\n1. Build it.\n`,
+      },
+      "executors: 5\n",
+    );
+    one.queue(["start", "plans/f.md"], {}, { WORKFLOW_NOW: at(2) });
+    one.queue(["start", "plans/h.md"], {}, { WORKFLOW_NOW: at(2) });
+    one.queue(["start", "plans/i.md"], {}, { WORKFLOW_NOW: at(6) });
+    // Started again, the pair is recorded once.
+    one.queue(["start", "plans/f.md"], {}, { WORKFLOW_NOW: at(3) });
+    expect(one.queue(["start", "plans/j.md"], {}, { WORKFLOW_NOW: at(2) })).toContain(
+      'plans/j.md has a Follows line the queue cannot read, so the build it names is not counted as come back: write it as "Follows: plans/<the built plan>.md, review", with run, later or owner in place of review when that is the cause.',
+    );
+    const lines = readFileSync(join(one.dir, ".claude", "follows.jsonl"), "utf8")
+      .trim()
+      .split("\n");
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      { follows: "plans/a.md", by: "owner", plan: "plans/f.md", day: "2026-12-02" },
+      { follows: "plans/d.md", by: "review", plan: "plans/h.md", day: "2026-12-02" },
+      { follows: "plans/e.md", by: "later", plan: "plans/i.md", day: "2026-12-06" },
+    ]);
+    // A cause corrected since is recorded again, and the record reads the last.
+    writeFileSync(
+      join(one.dir, "plans", "h.md"),
+      readFileSync(join(one.dir, "plans", "h.md"), "utf8").replace("d.md, review.", "d.md, run."),
+    );
+    one.queue(["start", "plans/h.md"], {}, { WORKFLOW_NOW: at(3) });
+    expect(readFileSync(join(one.dir, ".claude", "follows.jsonl"), "utf8")).toContain(
+      '{"follows":"plans/d.md","by":"run","plan":"plans/h.md","day":"2026-12-03"}',
+    );
+    const said = one.queue(["worth"], {}, { WORKFLOW_NOW: at(10) }).split("\n");
+    expect(said[1]).toBe(
+      "All builds: a whole build cost $0.00 at the median. Of the 4 pushed more than seven days ago, 3 came back: 2 by failed checks, 0 by a fault found later, 1 on Javi's word. 1 newer build is not among the 4 yet.",
+    );
+    expect(said.at(-2)).toBe("No trial is set here: no review is left out of any build at random.");
+    const wrong = spawnSync("node", [join(here, "plan-queue.mjs"), "worth", "--all"], {
+      env: one.env,
+      encoding: "utf8",
+    });
+    expect(wrong.status).toBe(2);
+    expect(wrong.stderr.split("\n")[0]).toBe('plans: unknown option "--all"');
+  });
+
+  it("plans worth says how sure a trial's difference is from the builds that came back in each half", () => {
+    expect(sureOf(4, 4, 4, 4).words).toBe(
+      "Too few builds to compare yet: each of the two halves needs five builds pushed more than seven days ago.",
+    );
+    expect(sureOf(4, 40, 14, 40).words).toBe(
+      "Without the code review more builds came back: between 10 and 39 more in every 100 (nine chances in ten that the true difference is in that range).",
+    );
+    expect(sureOf(8, 40, 8, 40).words).toBe(
+      "Leaving the code review out made little difference: at most 15 more builds in every 100 came back without it (nine chances in ten that the true difference is no more than that). Before the trial, a difference of up to 15 in every 100 was set as too small to matter.",
+    );
+    expect(sureOf(2, 16, 3, 16).words).toBe(
+      "Not known yet: without the code review, the builds that come back may be anywhere from 16 fewer to 28 more in every 100 (nine chances in ten that the true difference is in that range). That is too wide to say whether leaving the review out matters.",
+    );
+    // The trial's line counts the builds of each half pushed over seven days ago.
+    const half = (arm: string, n: number, back: number, built = "2026-12-01") =>
+      Array.from({ length: n }, (_, i) => ({
+        plan: `plans/${arm}-${built}-${i}.md`,
+        built,
+        cost: { all: arm === "with" ? 6 : 4, codeReview: arm === "with" ? 1 : 0 },
+        trial: { part: "code-review", arm },
+        runFailed: i < back,
+        back: [],
+      }));
+    const builds = [
+      ...half("with", 5, 1),
+      ...half("without", 6, 2),
+      ...half("without", 3, 3, "2026-12-08"),
+    ];
+    const record = { builds: Object.fromEntries(builds.map((b) => [b.plan, b])) };
+    const lines = worthWords(record, {
+      trial: { part: "code-review", until: "2027-04-15" },
+      owner: "Javi",
+      now: new Date(2026, 11, 10, 12).getTime(),
+    });
+    expect(lines.at(-2)).toBe(
+      "Trial of the code review, left out at random of half of the builds of 31 to 300 changed lines that touch no sensitive path, until 15 April 2027: with the review 1 of 5 builds came back, without it 2 of 6; a whole build cost $6.00 with the review and $4.00 without, at the median.",
+    );
+    expect(lines.at(-1)).toMatch(/^Not known yet: without the code review/);
+    expect(lines[2]).toBe(
+      "The code review: ran in 5 builds, $1.00 a build; it reported 0 problems, 0 of them fixed; in 5 of those builds it led to no fix.",
+    );
+  });
+
   it("plans tokens prices a week by kind and by agent, a subagent's turns with the session that started it", () => {
     const one = pool("Tokens", {});
     const folder = join(
@@ -22886,6 +23110,59 @@ describe("several executors build at once", () => {
     const dearer = tokensWords({ ...numbers, build: 10.08 }, { review });
     expect(dearer).toContain(
       "flagged  the cost to build a plan against the review before, of 26 November: up 20% (limit: up 15%). The fix would be in the workflow plugin.",
+    );
+  });
+
+  it("plans tokens marks every limit not yet tested, and says once a trial that has ended", () => {
+    expect(SIGNALS.every((signal) => "tested" in signal && signal.tested === null)).toBe(true);
+    const nobody = {
+      executor: { n: 0, cost: 0 },
+      planner: { n: 0, cost: 0 },
+      assistant: { n: 0, cost: 0 },
+    };
+    const numbers = {
+      since: "2027-04-14",
+      until: "2027-04-20",
+      transcripts: 10,
+      total: 100,
+      kinds: { read: 50, new: 30, output: 20, start: 0, rewrite: 0, compaction: 0 },
+      agents: { executor: 60, planner: 30, assistant: 10 },
+      pushed: 5,
+      planned: 5,
+      build: 12,
+      plan: 6,
+      signals: {},
+      pauses: nobody,
+      compactions: nobody,
+      warm: nobody,
+    };
+    const tested =
+      "Limits set from a finished trial's result (a trial leaves one review out of some builds at random, to see how many more need fixing afterwards; the command \"plans worth\" gives each result): none yet. Every other limit was set from one week's spend alone.";
+    const ended =
+      'The trial of the code review, left out at random of half of the builds of 31 to 300 changed lines that touch no sensitive path, ended on 15 April 2027: the command "plans worth" has its result.';
+    const trial = { part: "code-review", until: "2027-04-15" };
+    const during = tokensWords(numbers, { trial, now: new Date(2027, 3, 15, 12).getTime() });
+    expect(during.at(-2)).toBe(tested);
+    expect(during).not.toContain(ended);
+    const after = tokensWords(numbers, { trial, now: new Date(2027, 3, 16, 9).getTime() });
+    expect(after.slice(-3, -1)).toEqual([tested, ended]);
+    // The weekly review counts a trial that has ended as news once.
+    const first = nextReview(null, numbers, new Date(2027, 3, 21, 9).getTime(), {
+      ended: "2027-04-15",
+    });
+    expect(first.fresh).toEqual(["trial"]);
+    expect(first.trial).toBe("2027-04-15");
+    expect(lastRunLine(first)).toBe(
+      "The weekly review last ran on 21 April. Flags it had that no review before it did not, not yet sent to the assistant's chat: a trial that has ended.",
+    );
+    const week = { ...numbers, since: "2027-04-21", until: "2027-04-27" };
+    const later = new Date(2027, 3, 28, 9).getTime();
+    expect(nextReview(first, week, later, { ended: "2027-04-15" }).fresh).toEqual(["trial"]);
+    const told = { ...first, told: true };
+    expect(nextReview(told, week, later, { ended: "2027-04-15" }).fresh).toEqual([]);
+    expect(nextReview(told, week, later).trial).toBe("2027-04-15");
+    expect(tokensMessage()).toContain(
+      "this week's review of where the tokens went has something the review before did not have: a number on the wrong side of its limit, or a trial (one check left out of some builds at random) that has ended.",
     );
   });
 
@@ -23424,7 +23701,7 @@ else if (args[0] === "-p") {
           `Recipient: uds:${join(socks, "111.sock")}`,
           "Text:",
           "Tokens: plans tokens.",
-          `From this project's queue, not a person: this week's review of where the tokens went has a flag the review before did not have, a number on the wrong side of its limit. Assistant: run the command plans tokens, read "The token review" in ${join(here, "..", "docs", "handing-on.md")}, and tell Javi what that section says to tell.`,
+          `From this project's queue, not a person: this week's review of where the tokens went has something the review before did not have: a number on the wrong side of its limit, or a trial (one check left out of some builds at random) that has ended. Assistant: run the command plans tokens, read "The token review" in ${join(here, "..", "docs", "handing-on.md")}, and tell Javi what that section says to tell.`,
         ]);
         // Told once: the next refresh, the next day, sends nothing.
         queue(dir, ["cost", "--summary"], at(30, 9));
@@ -24039,6 +24316,85 @@ describe("plans reviews", () => {
       env: { ...process.env, CLAUDE_PROJECT_DIR: dir, WORKFLOW_ROOT: dir, WORKFLOW_LIVE: "[]" },
     });
   const every = "Reviews: plan, code-review, codex. Every review runs: ";
+
+  it("plans reviews draws a lot under a trial for a build of 31 to 300 lines, the same at every call, and says which half", () => {
+    const trial = { part: "code-review", until: "2027-04-15" };
+    const dir = repoWith(
+      `trial: code-review until 2027-04-15\nsensitive:\n  - "db/**"\nui:\n  - "web/**"\n`,
+    );
+    // A plan of each half, by the lot's own hash.
+    const names = Array.from({ length: 40 }, (_, i) => `plans/p${i}.md`);
+    const withPath = names.find((one) => armOf(trial, one) === "with")!;
+    const withoutPath = names.find((one) => armOf(trial, one) === "without")!;
+    const write = (path: string, { head = "", asked = "" } = {}) =>
+      writeFileSync(
+        join(dir, path),
+        `${header("10 December 2026")}${head}## What was asked\n\n${asked}It asks.\n\n## The words\n\nNo string a person reads changes.\n\n## Building it\n\n1. Build it.\n`,
+      );
+    write(withPath);
+    write(withoutPath);
+    const at = (args: string[], now = new Date(2026, 11, 10, 12).getTime()) =>
+      spawnSync("node", [join(here, "plan-queue.mjs"), "reviews", ...args], {
+        cwd: dir,
+        input: "",
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          CLAUDE_PROJECT_DIR: dir,
+          WORKFLOW_ROOT: dir,
+          WORKFLOW_LIVE: "[]",
+          WORKFLOW_NOW: String(now),
+        },
+      }).stdout;
+    const until =
+      ' Until 15 April 2027 that review is left out, at random, of half of the builds of 31 to 300 changed lines that touch no path listed as sensitive in .claude/workflow.md (paths where every review always runs), so that the command "plans worth" can say what the review is worth.';
+    const start = build(dir, { "src/a.js": lines(50) });
+    const withLine = `${every}50 lines added or deleted in 1 file, and a small build changes 30 lines at most. The code review runs on this build.${until}\n`;
+    const withoutLine = `Reviews: plan, codex. 50 lines added or deleted in 1 file. The code review is left out of this build.${until}\n`;
+    expect(at([start, withPath])).toBe(withLine);
+    expect(at([start, withoutPath])).toBe(withoutLine);
+    // The same plan gets the same half at a second call.
+    expect(at([start, withoutPath])).toBe(withoutLine);
+    expect(at([start, withPath])).toBe(withLine);
+    // A ui path does not bar the lot; a sensitive path beside it does.
+    const ui = build(dir, { "web/page.tsx": lines(40) });
+    expect(at([ui, withoutPath])).toMatch(
+      /^Reviews: plan, codex\. 40 lines .* is left out of this build\./,
+    );
+    const uiAndSensitive = build(dir, { "web/b.tsx": lines(40), "db/schema.sql": lines(2) });
+    expect(at([uiAndSensitive, withoutPath])).not.toContain("Until");
+    // No lot: a small build, one over 300 lines, a sensitive path, after the last day.
+    const small = build(dir, { "src/b.js": lines(30) });
+    expect(at([small, withoutPath])).toMatch(/^Reviews: plan\. Only the review/);
+    expect(at([small, withoutPath])).not.toContain("Until");
+    const large = build(dir, { "src/c.js": lines(301) });
+    expect(at([large, withoutPath])).toBe(
+      `${every}301 lines added or deleted in 1 file, and a small build changes 30 lines at most.\n`,
+    );
+    const sensitive = build(dir, { "db/table.sql": lines(50) });
+    expect(at([sensitive, withoutPath])).toBe(
+      `${every}50 lines added or deleted in 1 file, and db/table.sql is listed as sensitive (the sensitive list in .claude/workflow.md).\n`,
+    );
+    const plain = `${every}50 lines added or deleted in 1 file, and a small build changes 30 lines at most.\n`;
+    // The diff runs from the start to the head: a build of its own for the rest.
+    const again = build(dir, { "src/d.js": lines(50) });
+    expect(at([again, withoutPath], new Date(2027, 3, 16, 9).getTime())).toBe(plain);
+    expect(at([again, withoutPath], new Date(2027, 3, 15, 23).getTime())).toBe(withoutLine);
+    // No lot for a plan with a Touches line or a Result review: line.
+    write(withoutPath, {
+      asked: "Touches Ana's part (the schema), by the project file's People.\n\n",
+    });
+    expect(at([again, withoutPath])).toBe(plain);
+    write(withoutPath, { head: "Result review: the page shows the total.\n\n" });
+    expect(at([again, withoutPath])).toMatch(
+      /^Reviews: plan, code-review, codex, result\. Every review runs: 50 lines.*The result review, which judges/,
+    );
+    expect(at([again, withoutPath])).not.toContain("Until");
+    // The key as written.
+    expect(trialOf("codex until 2027-01-31")).toEqual({ part: "codex", until: "2027-01-31" });
+    expect(trialOf("code-review until 2027-02-30")).toBe(null);
+    expect(trialOf("plan until 2027-01-31")).toBe(null);
+  });
 
   it("plans reviews names the plan review alone for a small build", () => {
     const dir = repoWith();

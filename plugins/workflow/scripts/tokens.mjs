@@ -8,6 +8,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { PRICES, isKeepWarm, priceOf } from "./cost.mjs";
 import { PUSH, REFUSED, isDay } from "./times.mjs";
+import { SMALL, TRIAL_MOST, dayYear, partName } from "./reviews.mjs";
 
 export { isDay };
 
@@ -28,7 +29,9 @@ const SHORT = 15;
  * week of 26 November to 2 December 2026 (the number beside each is that
  * week's in the first project, then this plugin's): `atLeast` a floor, any
  * other a ceiling; `about` when the number is counted from characters;
- * `where` the fix's place, `plugin` or `setup`.
+ * `where` the fix's place, `plugin` or `setup`; `tested` null until a trial's
+ * result settles the limit, then `{ by: "<part>", day, said }`, set by the plan
+ * that reads it (decisions.md#worth-by-trial).
  */
 export const SIGNALS = [
   // 15.9%, 13.2%.
@@ -38,6 +41,7 @@ export const SIGNALS = [
     unit: "share",
     limit: 12,
     where: "plugin",
+    tested: null,
   },
   // About 9.8%, 9.7%, the tool names counted as JSON at every announcement;
   // this plugin's week measured again on 3 December, the names and the
@@ -49,6 +53,7 @@ export const SIGNALS = [
     unit: "share",
     limit: 5,
     where: "setup",
+    tested: null,
     about: true,
   },
   // 8.0%, 8.4%.
@@ -58,6 +63,7 @@ export const SIGNALS = [
     unit: "share",
     limit: 6,
     where: "plugin",
+    tested: null,
   },
   // 1.06, 1.06, as tool calls. Counted as commands since 4 December: 2.40
   // for a second project's week of 27 November, 1.08 as calls there; the
@@ -74,6 +80,7 @@ export const SIGNALS = [
     limit: 2.7,
     atLeast: true,
     where: "plugin",
+    tested: null,
   },
   // 2.0, 0.7.
   {
@@ -82,6 +89,7 @@ export const SIGNALS = [
     unit: "ratio",
     limit: 1,
     where: "setup",
+    tested: null,
   },
   // About 2.9%, 1.2%.
   {
@@ -90,6 +98,7 @@ export const SIGNALS = [
     unit: "share",
     limit: 1,
     where: "plugin",
+    tested: null,
     about: true,
   },
   // 3.5%, 8.4% (three models a text until 1 December).
@@ -99,6 +108,7 @@ export const SIGNALS = [
     unit: "share",
     limit: 5,
     where: "plugin",
+    tested: null,
   },
   // 2.5%, 0.1%.
   {
@@ -107,6 +117,7 @@ export const SIGNALS = [
     unit: "share",
     limit: 2,
     where: "plugin",
+    tested: null,
   },
   // 3.8%, 1.0%.
   {
@@ -115,6 +126,7 @@ export const SIGNALS = [
     unit: "share",
     limit: 3,
     where: "plugin",
+    tested: null,
   },
   // None yet.
   {
@@ -123,6 +135,7 @@ export const SIGNALS = [
     unit: "change",
     limit: 15,
     where: "plugin",
+    tested: null,
   },
   // Set on 3 December from a fresh executor's start here, 41,000 tokens
   // (33,000 without `Workflow`), a planner's, 37,000, and the first project's
@@ -133,6 +146,7 @@ export const SIGNALS = [
     unit: "tokens",
     limit: 40_000,
     where: "setup",
+    tested: null,
   },
 ];
 
@@ -147,7 +161,7 @@ function dayStart(day) {
 }
 
 /** The `yyyy-mm-dd` of a time, by the machine's clock. */
-function dayOf(at) {
+export function dayOf(at) {
   const d = new Date(at);
   const two = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
@@ -323,7 +337,7 @@ function written(name, input) {
  * from the plan its first prompt names (`Build plans/<x>.md.`, `Resume
  * plans/<x>.md`), each with the turn of its first push that went through.
  */
-function readTranscript(path, meta = null) {
+export function readTranscript(path, meta = null) {
   let text;
   try {
     text = readFileSync(path, "utf8");
@@ -474,7 +488,7 @@ function readTranscript(path, meta = null) {
  * uncached input); `pauses`, `compactions` and `warm` count the rewrites, the
  * compactions and the turns a keep-warm message started, each `{ n, cost }`.
  */
-function priced(one, from, end) {
+export function priced(one, from, end) {
   const kinds = { read: 0, new: 0, output: 0, start: 0, rewrite: 0, compaction: 0 };
   const row = { kinds, cost: 0, turns: 0, commands: 0, withCalls: 0, turnCost: [] };
   const tally = () => ({ n: 0, cost: 0 });
@@ -579,8 +593,9 @@ function priced(one, from, end) {
 }
 
 /** Which of the queue's own subagents a subagent's file is, by its meta. */
-function subKind(meta) {
+export function subKind(meta) {
   const what = `${meta?.description || ""} ${meta?.name || ""}`;
+  if (meta?.agentType === "workflow:result-reviewer") return "resultReview";
   if (/code-review/i.test(what)) return "codeReview";
   if (meta?.agentType === "workflow:reviewer") return "planReview";
   if (meta?.agentType === "workflow:cold-reader" || /\bcold\b/i.test(what)) return "coldReader";
@@ -829,7 +844,10 @@ export function reviewBefore(reviews = [], since = "") {
  * `plans tokens`' lines for what `tokensOf` gave; `review`, the weekly
  * review's file (`.claude/tokens.json`), for the review before and the last line.
  */
-export function tokensWords(numbers, { review = null, prices = PRICES } = {}) {
+export function tokensWords(
+  numbers,
+  { review = null, prices = PRICES, trial = null, now = Date.now() } = {},
+) {
   const before = reviewBefore(review?.reviews, numbers.since);
   const share = (n) => (numbers.total ? percent((100 * n) / numbers.total) : "0%");
   const k = numbers.kinds;
@@ -844,6 +862,15 @@ export function tokensWords(numbers, { review = null, prices = PRICES } = {}) {
   ];
   const values = signalsOf(numbers, before?.numbers);
   SIGNALS.forEach((signal, i) => lines.push(signalLine(signal, values[i], before)));
+  // Which limits a trial settled (decisions.md#worth-by-trial), and a trial ended.
+  const settled = SIGNALS.filter((signal) => signal.tested).map((signal) => signal.name);
+  lines.push(
+    `Limits set from a finished trial's result (a trial leaves one review out of some builds at random, to see how many more need fixing afterwards; the command "plans worth" gives each result): ${settled.length ? settled.join("; ") : "none yet"}. Every other limit was set from one week's spend alone.`,
+  );
+  if (trial && trial.until < dayOf(now))
+    lines.push(
+      `The trial of ${partName(trial.part, { lower: true })}, left out at random of half of the builds of ${SMALL + 1} to ${TRIAL_MOST} changed lines that touch no sensitive path, ended on ${dayYear(trial.until)}: the command "plans worth" has its result.`,
+    );
   lines.push(lastRunLine(review));
   return lines;
 }
@@ -888,7 +915,11 @@ export function lastRunLine(review) {
   const fresh = review.fresh || [];
   if (!fresh.length) return `${ran}, with no flag that the review before did not have.`;
   const before = reviewBefore(review.reviews, review.since);
-  const names = fresh.map((key) => SIGNALS.find((s) => s.key === key)?.name || key).join("; ");
+  const names = fresh
+    .map((key) =>
+      key === "trial" ? "a trial that has ended" : SIGNALS.find((s) => s.key === key)?.name || key,
+    )
+    .join("; ");
   return `${ran}. Flags it had that ${before ? `the review of ${dayWords(before.at)}` : "no review before it"} did not, ${review.told ? "sent" : "not yet sent"} to the assistant's chat: ${names}.`;
 }
 
@@ -901,8 +932,11 @@ export const KEPT_REVIEWS = 12;
  * `flags` the keys flagged, `fresh` those the review before did not have,
  * `told` true when none is fresh, `reviews` the last `KEPT_REVIEWS`, this one's
  * included, so a week is compared with the one before once its transcripts are gone.
+ * `ended`, the last day of the project's trial once it has passed, adds
+ * `"trial"` to `fresh` once per trial, the file keeping `trial: <ended>`
+ * (decisions.md#worth-by-trial).
  */
-export function nextReview(old, numbers, now = Date.now()) {
+export function nextReview(old, numbers, now = Date.now(), { ended = "" } = {}) {
   const kept = Array.isArray(old?.reviews) ? old.reviews : [];
   const before = reviewBefore(kept, numbers.since);
   const flags = signalsOf(numbers, before?.numbers)
@@ -911,11 +945,13 @@ export function nextReview(old, numbers, now = Date.now()) {
   // A new flag the review before could not send is still new while it holds.
   const unsent = old && !old.told ? old.fresh || [] : [];
   const fresh = flags.filter((key) => unsent.includes(key) || !(before?.flags || []).includes(key));
+  if (ended && (old?.trial !== ended || unsent.includes("trial"))) fresh.push("trial");
   const entry = { at: now, since: numbers.since, until: numbers.until, numbers, flags };
   const reviews = [...kept.filter((one) => one.since !== numbers.since), entry].slice(
     -KEPT_REVIEWS,
   );
-  return { ...entry, fresh, told: !fresh.length, reviews };
+  const trial = ended || old?.trial;
+  return { ...entry, fresh, told: !fresh.length, reviews, ...(trial ? { trial } : {}) };
 }
 
 /** Whether the weekly review is due: no file, or its last run over seven days before `now`. */

@@ -9,6 +9,11 @@ ui:
   - "INSTALL.md"
   - "README.md"
   - ".claude-plugin/**"
+sensitive:
+  - "plugins/workflow/scripts/**"
+  - "plugins/workflow/hooks/**"
+  - "plugins/workflow/bin/**"
+trial: code-review until 2027-04-15
 ---
 
 # The workflow plugin's part

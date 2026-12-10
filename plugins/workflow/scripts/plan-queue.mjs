@@ -126,6 +126,7 @@ import {
   sessionAgent,
   slotsWritten,
   timezoneOf,
+  trialOf,
 } from "./project.mjs";
 import {
   KEEP_WARM,
@@ -138,8 +139,9 @@ import {
 } from "./cost.mjs";
 import { briefPaths, noteSeen, seenIn, seenOf } from "./seen.mjs";
 import { isDay, timesOf, timesWords } from "./times.mjs";
-import { nextReview, reviewDue, tokensOf, tokensWords } from "./tokens.mjs";
+import { dayOf, nextReview, reviewDue, tokensOf, tokensWords } from "./tokens.mjs";
 import { asksResult, reviewsOf, reviewsWords } from "./reviews.mjs";
+import { CAUSES, followsOf, recordBuilds, worthWords } from "./worth.mjs";
 
 export { machine, owner };
 
@@ -252,6 +254,10 @@ const files = {
   // The weekly token review (decisions.md#token-review): `{ at, since, until,
   // numbers, flags, fresh, told, reviews }`, and its guard beside it.
   tokens: () => join(root, ".claude", "tokens.json"),
+  // The record of every build, `{ at, builds }`, and the `Follows:` lines
+  // `plans start` read, one JSON line each (decisions.md#worth-by-trial).
+  builds: () => join(root, ".claude", "builds.json"),
+  follows: () => join(root, ".claude", "follows.jsonl"),
   // The open assistant chat, the one the queue started last, a copy's
   // included: `{ sessionId, at }` (decisions.md#one-chat).
   assistant: () => join(root, ".claude", "assistant.json"),
@@ -2372,7 +2378,52 @@ export function weeklyReview({
   dirs = () => transcriptFolders(transcriptsDir()),
   measureWeek = tokensOf,
   send = relay,
+  record = recordBuilds,
 } = {}) {
+  const file = files.tokens();
+  const release = takeTokensGuard();
+  if (!release) return "busy";
+  try {
+    let review = readJson(file);
+    const did = [];
+    if (reviewDue(review, now)) {
+      // A trial whose last day has passed is news once (decisions.md#worth-by-trial).
+      const trial = proj().trial;
+      const ended = trial && trial.until < dayOf(now) ? trial.until : "";
+      review = nextReview(review, measureWeek(dirs(), { now }), now, { ended });
+      writeJson(file, review);
+      did.push("ran");
+      // The record of every build, kept up to date by the same run.
+      try {
+        record({
+          dirs: dirs(),
+          plans: join(root, "plans"),
+          file: files.builds(),
+          follows: files.follows(),
+        });
+      } catch {
+        // The record waits for the next run; the review stands.
+      }
+    }
+    if (!review?.fresh?.length || review.told || proj().form === "compact") return did.join(" ");
+    const live = liveSessions({ fresh: true });
+    const chat = live && assistantChat(live);
+    if (!chat?.address) return [...did, "no chat"].join(" ");
+    const sent = send(chat.address, tokensMessage({ agent: chat.agent }));
+    if (!sent.ok) return [...did, sent.why].join(" ");
+    writeJson(file, { ...review, told: true });
+    return [...did, "told"].join(" ");
+  } finally {
+    release();
+  }
+}
+
+/**
+ * The weekly review's guard (`.claude/tokens.guard`, its process's pid), which
+ * `plans worth` takes too: a function that releases it, or null while
+ * another process holds it.
+ */
+function takeTokensGuard() {
   const file = files.tokens();
   const guard = file.replace(/\.json$/, ".guard");
   mkdirSync(dirname(file), { recursive: true });
@@ -2393,39 +2444,45 @@ export function weeklyReview({
     } catch {
       // Removed since: taken below, or by another.
     }
-    if (other && other !== process.pid && pidAlive(other)) return "busy";
+    if (other && other !== process.pid && pidAlive(other)) return null;
     // Created by another run and not yet written: its own while it is young.
     try {
-      if (!other && Date.now() - statSync(guard).mtimeMs < REUSE_REFRESH) return "busy";
+      if (!other && Date.now() - statSync(guard).mtimeMs < REUSE_REFRESH) return null;
     } catch {
       // Removed since.
     }
     rmSync(guard, { force: true });
-    if (!take()) return "busy";
+    if (!take()) return null;
   }
-  try {
-    let review = readJson(file);
-    const did = [];
-    if (reviewDue(review, now)) {
-      review = nextReview(review, measureWeek(dirs(), { now }), now);
-      writeJson(file, review);
-      did.push("ran");
-    }
-    if (!review?.fresh?.length || review.told || proj().form === "compact") return did.join(" ");
-    const live = liveSessions({ fresh: true });
-    const chat = live && assistantChat(live);
-    if (!chat?.address) return [...did, "no chat"].join(" ");
-    const sent = send(chat.address, tokensMessage({ agent: chat.agent }));
-    if (!sent.ok) return [...did, sent.why].join(" ");
-    writeJson(file, { ...review, told: true });
-    return [...did, "told"].join(" ");
-  } finally {
+  return () => {
     try {
       if (Number(readFileSync(guard, "utf8")) === process.pid) rmSync(guard, { force: true });
     } catch {
       // Gone already.
     }
+  };
+}
+
+/**
+ * **`plans worth`** (decisions.md#worth-by-trial): the record of every build
+ * brought up to date under the weekly review's guard, or read without being
+ * written while another process holds it, then `worthWords`' lines.
+ */
+function worthCommand() {
+  const release = takeTokensGuard();
+  let record;
+  try {
+    record = recordBuilds({
+      dirs: transcriptFolders(transcriptsDir()),
+      plans: join(root, "plans"),
+      file: files.builds(),
+      follows: files.follows(),
+      write: Boolean(release),
+    });
+  } finally {
+    release?.();
   }
+  return worthWords(record, { trial: proj().trial, owner: owner(), now: dailyNow() }).join("\n");
 }
 
 /** A message's first line for the weekly token review. */
@@ -2439,7 +2496,7 @@ export const TOKENS_PROMPT = "Tokens: plans tokens.";
 export function tokensMessage({ agent = true, pluginRoot = join(here, "..") } = {}) {
   return [
     TOKENS_PROMPT,
-    `From this project's queue, not a person: this week's review of where the tokens went has a flag the review before did not have, a number on the wrong side of its limit. Assistant: run the command plans tokens, read "The token review" in ${join(pluginRoot, "docs", "handing-on.md")}, and tell ${owner()} what that section says to tell.`,
+    `From this project's queue, not a person: this week's review of where the tokens went has something the review before did not have: a number on the wrong side of its limit, or a trial (one check left out of some builds at random) that has ended. Assistant: run the command plans tokens, read "The token review" in ${join(pluginRoot, "docs", "handing-on.md")}, and tell ${owner()} what that section says to tell.`,
     ...(agent
       ? []
       : [
@@ -5324,6 +5381,12 @@ export function start(paths, options = {}) {
   let out = {};
   const lately = [];
   let said = startHere(paths, { ...options, out, lately });
+  // The paths handed on: those started, and those given unless the start
+  // was refused or gave its plan back (/code-review).
+  const handed = [
+    ...(out.refused || out.gaveBack ? [] : paths),
+    ...(out.started?.path ? [out.started.path] : []),
+  ];
   const kind = options.agent === "planner" || options.agent === "assistant" ? "" : "executor";
   if (options.timer && kind && !options.dry) {
     const started = [];
@@ -5345,8 +5408,11 @@ export function start(paths, options = {}) {
       if (!rest.length) break;
       out = {};
       said = `${said}\n${startHere(rest, { ...next, passed, going, leased: started, again: true, out, lately })}`;
+      if (out.started?.path) handed.push(out.started.path);
     }
   }
+  // **A plan that corrects a built one** says so (decisions.md#worth-by-trial).
+  if (!options.dry) said = [said, ...recordFollows(handed)].join("\n");
   // **The listener is armed with a start** (decisions.md#github-webhook), and
   // the daily prompt's timer (decisions.md#daily-prompt).
   if (!options.dry) {
@@ -5354,6 +5420,55 @@ export function start(paths, options = {}) {
     if (!options.daily) armDailySafely();
   }
   return synced ? `${synced}\n${said}` : said;
+}
+
+/**
+ * **A plan that corrects a built one** (docs/handing-on.md;
+ * decisions.md#worth-by-trial): each path's `Follows: plans/<x>.md, <cause>.`
+ * line, read above its first section, appended to `.claude/follows.jsonl` as
+ * `{ follows, by, plan, day }`, once per pair of plans. A line that does not
+ * read is said, and stops nothing.
+ */
+function recordFollows(paths, now = dailyNow()) {
+  const said = [];
+  const file = files.follows();
+  const known = followsOf(file);
+  const fresh = [];
+  for (const path of new Set(paths.filter(Boolean).map(queuePath))) {
+    let text = "";
+    try {
+      text = readFileSync(resolve(root, path), "utf8");
+    } catch {
+      continue;
+    }
+    const line = /^Follows:.*$/m.exec(headOf(text))?.[0];
+    if (!line) continue;
+    const read = new RegExp(
+      `^Follows:[ \\t]+(plans/[a-z0-9-]+\\.md),[ \\t]+(${CAUSES.join("|")})\\.?[ \\t]*$`,
+    ).exec(line.trim());
+    if (!read) {
+      said.push(
+        `${path} has a Follows line the queue cannot read, so the build it names is not counted as come back: write it as "Follows: plans/<the built plan>.md, review", with run, later or owner in place of review when that is the cause.`,
+      );
+      continue;
+    }
+    // Once per pair of plans; a cause corrected since is recorded again, and
+    // the record reads the last (/code-review).
+    const last = [...known, ...fresh]
+      .filter((one) => one.follows === read[1] && one.plan === path)
+      .at(-1);
+    if (last?.by === read[2]) continue;
+    fresh.push({ follows: read[1], by: read[2], plan: path, day: dayOf(now) });
+  }
+  if (fresh.length)
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      appendFileSync(file, fresh.map((one) => `${JSON.stringify(one)}\n`).join(""));
+    } catch (error) {
+      // The start stands; the line is recorded at the plan's next start.
+      said.push(`The Follows lines could not be recorded in ${file}: ${error.message}`);
+    }
+  return said;
 }
 
 /**
@@ -6229,6 +6344,11 @@ function reviewsCommand([start, plan]) {
     // The plan asks for the result review by a line above its first section
     // (decisions.md#result-review); an unread plan asks for none.
     asked: planText != null && asksResult(headOf(planText)),
+    // A trial leaves a review out of some builds by lot
+    // (decisions.md#worth-by-trial); the day is `dailyNow`'s, so a test sets it.
+    trial: proj().trial,
+    plan: path,
+    today: dayOf(dailyNow()),
   });
   return { said: reviewsWords(result, { start, plan: path }), status: 0 };
 }
@@ -13079,6 +13199,14 @@ function dailyFaults(written) {
   return [`daily: at: ${value} is no time of day (hh:mm, 00:00 to 23:59); ${DAILY_AT} is used.`];
 }
 
+/** `plans check`'s line for the `trial` key as written (decisions.md#worth-by-trial). */
+function trialFaults(written) {
+  if (written === undefined || written === "" || trialOf(written)) return [];
+  return [
+    'The trial line of .claude/workflow.md cannot be read: write it as "trial: code-review until 2027-01-31", with code-review or codex (the review to leave out) and the trial\'s last day.',
+  ];
+}
+
 /**
  * `plans check`'s line for the `timezone` key as written
  * (decisions.md#owners-day): a name this machine knows no time zone by.
@@ -14539,6 +14667,7 @@ plans cost [--since yyyy-mm-dd] [<folder>]  what this queue's sessions cost, by 
 plans times [--since yyyy-mm-dd] [--until yyyy-mm-dd]  how long builds took from their Building line to their push, the last seven days by default
 plans reviews <start> <plan>   which reviews a build runs, given the commit the build began from and the plan's path: every review .claude/workflow.md names, or only the review against the plan when the build is small; the result review only for a plan with a line beginning "Result review:"
 plans tokens [--since yyyy-mm-dd] [--until yyyy-mm-dd]  where this queue's tokens went, by kind and by agent, and the signals the weekly review watches, by default the week the last weekly review measured, or the last seven full days
+plans worth          what each review costs a build and what it found, and how many builds needed fixing afterwards with a review left out at random and with it kept
 plans chat [--dry] [args...]  open the maker (compact) or the assistant here, with the project's mcp and inherits
 plans gh <args...>    gh as the project's own GitHub App (WORKFLOW_APP_ID, WORKFLOW_APP_KEY)
 plans webhook [--stop]  listen for the app's webhook on this container, or stop listening
@@ -14624,6 +14753,14 @@ export function main(args = process.argv.slice(2)) {
     process.stdout.write(`${reviewsCommand(rest).said}\n`);
     return;
   }
+  // **`plans worth`** (decisions.md#worth-by-trial).
+  if (mode === "worth") {
+    const flag = rest.find((one) => one.startsWith("--"));
+    if (flag !== undefined) return refuse(`unknown option "${flag}"`);
+    if (rest.length) return refuse("plans worth takes nothing after it: plans worth.");
+    process.stdout.write(`${worthCommand()}\n`);
+    return;
+  }
   // **`plans tokens`** (decisions.md#token-review).
   if (mode === "tokens") {
     const days = {};
@@ -14642,7 +14779,8 @@ export function main(args = process.argv.slice(2)) {
     if (!days.since && !days.until && review?.since && !reviewDue(review))
       Object.assign(days, { since: review.since, until: review.until });
     const numbers = tokensOf(transcriptFolders(transcriptsDir()), days);
-    process.stdout.write(`${tokensWords(numbers, { review }).join("\n")}\n`);
+    const told = { review, trial: proj().trial, now: dailyNow() };
+    process.stdout.write(`${tokensWords(numbers, told).join("\n")}\n`);
     return;
   }
   if (mode === "check") {
@@ -14667,6 +14805,7 @@ export function main(args = process.argv.slice(2)) {
               )
           : [`resources: ${slotsWritten(slots)} is no map of names to whole numbers.`]),
       ...dailyFaults(proj().written.daily),
+      ...trialFaults(proj().written.trial),
       ...timezoneFaults(proj().written.timezone),
       ...labelFaults(proj().written.labels, proj().written.unread),
       ...agentSettingsFaults(),

@@ -415,7 +415,7 @@ export function checkoutOf(dir) {
 
 /**
  * `{ name, branch, run, land, ui, sensitive, catalogue, inherits, tools, mcp, deny, executors, capped,
- * resources, written, form, reuse, daily, timezone, labels, reviews, body, pullRequests, people, found }` for the project
+ * resources, written, form, reuse, daily, trial, timezone, labels, reviews, body, pullRequests, people, found }` for the project
  * at `root`: the name defaults to the directory's, the branch to the
  * remote's default (else main; `plans init` writes the branch checked out
  * in a repository with no remote), `run`, `ui` and `catalogue` to none, `land` to
@@ -483,6 +483,7 @@ export function project(root) {
       executors: front.executors,
       resources: front.resources,
       daily: front.daily,
+      trial: front.trial,
       labels: front.labels,
       timezone: front.timezone,
       unread,
@@ -502,6 +503,9 @@ export function project(root) {
     // The prompt the queue gives the assistant chat once a day
     // (decisions.md#daily-prompt): `{ prompt, at, minutes }`, or null.
     daily: dailyOf(front.daily),
+    // The review a trial leaves out of some builds by lot, and its last day
+    // (decisions.md#worth-by-trial): `{ part, until }`, or null.
+    trial: trialOf(front.trial),
     // The owner's time zone, which dates the day's fixes
     // (decisions.md#owners-day): an IANA name, or "" for the machine's clock.
     timezone: timezoneOf(front.timezone),
@@ -652,6 +656,22 @@ export function dailyOf(value) {
 }
 
 /**
+ * The `trial` key as `{ part, until }` (decisions.md#worth-by-trial):
+ * `<code-review | codex> until <yyyy-mm-dd>`, the review a trial leaves out
+ * of some builds by lot and the trial's last day, a day of the calendar.
+ * Null for anything else, which `plans check` says.
+ */
+export function trialOf(value) {
+  const text = (Array.isArray(value) ? value.join(" ") : String(value ?? "")).trim();
+  const m = /^(code-review|codex)\s+until\s+(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!m) return null;
+  const [year, month, day] = [Number(m[2]), Number(m[3]), Number(m[4])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return { part: m[1], until: `${m[2]}-${m[3]}-${m[4]}` };
+}
+
+/**
  * The `timezone` key (decisions.md#owners-day): the IANA name as written
  * when this machine knows it (`Intl.DateTimeFormat` takes it), else "", the
  * machine's own clock, which `plans check` says.
@@ -715,6 +735,7 @@ branch: ${defaultBranch(root, { checkedOut: true })}
 #   - code-review
 # sensitive:             path globs where a change of any size gets every review, such as a schema or the code that reads or writes people's data
 #   - "prisma/**"
+# trial: code-review until 2027-01-31   leave the code review out, at random, of half of the builds of 31 to 300 changed lines that touch no sensitive path, until that day; write codex in place of code-review to leave out Codex's review, by a model that is not Claude; plans worth says what the trial showed
 ---
 
 # This project's part of the workflow
@@ -780,6 +801,10 @@ export const QUEUE_IGNORES = [
   ".claude/handover.*",
   // The weekly token review and its guards (decisions.md#token-review).
   ".claude/tokens.*",
+  // The record of every build and the Follows lines it reads
+  // (decisions.md#worth-by-trial).
+  ".claude/builds.*",
+  ".claude/follows.*",
   // The pairs of twins the assistant was told of, and their guard
   // (decisions.md#twins).
   ".claude/twins.*",

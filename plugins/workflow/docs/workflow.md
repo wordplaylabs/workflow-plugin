@@ -1272,7 +1272,9 @@ list, as does one whose diff or plan cannot be read; but `result` runs
 only where the plan asks ("The result review"). A list without `plan`,
 or with neither `code-review` nor `codex`, is run as it is, whatever the
 size, `result` still only where the plan asks. "Built" carries the line,
-so which builds were small is a grep. The rule rests on 840 built plans
+so which builds were small is a grep. A project's `trial` key leaves the
+code review or Codex out of some larger builds by lot, and the line says
+so ("A part is worth what builds lose without it"). The 30-line rule rests on 840 built plans
 of two projects: at 30 lines or fewer, 74 percent of Codex's runs and 63
 percent of the code review's fixed nothing, and a finding the code
 review fixed cost $1.68 there against $0.50 above it.
@@ -1333,6 +1335,34 @@ is rare. The assistant writes a follow-up plan for the first two; the
 rare ones go into the project's one standing issue for later, or a
 line of the summary in a project without issues, and become a plan only on the
 owner's word. (decisions.md#findings-by-impact)
+
+**A part is worth what builds lose without it.** A part of a build, here,
+is one of its reviews or its cold readers. `plans worth` reports,
+from the record of every build the queue keeps in `.claude/builds.json`,
+what each part costs a build, from the transcripts, and what each review
+found and fixed, from the plan's "Built"; the weekly token review and
+the command itself bring the record up to date. A build came back when
+its `run` failed (a `Run failed:` line in its "Built"), or when a later
+plan's `Follows:` line names it with the cause `run` (its `run` failed
+on what it pushed), `later` (a fault found after its push) or `owner`
+(the owner asked for what it made to be changed) and `plans start`
+recorded that line within seven days of the build's push;
+handing-on.md, "A plan that corrects a built one", says when a plan
+carries the line. Of what the
+owner says, only his own request for a change counts, as `owner`; his
+silence, or a vague "it's okay", counts for nothing, and he rates no
+build. A project file's `trial: <code-review | codex> until
+<yyyy-mm-dd>` leaves that review out, by lot, of half of the builds of
+31 to 300 changed lines that touch no `sensitive` path and whose plan
+has no `Touches` line and no `Result review:` line; `plans reviews`
+draws the lot, and a plan gets the same half at every call. Never left
+out: the plan review, the project's checks, suites and `run`, the result
+review a plan asks for, the cold readers of what a user reads, and
+those of a text a second person reads on GitHub.
+`plans tokens` lists every limit of the weekly token review as not yet
+tested; a later plan marks a limit tested only once a finished trial's
+result has settled it.
+(decisions.md#worth-by-trial)
 
 **The turn audit** (`scripts/turn-audit.mjs`): once per turn, a session
 that changed more than one file says at its Stop why each was needed,

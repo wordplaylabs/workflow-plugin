@@ -11,7 +11,8 @@ install check (`scripts/install-check.mjs`, run from the manifest and by
 `bin/plans`), the upload of a picture with the owner's login
 (`scripts/github-attach.mjs`), the queue's cost report (`scripts/cost.mjs`, `plans
 cost`), the build times (`scripts/times.mjs`, `plans times`), the weekly token
-review (`scripts/tokens.mjs`, `plans tokens`), the reviews a build runs
+review (`scripts/tokens.mjs`, `plans tokens`), what each part of a build
+is worth (`scripts/worth.mjs`, `plans worth`), the reviews a build runs
 (`scripts/reviews.mjs`, `plans reviews`), the status
 line, the `/workflow:change`, `design-research` and `cold-read` skills
 and the `plans` command (`bin/plans`). The rules

@@ -37,7 +37,8 @@ built next"), on his word only; `plans start` then gives
 `Plan first: plans/<topic>.md. Build it next, once the plan in hand is built; nothing to answer.` in place of the other message, for a plan already waiting too;
 `plans first --undo plans/<topic>.md` takes it back. A plan `plans`
 lists under "Asking <the owner>" is not sent; say when it is
-free.
+free. The `Follows` line only for a plan that corrects a built one
+("Either one" gives its four causes).
 
 ```
 # <Title: what the project does after the change, 70 characters at most>
@@ -47,6 +48,7 @@ Read with <a doc's path> ("<first words of the part to follow>"), <another doc's
 
 Lands: <fix | fix, now | topic <name>>.
 Related: <#<n> | branch <name>, joined by "and">.
+Follows: plans/<x>.md, <review | run | later | owner>.
 
 ## What was asked
 ## Decided, <date>
@@ -83,7 +85,8 @@ was asked" (their words, your paragraph); "Decided, <date>" for what
 was settled; "Done when" (the checks he would run or look at, a
 behavior as When <what he does>, then <what he sees>); "Where to look"
 (docs, plans, files, commits, addresses). Another person's part gets
-the `Touches` line; when the owner asks for a message, it goes in the brief's "Decided" for the planner to write.
+the `Touches` line, and a brief that corrects a built plan the
+`Follows` line ("Either one" gives its four causes); when the owner asks for a message, it goes in the brief's "Decided" for the planner to write.
 Its `Lands` line only when the **Pull requests** heading sends it into
 an open pull request of the queue's own; the planner carries it.
 
@@ -94,6 +97,7 @@ Brief for the planner, <date>, by the assistant with <the owner>. The planner's 
 
 Lands: topic <name>; lands in #<n>.
 Related: <#<n> | branch <name>>.
+Follows: plans/<x>.md, <review | run | later | owner>.
 From: <Project>, <path>.
 Issue: #<n>.
 
@@ -140,6 +144,19 @@ that plan's pull request: an open draft of this queue's own it lands in
 is stacked on ("stacked on #<n>"), one of this queue's marked ready by
 the **Pull requests** heading, stacked without it, after the name:
 `Lands: topic <name>; lands in #<n>.` or `; stacked on #<n>.`.
+
+**A plan that corrects a built one** carries, under its header
+line, `Follows: plans/<x>.md, <cause>.`: the built plan and one
+cause. `review`: an item that plan's own reviews left under "Needs a
+decision". `run`: the project file's `run` workflow failed on what it pushed. `later`: a fault
+in what it built, found after its push by anyone but the owner; the
+plan is the one the `Plan:` line of the commit that last changed the
+faulty lines names. `owner`: he asked for what it built to be
+changed, by answering change to a result review's item, by changing
+a decision taken for him, or in his own words after seeing it. A
+plan that adds to what a built plan did carries no such line.
+`plans start` records the line, and `plans worth` counts the causes
+`run`, `later` and `owner` as that build come back.
 
 **Dropping.** A brief or short plan nobody has taken gets `## Dropped,
 <date>` under its header paragraph, after any `Lands` or `Related`
@@ -281,3 +298,16 @@ each other new flag once: whether to have it planned. His yes is a
 brief: through `/workflow:change` for a fix in the workflow plugin; for
 one in this project's setup, this project's own brief, or an issue in
 its place when the project has issues on.
+
+**What a part is worth.** When `<the owner>` asks whether a part of
+a build (one of its reviews, or its cold readers) is worth its cost,
+run `plans worth` and answer from its lines in plain words: what the
+part costs a build, what it caught, how many builds came back with it
+and without it, how many builds each count rests on, and its sentence
+on how sure the difference is. With no trial of that part, say so and
+give that part's line of `plans worth`. When `plans tokens` says a
+trial ended, tell him the trial's result from `plans worth` the same
+way and ask once: keep the part on every build of the kind the trial
+drew lots among, or leave it out of all of them. Either answer goes as
+a brief through `/workflow:change`, and the brief also asks for the
+`trial` line to be taken out of this project's file.

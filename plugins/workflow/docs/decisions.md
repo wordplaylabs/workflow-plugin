@@ -1451,9 +1451,12 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   parenthesis since the same day; before, it hid the rest of its shell
   call, so the figures above and the limit were counted that way: the
   week of 3 December reads 2.44 counted so, 2.46 with the assignment
-  counted, 2.53 with both. plans/token-efficiency-review.md,
-  plans/connectors-by-agent.md, plans/executor-fuller-turns.md,
-  plans/executor-turns-fuller-still.md.
+  counted, 2.53 with both. None of the eleven limits rests on a trial
+  yet: each is marked not yet tested (`worth-by-trial`), and idle chats
+  and context paid for again are spend no build uses.
+  plans/token-efficiency-review.md, plans/connectors-by-agent.md,
+  plans/executor-fuller-turns.md, plans/executor-turns-fuller-still.md,
+  plans/token-limits-tested.md.
 - `listing-given-once` **The prompt hook gives the queue's listing
   whole once a session, then only the lines that changed.** (Javi, 3
   December) The listing, about 1,900 tokens, was 2.6 percent of the
@@ -2037,7 +2040,9 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   together, so a build that adds a path to one is sorted by it and one
   that drops a glob, or breaks its file, loosens nothing (3 December:
   the checkout's file alone sorted such a build by the old list in a
-  project that added a sensitive folder). plans/reviews-by-value.md,
+  project that added a sensitive folder). A project's `trial` key leaves
+  the code review or Codex out of some larger builds by lot, and the
+  `Reviews:` line says so (`worth-by-trial`). plans/reviews-by-value.md,
   plans/reviews-read-worktree-lists.md.
 - `second-model` **A second model reviews a plan's diff, but a small
   build's, and never gates.** (Javi, 3 December) A model that did not
@@ -2112,6 +2117,50 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   - ~~A review's finding left to decide carries its impact, and only one
     that loses work or breaks a main path becomes a plan; the rare ones
     of a pull request are one issue.~~ (Javi, 29 November)
+- `worth-by-trial` **A part of a build is measured by what it caught
+  and, by lot, by how many builds come back without it; the owner rates
+  none.** (Javi, 10 December) He asked how to tell a part that is needed
+  from one that is excess, the token review's limits having been set
+  from one week's spend. Of four methods in use, running the same tasks
+  with and without a part (Gloaguen and others, 438 tasks; Yang and
+  others, a margin set beforehand) does not fit a build, which is built
+  once; recorded chats priced again (TurnCost, AgentDiet, SWE-Pruner)
+  give cost, not worth; counting what a checking step caught (this
+  project's 840 plans, `reviews-by-size`; Cihan and others, 73.8 percent
+  of an automated review's comments acted on; Atlassian, 38.7) fits every
+  build at once; and live work split by lot (Anthropic's guide to agent
+  evals; Kohavi, 16 times the variance over the difference squared, in
+  builds a half) shows only a large harm, slowly: with one build in five
+  coming back, a change of 10 points needs 256 builds a half and one of
+  25 needs 41. So both the counts and a lot. A build's score is whether
+  it came back within seven days, by failed checks, a fault found later
+  or the owner's word, the rework rate of the DORA reports; a follow-up
+  of a build's own review is not counted, since more reviews find more
+  to follow up. The owner rates no build: Anthropic's guide calls user
+  feedback sparse and skewed to severe faults, and Google found ratings
+  13 times rarer than passing remarks, so his word alone counts, his
+  silence nothing, and his time is one question when a trial ends. The
+  lot is drawn for builds of 31 to 300 changed lines, half of this
+  project's builds past small, where both reviews find less than on the
+  largest (`second-model`), with no sensitive path and no other person's
+  part; here only builds that leave the queue's own scripts, hooks and
+  bin alone may go without the code review (Javi, 10 December), about
+  five a week, so 40 a half by 15 April 2027. How sure is Newcombe's
+  interval for the difference of two small counts, at nine chances in
+  ten: under five builds a half is too few, and a high end of 15 points
+  or less counts as no harm, what 40 builds a half can show when both
+  halves come back alike (8 of 40 each gives 14.7), a margin set before
+  the trial as Yang's. The cold readers get counts and no trial: the
+  score sees a missed bug, not an unclear sentence. arxiv.org/abs/2602.11988,
+  arxiv.org/abs/2611.22238, arxiv.org/abs/2610.15093,
+  arxiv.org/abs/2509.23586, arxiv.org/pdf/2601.16746,
+  arxiv.org/abs/2609.22114, arxiv.org/abs/2412.18531,
+  arxiv.org/abs/2601.01129,
+  anthropic.com/engineering/demystifying-evals-for-ai-agents,
+  anthropic.com/research/statistical-approach-to-model-evals,
+  arxiv.org/abs/2305.16459, arxiv.org/abs/2509.18361,
+  dora.dev/guides/dora-metrics/history, Newcombe, Statistics in Medicine
+  17 (1998), 873-890. plans/token-limits-tested.md.
 - `turn-audit` **The turn audit asks once per turn why each file was
   needed and where the decision went.** (Javi, 27 October) A turn that
   changed what a person sees and recorded nothing is how a catalogue

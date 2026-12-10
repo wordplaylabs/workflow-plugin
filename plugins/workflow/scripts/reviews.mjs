@@ -4,6 +4,7 @@
 // so no agent judges a build's size and "Built" records the line it printed.
 // Read-only: it runs `git diff` and reads nothing else.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { globToRegExp } from "./turn-audit.mjs";
 
@@ -15,6 +16,13 @@ import { globToRegExp } from "./turn-audit.mjs";
  * above it; from 31 lines on every review pays.
  */
 export const SMALL = 30;
+
+/**
+ * The most lines a build a trial draws a lot for changes
+ * (decisions.md#worth-by-trial): half of this project's builds past small are
+ * under it, and both reviews find most on the largest builds.
+ */
+export const TRIAL_MOST = 300;
 
 /** The reviews a small build leaves out; the rest of the list runs. */
 const LEFT_SMALL = ["code-review", "codex"];
@@ -56,6 +64,43 @@ const matched = (globs, path) => globs.some((glob) => globToRegExp(glob).test(pa
 export const asksResult = (head) => /^Result review:[ \t]+\S/m.test(head);
 
 /**
+ * A plan's half of a trial (decisions.md#worth-by-trial): `without` when the
+ * first byte of the SHA-256 of `<part> <until> <plan's path>` is even, else
+ * `with`, so the same plan gets the same half at every call and nothing is
+ * stored.
+ */
+export function armOf({ part, until }, plan) {
+  const first = createHash("sha256").update(`${part} ${until} ${plan}`).digest()[0];
+  return first % 2 === 0 ? "without" : "with";
+}
+
+/** A plan that changes another person's part carries this line (docs/handing-on.md). */
+const TOUCHES = /^Touches .*'s part \(/m;
+
+/**
+ * Whether a trial draws a lot for this build: a trial is set and `today` is
+ * not after its last day; every review runs only by the build's size, a `ui`
+ * path or a changed string, with no sensitive path; more than `SMALL` and at
+ * most `TRIAL_MOST` lines changed; the list names the part; the plan was read,
+ * asks for no result review and touches no other person's part.
+ */
+function drawn({ trial, today, sorted, planText, asked }) {
+  return Boolean(
+    trial &&
+    today &&
+    today <= trial.until &&
+    ["size", "ui", "words"].includes(sorted.why) &&
+    !sorted.sensitive &&
+    sorted.lines > SMALL &&
+    sorted.lines <= TRIAL_MOST &&
+    sorted.run.includes(trial.part) &&
+    planText != null &&
+    !asked &&
+    !TOUCHES.test(planText),
+  );
+}
+
+/**
  * **Which reviews a build runs** (decisions.md#reviews-by-size), the first
  * rule that holds deciding, on the project's list without `result`: the
  * list as it is when it has no plan review or nothing a small build leaves
@@ -71,8 +116,21 @@ export const asksResult = (head) => /^Result review:[ \t]+\S/m.test(head);
  * files, why, path, said, result }`: `path` the file that decided, `said`
  * git's message on a failed read, `result` "runs" (named and asked), "off"
  * (asked, not named), "alone" (the list is `result` only, not asked) or "".
+ * Under the project's `trial` (`{ part, until }`, decisions.md#worth-by-trial)
+ * a build `drawn` for gets its half by `armOf` from `plan`, its path, and
+ * `without` moves the part from `run` to `left`; `trial` is then `{ part,
+ * until, arm }`, else null. `today` is `yyyy-mm-dd`.
  */
-export function reviewsOf({ root, start, planText, project, asked = false }) {
+export function reviewsOf({
+  root,
+  start,
+  planText,
+  project,
+  asked = false,
+  trial = null,
+  plan = "",
+  today = "",
+}) {
   const named = project.reviews.includes("result");
   const others = project.reviews.filter((one) => one !== "result");
   const result = named ? (asked ? "runs" : others.length ? "" : "alone") : asked ? "off" : "";
@@ -83,10 +141,17 @@ export function reviewsOf({ root, start, planText, project, asked = false }) {
     list: others,
     project,
   });
+  const lot = drawn({ trial, today, sorted, planText, asked })
+    ? { part: trial.part, until: trial.until, arm: armOf(trial, plan) }
+    : null;
+  const run = lot?.arm === "without" ? sorted.run.filter((one) => one !== lot.part) : sorted.run;
+  const { sensitive: _sensitive, ...rest } = sorted;
   return {
-    ...sorted,
-    run: result === "runs" ? [...sorted.run, "result"] : sorted.run,
+    ...rest,
+    run: result === "runs" ? [...run, "result"] : run,
+    left: lot?.arm === "without" ? [...sorted.left, lot.part] : sorted.left,
     result,
+    trial: lot,
   };
 }
 
@@ -134,7 +199,15 @@ function sortReviews({ root, start, planText, list, project }) {
   // A lockfile or a snapshot is not counted but is still matched: a snapshot
   // of a screen is a change a user sees. The queue's own plans are neither.
   for (const { path } of all.filter((one) => !one.path.startsWith("plans/"))) {
-    if (matched(project.ui, path)) return every("ui", { ...counted, path });
+    // A sensitive path after it still bars a trial's lot.
+    if (matched(project.ui, path))
+      return every("ui", {
+        ...counted,
+        path,
+        sensitive: all.some(
+          (one) => !one.path.startsWith("plans/") && matched(project.sensitive, one.path),
+        ),
+      });
     if (matched(project.sensitive, path)) return every("sensitive", { ...counted, path });
   }
   if (planText == null) return every("noplan", counted);
@@ -160,7 +233,39 @@ export function reviewsWords(result, { start = "", plan = "" } = {}) {
     runs: ' The result review, which judges what the build gives the person who asked, is among them: the plan asks for it by a line beginning "Result review:".',
     off: ' The result review, which judges what the build gives the person who asked, does not run: the plan asks for it by a line beginning "Result review:", but the list under reviews: in .claude/workflow.md does not name it.',
   };
-  return `${sortedWords(result, { start, plan })}${asked[result.result] ?? ""}`;
+  if (result.trial?.arm === "without")
+    return `Reviews: ${result.run.length ? result.run.join(", ") : "none"}. ${plural(result.lines, "line")} added or deleted in ${plural(result.files, "file")}. ${partName(result.trial.part)} is left out of this build.${trialWords(result.trial)}`;
+  const trial = result.trial
+    ? ` ${partName(result.trial.part)} runs on this build.${trialWords(result.trial)}`
+    : "";
+  return `${sortedWords(result, { start, plan })}${trial}${asked[result.result] ?? ""}`;
+}
+
+const MONTHS =
+  "January February March April May June July August September October November December".split(
+    " ",
+  );
+
+/** "15 April 2027", for a `yyyy-mm-dd`. */
+export function dayYear(day) {
+  const [year, month, date] = day.split("-").map(Number);
+  return `${date} ${MONTHS[month - 1]} ${year}`;
+}
+
+/**
+ * A trial's part (decisions.md#worth-by-trial), at a sentence's start;
+ * `lower` lower-cases it inside a sentence, and `first`, where a line first
+ * names it, says what Codex is.
+ */
+export function partName(part, { lower = false, first = true } = {}) {
+  const codex = first ? "Codex's review (by a model that is not Claude)" : "Codex's review";
+  const name = part === "codex" ? codex : "The code review";
+  return lower ? name.replace(/^The /, "the ") : name;
+}
+
+/** The sentence a `Reviews:` line under a trial ends with. */
+function trialWords({ until }) {
+  return ` Until ${dayYear(until)} that review is left out, at random, of half of the builds of ${SMALL + 1} to ${TRIAL_MOST} changed lines that touch no path listed as sensitive in .claude/workflow.md (paths where every review always runs), so that the command "plans worth" can say what the review is worth.`;
 }
 
 /** `reviewsWords`'s line as the build's size decides it, before the result review's sentence. */

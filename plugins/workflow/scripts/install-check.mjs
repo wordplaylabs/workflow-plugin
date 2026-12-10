@@ -54,6 +54,7 @@ export const FILES = [
   "scripts/tool-denials.mjs",
   "scripts/turn-audit.d.mts",
   "scripts/turn-audit.mjs",
+  "scripts/worth.mjs",
   "skills/change/SKILL.md",
   "skills/cold-read/SKILL.md",
   "skills/design-research/SKILL.md",

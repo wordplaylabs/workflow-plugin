@@ -45,16 +45,51 @@ export const WEBHOOK_EVENTS = Object.freeze([
 ]);
 
 /**
+ * **The words of the box in the app's offer** (decisions.md#people-act-on-github):
+ * `github.md` gives the same words, `- [ ] Yes, plan and build it`, and a test
+ * ties the two.
+ */
+export const OFFER_BOX = "Yes, plan and build it";
+
+/**
+ * **The offer's box in a text**: its line, the indent taken off, when a line
+ * is a list item whose box is one of `marks` followed by `OFFER_BOX`; `""`
+ * with none.
+ */
+function boxLine(text, marks) {
+  for (const raw of String(text || "").split(/\r\n?|\n/)) {
+    const line = raw.trim();
+    if (marks.some((mark) => line === `- [${mark}] ${OFFER_BOX}`)) return line;
+  }
+  return "";
+}
+
+/** The offer's box ticked in a text, `- [x] Yes, plan and build it`, or `""`. */
+export const tickedLine = (text) => boxLine(text, ["x", "X"]);
+
+/**
+ * **Whether a text holds the offer's box, and ticked**: `"ticked"` when a line
+ * is a list item ticked (`- [x] ` or `- [X] `, after any indent) followed by
+ * `OFFER_BOX`, else `"open"` when a line is that item with `- [ ] `, else `""`.
+ */
+export function offerBox(text = "") {
+  if (tickedLine(text)) return "ticked";
+  return boxLine(text, [" "]) ? "open" : "";
+}
+
+/**
  * **A delivery as the queue's items**, one shape for a delivery and for
  * `plans github`'s read: `{ deliveryId, kind, number, title, labels, state,
  * author, at, text, url, merged, pull, label, head, id }`, `state` the issue's
  * or pull request's as GitHub sends it (`open`, `closed`; a read's items
  * carry none, being of open issues), `id` GitHub's
  * `node_id` of a comment, a review or an inline comment, `kind` one of `opened`
- * (an issue), `labeled`, `comment`, `review`, `closed` (a pull request) and
+ * (an issue), `labeled`, `comment`, `ticked` (the offer's box ticked in an
+ * issue's comment, `author` who ticked and `of` who wrote the comment, `text`
+ * the ticked line), `review`, `closed` (a pull request) and
  * `failed` (a run that failed on a pull request, with `workflow`, `run` and
  * `sha`), `pull` true on a pull request; a `closed` one has `base` too. An event the queue takes nothing
- * from is no item.
+ * from is no item, and no edit of a comment but that tick is one.
  */
 export function itemsOfDelivery(event, payload = {}, deliveryId = "") {
   const issue = payload.issue;
@@ -104,6 +139,30 @@ export function itemsOfDelivery(event, payload = {}, deliveryId = "") {
         url: payload.comment?.html_url || issue.html_url || "",
       },
     ];
+  // **A tick of the offer's box is the one edit read**
+  // (decisions.md#github-webhook): GitHub saves it as an edit of the comment,
+  // by the delivery's sender.
+  if (
+    event === "issue_comment" &&
+    payload.action === "edited" &&
+    issue &&
+    !issue.pull_request &&
+    offerBox(payload.changes?.body?.from) === "open" &&
+    offerBox(payload.comment?.body) === "ticked"
+  ) {
+    return [
+      {
+        ...base(issue, false),
+        kind: "ticked",
+        id: payload.comment.node_id || "",
+        author: payload.sender?.login || "",
+        of: payload.comment.user?.login || "",
+        at: payload.comment.updated_at || "",
+        text: tickedLine(payload.comment.body),
+        url: payload.comment.html_url || issue.html_url || "",
+      },
+    ];
+  }
   if (
     (event === "pull_request_review" && payload.action === "submitted") ||
     (event === "pull_request_review_comment" && payload.action === "created")
@@ -488,7 +547,9 @@ const ITEMS_KEPT = 5000;
  * (decisions.md#comment-answered) or on the queue's own pull request
  * (decisions.md#people-act-on-github). Kinds: `issue` (an issue opened,
  * unlabelled), `plan` (`status: planning` set on an issue nothing carries),
- * `mention` (`@<slug>` in a comment), `comment` (on an issue), `review` (on a
+ * `mention` (`@<slug>` in a comment), `comment` (on an issue), `ticked` (a
+ * person `people` names ticked the box of the app's own offer, told once by
+ * the comment's id, `ticked:<id>`), `review` (on a
  * pull request), `ready` (`status: ready` on a planned plan's issue), `merged` (a
  * pull request merged, told once by its number, `issues` the ones its
  * description closes, by `closesOf`, whoever wrote it, or `[]` with issues
@@ -590,7 +651,10 @@ export function githubEvents(seen = NOTHING_SEEN, items = [], context = {}) {
     // **An item is seen once, by GitHub's id of it**, whichever of a delivery
     // and a read brought it first, before the author gates, so one that was no
     // event when heard is not judged again; an issue's opening by its number.
-    const key = item.kind === "opened" ? `opened:${item.number}` : item.id || "";
+    // A tick is seen by its comment's id only once a named person's made an
+    // event, so one that started nothing does not hide a later one.
+    const ticked = item.kind === "ticked";
+    const key = itemKey(item);
     if (key && known.has(key)) continue;
     const author = item.author || "";
     // **The repository's own workflow writing on a labelled issue is a
@@ -633,10 +697,12 @@ export function githubEvents(seen = NOTHING_SEEN, items = [], context = {}) {
       unjudged.add(author);
       continue;
     }
-    if (key) {
+    const see = () => {
+      if (!key) return;
       known.add(key);
       next.items.push(key);
-    }
+    };
+    if (!ticked) see();
     if (!author || (slug && author === `${slug}[bot]`)) continue;
     const permission = next.permissions[author];
     if (permission !== "write" && permission !== "admin") continue;
@@ -679,6 +745,12 @@ export function githubEvents(seen = NOTHING_SEEN, items = [], context = {}) {
       // A label reads `carried` alone; a comment counts on a `Related` issue too.
       else if (named || (item.pull ? ours : carried.has(item.number) || related.has(item.number)))
         event(item.pull ? "review" : "comment");
+    } else if (ticked) {
+      // A named person's tick of the app's own offer is their yes.
+      if (named && slug && item.of === `${slug}[bot]`) {
+        see();
+        event("ticked");
+      }
     } else if (item.kind === "review") {
       // A review with no words on another person's pull request asks nothing.
       if (ours || (named && (item.text || "").trim())) event(mentions ? "mention" : "review");
@@ -689,6 +761,16 @@ export function githubEvents(seen = NOTHING_SEEN, items = [], context = {}) {
   next.merges = next.merges.slice(-DELIVERIES_KEPT);
   next.items = next.items.slice(-ITEMS_KEPT);
   return { events, seen: next, unjudged: [...unjudged] };
+}
+
+/**
+ * **The key an item is seen by** in `seen.items`: `opened:<n>` for an issue's
+ * opening, `ticked:<id>` for a tick of the offer's box, GitHub's id otherwise.
+ */
+export function itemKey(item) {
+  if (item.kind === "opened") return `opened:${item.number}`;
+  if (item.kind === "ticked") return item.id ? `ticked:${item.id}` : "";
+  return item.id || "";
 }
 
 const MONTHS =

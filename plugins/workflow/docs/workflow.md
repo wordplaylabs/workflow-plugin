@@ -1185,7 +1185,8 @@ is; a comment from a person **People** names by login
 is an event on any issue or pull request, another writer's only where it
 mentions the app, where it is on an issue a plan carries or names `Related`, or where it is on one of the queue's own
 pull requests; a failed run and a merge arrive the same way in
-any project with `land: pull-request`; a delivery the queue takes nothing from is answered and
+any project with `land: pull-request`; a box a named person ticks in
+the app's offer is an event too, and no other edit of a comment is; a delivery the queue takes nothing from is answered and
 not kept; `plans github` reads what was missed, says any list GitHub would not give it,
 in its own output and in `plans` until a read gets everything, and does
 not move its line past what it missed; `plans` says when it last heard
@@ -1195,8 +1196,10 @@ answers as the app, writes the brief, or writes Ready and starts the
 build, and acts without the owner on a task put to the queue by a
 person **People** names, asking him only what is plainly his; what such a
 person writes of the work on an issue no plan carries, without putting
-it to the queue, gets one reply as the app, which gives a second look
-and offers to take the work on, and nothing is started until they say yes. A comment on an
+it to the queue, gets an eyes reaction at once and then one reply as
+the app, which gives a second look and offers to take the work on, with
+a box to tick for yes, and nothing is started until they say yes, by
+the box or in words. A comment on an
 issue a brief or a plan carries or names goes where the plan is, to
 the planner that holds it or into a follow-up once it is being
 built, and its writer is answered once as the app; once the plan is

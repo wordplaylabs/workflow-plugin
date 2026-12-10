@@ -30,6 +30,7 @@ import {
   pathsIn,
   sessionEnv,
 } from "../plugins/workflow/scripts/plan-queue.mjs";
+import { OFFER_BOX } from "../plugins/workflow/scripts/github-webhook.mjs";
 import { FILES, missing, steps } from "../plugins/workflow/scripts/install-check.mjs";
 import { install, onPath, source, WRAPPER } from "../plugins/workflow/scripts/plans-on-path.mjs";
 import {
@@ -4900,7 +4901,7 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
     expect(docs).toContain("decisions.md#people-act-on-github)");
     const decisions = flat("docs/decisions.md");
     expect(decisions).toContain(
-      "- `people-act-on-github` **A task a person the project names puts to the queue, in an issue or a pull request, is acted on without the owner; their notes on an issue no plan carries get one reply, a second look and an offer, and nothing is started until they say yes.** (Javi, 25 November, and put to the queue, 10 December)",
+      "- `people-act-on-github` **A task a person the project names puts to the queue, in an issue or a pull request, is acted on without the owner; their notes on an issue no plan carries get an eyes reaction at once, then one reply, a second look and an offer with a box to tick, and nothing is started until they say yes, by the box or in words.** (Javi, 25 November, put to the queue, 10 December, and the eyes and the box, 10 December)",
     );
     expect(decisions).toContain(
       "Their comments are events wherever they are written, an issue no plan carries and another person's pull request too, by the login **People** gives in backticks, as Prow reads its people from the repository's OWNERS file and acts on their comments on any pull request.",
@@ -4923,7 +4924,21 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
       "Do you want me to plan and build <the work, in a few words>, or will you build it yourself? I'll wait for your answer.",
     );
     expect(reaches).toContain(
-      "A yes is their task, put to the queue and acted on as the list says",
+      "A yes, written or the box ticked, is their task, put to the queue and acted on as the list says",
+    );
+    // plans/people-notes-seen-and-one-click.md, step 5: the eyes first, the box, the tick and the
+    // line that shows a yes taken.
+    expect(reaches).toContain(
+      "First react to the notes with eyes, as the app: `plans gh api -X POST \"repos/{owner}/{repo}/issues/comments/<id>/reactions\" -f content=eyes`, `<id>` the number that ends the comment's address (`issues/<n>/reactions` for an issue's body); refused, go on. Then read what the comment names in the code and the docs",
+    );
+    expect(reaches).toContain(
+      '- `ticked`, a person **People** names ticked the box of the offer ("Notes on an issue no plan carries", below): their yes;',
+    );
+    expect(reaches).toContain(
+      'Once that brief or short plan is written, edit the offer\'s comment ("What corrects or settles", above): tick its box (`- [x]`) and add under it, as the last line, `On it: <what will change, in a line>.` A ticked yes gets no other comment; a written one also gets an `On it:` comment of its own. A yes after that starts nothing.',
+    );
+    expect(reaches).toContain(
+      `I'll wait for your answer. - [ ] ${OFFER_BOX} Then wait, with no reminder`,
     );
     expect(reaches).toContain("The offer is made once on each issue");
     expect(reaches).toContain("only a named person's task or question put to the queue, as above");
@@ -4937,13 +4952,19 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
     expect(read("agents/assistant.md")).not.toContain("## A refresh plan");
     expect(read("docs/github.md")).toContain("## A refresh plan");
     expect(flat("docs/workflow.md")).toContain(
-      "and acts without the owner on a task put to the queue by a person **People** names, asking him only what is plainly his; what such a person writes of the work on an issue no plan carries, without putting it to the queue, gets one reply as the app, which gives a second look and offers to take the work on, and nothing is started until they say yes.",
+      "and acts without the owner on a task put to the queue by a person **People** names, asking him only what is plainly his; what such a person writes of the work on an issue no plan carries, without putting it to the queue, gets an eyes reaction at once and then one reply as the app, which gives a second look and offers to take the work on, with a box to tick for yes, and nothing is started until they say yes, by the box or in words.",
+    );
+    expect(flat("docs/workflow.md")).toContain(
+      "a box a named person ticks in the app's offer is an event too, and no other edit of a comment is;",
     );
     const decisions = flat("docs/decisions.md");
     expect(decisions).toContain(
       "- ~~A clear task from a person the project names, in an issue or a pull request, is acted on without the owner.~~ (Javi, 25 November)",
     );
     expect(decisions).toContain("in doubt it is not");
+    expect(decisions).toContain(
+      "- ~~A task a person the project names puts to the queue, in an issue or a pull request, is acted on without the owner; their notes on an issue no plan carries get one reply, a second look and an offer, and nothing is started until they say yes.~~ (Javi, 25 November, and put to the queue, 10 December)",
+    );
   });
 
   // plans/issue-comments-reach-assistant.md, part 4: when the assistant gets a comment on a plan's

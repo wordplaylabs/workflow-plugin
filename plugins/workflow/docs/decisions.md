@@ -1821,7 +1821,12 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   the guard only to judge and write, and the listener handles a delivery
   beside a whole read, so a delivery never waits on four minutes of
   fetching (the executor, checked with the assistant, 3 December: the
-  note is promised within a minute).
+  note is promised within a minute). A box ticked in the app's offer is
+  the only edit of a comment that is an event: GitHub saves a tick as an
+  edit by whoever ticked, the delivery names them as its sender, and a
+  read asks GitHub who last edited the comment. It is seen once by the
+  comment's id, and only once a named person's tick made an event, so a
+  tick that started nothing does not hide a later one.
   plans/github-watched.md, plans/webhook-stale-record.md,
   plans/executor-never-watches-ci.md,
   plans/failed-runs-the-webhook-misses.md,
@@ -1830,12 +1835,15 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/open-assistant-reads-github-notes.md,
   plans/catch-up-read-misses-no-comment.md,
   plans/catch-up-read-complete.md,
-  plans/issue-comments-reach-assistant.md.
+  plans/issue-comments-reach-assistant.md,
+  plans/people-notes-seen-and-one-click.md.
 - `people-act-on-github` **A task a person the project names puts to
   the queue, in an issue or a pull request, is acted on without the
-  owner; their notes on an issue no plan carries get one reply, a
-  second look and an offer, and nothing is started until they say
-  yes.** (Javi, 25 November, and put to the queue, 10 December) They
+  owner; their notes on an issue no plan carries get an eyes reaction
+  at once, then one reply, a second look and an offer with a box to
+  tick, and nothing is started until they say yes, by the box or in
+  words.** (Javi, 25 November, put to the queue, 10 December, and the
+  eyes and the box, 10 December) They
   have write access and the webhook already takes only writers; a small
   low-level comment waited on him for nothing; what is plainly his is
   still asked: a rule with a name reversed, a direction beyond the
@@ -1853,17 +1861,32 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   answer to its own comment, and in doubt it is not: Copilot's coding
   agent starts on an issue only when it is assigned, and Claude's
   GitHub action only on its mention. No fixed way of writing is asked
-  of them, no command and no checkbox, since his ask was the task and
-  not a way of writing it. Notes that are no such task get what he
+  of them, since his ask was the task and not a way of writing it: the
+  box is one way to say yes, and a written yes is another. Notes that are no such task get what he
   asked for: a second set of eyes from the code and the docs and the
   offer to do the work, once on each issue, as CodeRabbit comments on a
   new issue unasked and plans it only when a person ticks its box, and
   Bugbot's finding carries a link that starts the fix. Write access is
   still required, and on another person's pull request what is not put
   to the queue gets no reply, so the app stays out of talk between
-  people. plans/owner-requests-nov-25.md,
-  plans/people-comments-reach-the-queue.md and
-  plans/people-comment-reviewed-not-taken.md.
+  people. The result review of that change found that the notes showed
+  no sign of being read for a minute or more, and that a yes had to be
+  typed. He took both: the app reacts with eyes before it reads the
+  code, as Copilot marks a comment it has seen, and the offer carries a
+  box, as CodeRabbit's Create Plan box; once a yes is taken the offer
+  says so under its box, as Renovate replaces a ticked box with a
+  message. A tick counts as that person's written yes would, so one
+  from a writer the project does not name starts nothing. A project's
+  own trigger phrase was dropped: he saw no need for a project to
+  change the signs. plans/owner-requests-nov-25.md,
+  plans/people-comments-reach-the-queue.md,
+  plans/people-comment-reviewed-not-taken.md and
+  plans/people-notes-seen-and-one-click.md.
+  - ~~A task a person the project names puts to the queue, in an
+    issue or a pull request, is acted on without the owner; their
+    notes on an issue no plan carries get one reply, a second look
+    and an offer, and nothing is started until they say yes.~~
+    (Javi, 25 November, and put to the queue, 10 December)
   - ~~A clear task from a person the project names, in an issue or a
     pull request, is acted on without the owner.~~ (Javi, 25 November)
 - `comment-answered` **Whoever comments on an issue the queue is

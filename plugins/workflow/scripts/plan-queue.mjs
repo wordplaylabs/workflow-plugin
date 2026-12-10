@@ -96,10 +96,12 @@ import {
   NOTHING_SEEN,
   WEBHOOK_EVENTS,
   githubEvents,
+  itemKey,
   itemsOfDelivery,
   labelsOf,
   listen,
   noteFor,
+  tickedLine,
 } from "./github-webhook.mjs";
 import {
   PROJECT_FILE,
@@ -13317,7 +13319,7 @@ async function act(items, { deadline = Date.now() + 25_000, dry = false } = {}) 
 
 /** Whether a comment, review or issue's opening was seen by its id (`githubEvents`'s key). */
 function seenBefore(seen, item) {
-  const key = item.kind === "opened" ? `opened:${item.number}` : item.id;
+  const key = itemKey(item);
   return Boolean(key && (seen.items || []).includes(key));
 }
 
@@ -13527,6 +13529,36 @@ async function githubRead({
       ) || [];
   const plans = readPlans(join(root, "plans"));
   const context = githubContext(plans);
+  // **A tick made while no listener ran is read** (decisions.md#github-webhook):
+  // the app's own comment, as `gh` embeds it (bare or `app/<slug>`) or REST
+  // gives it (`<slug>[bot]`), its offer's box ticked and not yet told, is
+  // asked who last edited it, by `listOf`'s rules: no call past the deadline,
+  // and a failure said as a list not read. A tick the app made is no yes.
+  const slug = issues.length ? await slugOf(seen) : "";
+  const app = (login) => Boolean(slug) && [slug, `${slug}[bot]`, `app/${slug}`].includes(login);
+  const editorOf = (id, number) => {
+    const name = `the last editor of the offer on #${number}`;
+    if (Date.now() >= deadline) {
+      unread.push({ name, line: "read", why: "out of time" });
+      return null;
+    }
+    const query = "query($id:ID!){node(id:$id){... on IssueComment{editor{login} lastEditedAt}}}";
+    const { out, why } = ghAsk(
+      ["api", "graphql", "-f", `query=${query}`, "-f", `id=${id}`],
+      left(deadline, 5000),
+    );
+    if (out === null) {
+      unread.push({ name, line: "read", why });
+      return null;
+    }
+    try {
+      const node = JSON.parse(out || "{}")?.data?.node;
+      return { login: node?.editor?.login || "", at: node?.lastEditedAt || "" };
+    } catch {
+      unread.push({ name, line: "read", why: "an answer that is not JSON" });
+      return null;
+    }
+  };
   for (const issue of issues) {
     if (!newer(issue.updatedAt)) continue;
     const base = {
@@ -13598,6 +13630,24 @@ async function githubRead({
     for (const comment of comments || [])
       if (newer(comment.at))
         items.push({ ...base, kind: "comment", ...comment, url: comment.url || issue.url });
+    // Whenever the comment was made: a tick is an edit.
+    for (const comment of comments || []) {
+      const line = tickedLine(comment.text);
+      if (!line || !comment.id || !app(comment.author)) continue;
+      if ((seen.items || []).includes(itemKey({ kind: "ticked", id: comment.id }))) continue;
+      const editor = editorOf(comment.id, issue.number);
+      if (!editor?.login || app(editor.login)) continue;
+      items.push({
+        ...base,
+        kind: "ticked",
+        id: comment.id,
+        author: editor.login,
+        of: `${slug}[bot]`,
+        at: editor.at || issue.updatedAt,
+        text: line,
+        url: comment.url || issue.url,
+      });
+    }
   }
   const pulls =
     listOf(

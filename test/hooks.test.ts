@@ -206,6 +206,7 @@ import {
 import { withAddresses } from "../plugins/workflow/scripts/github-attach.mjs";
 import {
   NOTHING_SEEN,
+  OFFER_BOX,
   WEBHOOK_EVENTS,
   closesOf,
   githubEvents,
@@ -213,6 +214,7 @@ import {
   keeps,
   listen,
   noteFor,
+  offerBox,
   verifyDelivery,
 } from "../plugins/workflow/scripts/github-webhook.mjs";
 
@@ -13463,6 +13465,96 @@ describe("github webhook", () => {
     );
   });
 
+  // plans/people-notes-seen-and-one-click.md, part 2: ticking the offer's box is the one edit of
+  // a comment that is an event, a named person's yes, told once.
+  const offer = (mark: string) =>
+    `@henry A second look.\n\nDo you want me to plan and build it, or will you build it yourself? I'll wait for your answer.\n\n- [${mark}] ${OFFER_BOX}`;
+  const onTick = (
+    id: string,
+    sender: string,
+    { from = offer(" "), to = offer("x"), writer = "docs-claude[bot]", pull = false } = {},
+  ) =>
+    itemsOfDelivery(
+      "issue_comment",
+      {
+        action: "edited",
+        changes: { body: { from } },
+        issue: {
+          number: 30,
+          title: "Loose",
+          labels: [],
+          html_url: "u30",
+          ...(pull ? { pull_request: {} } : {}),
+        },
+        comment: {
+          node_id: "IC_offer",
+          body: to,
+          user: user(writer),
+          updated_at: at(14),
+          html_url: "u30#offer",
+        },
+        sender: user(sender),
+      },
+      id,
+    );
+
+  it("a named person ticking the offer's box is a ticked event, with its note", () => {
+    const { events, seen: next } = githubEvents(seen, onTick("t1", "henry"), named);
+    expect(events.map((one) => [one.kind, one.number, one.by])).toEqual([["ticked", 30, "henry"]]);
+    expect(next.items).toContain("ticked:IC_offer");
+    expect(noteFor(events[0])).toMatch(
+      /^ticked, 3 November 2026 \d\d:14, by henry \(write\): u30#offer\n {4}- \[x\] Yes, plan and build it\n\n$/,
+    );
+  });
+
+  it("a writer the project does not name ticking the offer's box is no event, and a named person's tick after it still is", () => {
+    const anton = githubEvents(seen, onTick("t2", "anton"), named);
+    expect(anton.events).toEqual([]);
+    expect(anton.seen.items.some((key: string) => key.startsWith("ticked:"))).toBe(false);
+    const henry = githubEvents(anton.seen, onTick("t3", "henry"), named);
+    expect(henry.events.map((one) => [one.kind, one.by])).toEqual([["ticked", "henry"]]);
+    // Unticked and ticked again, a new delivery: told already.
+    expect(githubEvents(henry.seen, onTick("t4", "henry"), named).events).toEqual([]);
+  });
+
+  it("only ticking the offer's box in the app's own comment on an issue is kept", () => {
+    const edit = (changes: Parameters<typeof onTick>[2]) =>
+      JSON.stringify({
+        action: "edited",
+        changes: { body: { from: changes?.from ?? offer(" ") } },
+        issue: { number: 30, ...(changes?.pull ? { pull_request: {} } : {}) },
+        comment: {
+          node_id: "IC_offer",
+          body: changes?.to ?? offer("x"),
+          user: user("docs-claude[bot]"),
+        },
+        sender: user("henry"),
+      });
+    expect(keeps("issue_comment", edit({}))).toBe(true);
+    // Other words changed, the box left open.
+    expect(keeps("issue_comment", edit({ to: `${offer(" ")} Thanks.` }))).toBe(false);
+    // The box unticked.
+    expect(keeps("issue_comment", edit({ from: offer("x"), to: offer(" ") }))).toBe(false);
+    // A comment whose box was already ticked, edited again.
+    expect(
+      keeps("issue_comment", edit({ from: offer("x"), to: `${offer("x")}\nOn it: dates.` })),
+    ).toBe(false);
+    // Another box's tick: a review's finding.
+    expect(
+      keeps("issue_comment", edit({ from: "- [ ] Fix the date", to: "- [x] Fix the date" })),
+    ).toBe(false);
+    // On a pull request.
+    expect(keeps("issue_comment", edit({ pull: true }))).toBe(false);
+    // A tick in a comment the app did not write is kept, and is no event.
+    const theirs = onTick("t5", "henry", { writer: "anton" });
+    expect(theirs).toHaveLength(1);
+    expect(githubEvents(seen, theirs, named).events).toEqual([]);
+    // The ticked line under an indent is read, the indent taken off.
+    expect(offerBox(`  - [X] ${OFFER_BOX}`)).toBe("ticked");
+    expect(offerBox(`- [ ] ${OFFER_BOX}`)).toBe("open");
+    expect(offerBox("- [x] Fix the date")).toBe("");
+  });
+
   it("a named person's comment on a pull request not the queue's own is a review event", () => {
     const { events } = githubEvents(seen, onPull("p2", "henry"), named);
     expect(events.map((one) => [one.kind, one.number, one.by, one.url])).toEqual([
@@ -15700,6 +15792,85 @@ else say([]);
             expect(calls).not.toContain("run list");
             expect(calls.match(/pulls\/comments\?since=/g)).toHaveLength(1);
             expect(calls).not.toMatch(/pulls\/\d+\/comments/);
+          } finally {
+            rmSync(read, { recursive: true, force: true });
+          }
+        },
+      );
+
+      // plans/people-notes-seen-and-one-click.md, part 3: when a named person ticked the offer's
+      // box while no listener ran, then plans github asks GitHub who last edited the app's
+      // comment and notes the tick, once.
+      it(
+        "plans github reads a box ticked while no listener ran, by the comment's last editor",
+        { timeout: 30_000 },
+        () => {
+          const read = mkdtempSync(join(tmpdir(), "ticked-read-"));
+          try {
+            execFileSync("git", ["init", "-q"], { cwd: read });
+            execFileSync("git", ["remote", "add", "origin", "https://github.com/o/r.git"], {
+              cwd: read,
+            });
+            mkdirSync(join(read, ".claude"));
+            mkdirSync(join(read, "plans"));
+            writeFileSync(
+              join(read, ".claude", "workflow.md"),
+              "---\nname: Runs\nbranch: test\nland: pull-request\n---\n\n# Runs\n\n## Issues\n\nTopics here are GitHub issues.\n\n## People\n\nHenry (`@Henry`) decides the copy.\n",
+            );
+            const seenFile = join(read, ".claude", "github-seen.json");
+            const line = { readAt: "2026-11-14T00:00:00.000Z", slug: "docs-claude" };
+            writeFileSync(seenFile, JSON.stringify(line));
+            const asked = join(read, "asked.log");
+            const gh = join(stubDir, "gh-ticked");
+            // #30's offer was written before the read's line, as `gh` embeds the app's comment:
+            // under its bare slug.
+            writeFileSync(
+              gh,
+              `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(asked)}, args.join(" ") + "\\n");
+const say = (value) => process.stdout.write(JSON.stringify(value));
+if (args[0] === "issue" && args[1] === "list")
+  say([{ number: 30, title: "Loose", labels: [], author: { login: "henry" },
+    createdAt: "2026-11-13T20:00:00Z", updatedAt: "2026-11-14T21:10:00Z",
+    url: "https://github.com/o/r/issues/30", body: "Decisions for the export.",
+    comments: [{ id: "IC_offer", author: { login: "docs-claude" }, createdAt: "2026-11-13T20:05:00Z",
+      url: "https://github.com/o/r/issues/30#issuecomment-1",
+      body: "@henry A second look.\\n\\n- [x] ${OFFER_BOX}" }] }]);
+else if (args[0] === "api" && args[1] === "graphql")
+  say({ data: { node: { editor: { login: "henry" }, lastEditedAt: "2026-11-14T21:10:00Z" } } });
+else if (args[0] === "api" && /collaborators/.test(args[1])) process.stdout.write("write");
+else say([]);
+`,
+            );
+            chmodSync(gh, 0o755);
+            writeFileSync(rows, "[]");
+            const github = () =>
+              spawnSync("node", [join(here, "plan-queue.mjs"), "github"], {
+                encoding: "utf8",
+                env: {
+                  ...env(),
+                  WORKFLOW_ROOT: read,
+                  CLAUDE_PROJECT_DIR: read,
+                  WORKFLOW_GH: gh,
+                  WORKFLOW_WEBHOOK_SECRET: "",
+                  WORKFLOW_SECRETS_FILE: "",
+                },
+              }).stdout;
+            expect(github()).toMatch(/GitHub: #30 ticked by henry, noted/);
+            const notePath = join(read, "plans", "github", "30.md");
+            expect(readFileSync(notePath, "utf8")).toMatch(
+              /ticked, 14 November 2026 \d\d:10, by henry \(write\): https:\/\/github\.com\/o\/r\/issues\/30#issuecomment-1\n {4}- \[x\] Yes, plan and build it\n/,
+            );
+            // The line put back, the tick is told already and its editor not asked again.
+            writeFileSync(
+              seenFile,
+              JSON.stringify({ ...JSON.parse(readFileSync(seenFile, "utf8")), ...line }),
+            );
+            expect(github()).not.toContain("ticked by henry");
+            expect(readFileSync(notePath, "utf8").match(/^ticked, /gm)).toHaveLength(1);
+            expect(readFileSync(asked, "utf8").match(/^api graphql /gm)).toHaveLength(1);
           } finally {
             rmSync(read, { recursive: true, force: true });
           }

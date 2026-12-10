@@ -49,6 +49,15 @@ No screenshots: nothing here is a screen.
 `checks.yml` on `test` runs the same and, green, fast-forwards `main`,
 which every machine installs from; a red run holds `main` where it was.
 
+A memory note is written only for what the next chat needs and no file
+here, commit message or plan's "Built" records: a fact about this
+machine, a limit left on the owner's word, a trap in the tests. Most
+builds write none. `MEMORY.md`, the index in the memory folder, is
+loaded by every chat and read again at every turn, so it stays under
+3,000 characters and lists such standing notes alone. The line of a
+note about one build goes in `built.md` beside it, which no chat
+loads, and a line that no longer holds moves there too.
+
 ## Reading
 
 The scripts are read whole with Read, they are the product, but

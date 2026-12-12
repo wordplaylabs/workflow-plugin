@@ -27,8 +27,10 @@ reaches him there, in the planner's words, and every plan built is said
 there. Planners and executors work behind it, in no list of his, so no
 start of one alerts his phone: when he asks what one is doing, the
 assistant reads its conversation and tells him. What he writes in one,
-from a terminal on its machine, is passed to the assistant. With none open, whoever has something for it opens it
-(`plans start --agent assistant`). The chat sets no scheduled prompt
+from a terminal on its machine, is passed to the assistant. With none
+open, or the open one cold (no turn for 55 minutes or more, so its
+prompt cache, kept an hour, has expired or is about to), whoever has something for it opens one (`plans
+start --agent assistant`). The chat sets no scheduled prompt
 (a prompt that Claude Code sends a chat on a clock): while a plan, a brief or a
 note from GitHub waits or is worked on, the queue looks every half
 hour for a fault (a building plan whose executor is not running, an
@@ -52,8 +54,14 @@ each minute while it is busy; any other chat of the name is stopped
 once idle, and one he writes in passes his words to the open chat and
 tells him which chat to use. A chat with no process is not open, so one
 is opened beside its row; none is opened while `claude agents` cannot
-be read; what the queue sends goes to the open chat; and `plans end
-<id> --now` ends one he names. (decisions.md#one-chat)
+be read; what the queue sends goes to the open chat, and a cold, idle
+open chat is replaced by a fresh one when a message is for it: the
+fresh chat is started first and the old one stopped once the fresh one
+is confirmed running, and an old one the queue did not start (opened in
+a terminal or the Claude app) is left running, as the queue stops only
+its own chats, and sent none of the queue's messages
+(decisions.md#cold-takes-fresh); and
+`plans end <id> --now` ends one he names. (decisions.md#one-chat)
 
 **An agent file is the agent's instructions, and a start prompt names
 the work.** Each agent file says what the agent does, in the order it
@@ -272,14 +280,17 @@ informs is information; one that asks anything else is reported and
 not acted on. (decisions.md#chat-that-heard-it)
 
 **Handed to the assistant** is one route for every worker's message to
-him: `ListAgents`; this project's `<Project> Assistant` chat on this
-machine (kind `interactive` or `bg`, never `Remote Control`); one
-message, its first line one of four: `Question for <owner>:
-plans/<x>.md.` and `Planned: plans/<x>.md.` from a planner, `Built:
-plans/<x>.md.` from an executor after every push, `From <owner>: said in
-<chat's name>, <d Month>.` from either. With none open, `plans start
---agent assistant [<path>]` opens it, or names the one open, and the
-message goes to it. (decisions.md#handed-to-the-assistant)
+him: `plans start --agent assistant [<path>]` (the path of the plan or
+brief the message is about), run first, names the chat to send to: the open one, or one it opens when none is open or the
+open one is cold; then one message to that chat, its first line one of
+four: `Question for <owner>: plans/<x>.md.` and `Planned:
+plans/<x>.md.` from a planner, `Built: plans/<x>.md.` from an executor
+after every push, `From <owner>: said in <chat's name>, <d Month>.`
+from either. A message for another project's assistant chat goes by
+the same command, run in that project's checkout; one the assistant
+cannot send it tells the owner of, never holding it in silence ("Another project's
+chat" in `docs/handing-on.md`). (decisions.md#handed-to-the-assistant,
+decisions.md#another-projects-chat)
 
 **Asked in plain words.** The owner reads a question on his phone, in the
 question tool's dialog, with none of the chat in front of him: first what
@@ -874,7 +885,8 @@ takes a turn of another kind. A planner, a finished executor (one with
 no build under way), the assistant chat with nothing waiting or worked
 on, and any chat with a question open are sent none. The assistant chat
 then goes cold after its hour, and the owner's next message there pays
-to write its context again.
+to write its context again; a message from the queue or a worker opens
+a fresh chat in its place instead (decisions.md#cold-takes-fresh).
 The assistant chat's auto-compact window is worked out from its own
 compactions once five are measured. The queue finds the context size
 at which compacting costs least, where reading a larger context at
@@ -939,7 +951,8 @@ passes it, and it passes nothing else.
 **A daily prompt is the queue's, never a chat's.** The project file's
 `daily` key names a prompt, and the queue gives it to the open
 assistant chat once a day, at 07:00 by the machine's clock or the
-key's `at`, opening the chat when none is open: `Daily:
+key's `at`, opening the chat when none is open or the open one is
+cold: `Daily:
 .claude/workflow.md.`, on which the assistant reads the key and does
 what it says by its own rules ("The daily prompt" in
 `docs/handing-on.md`). A time that passed while the machine was off,

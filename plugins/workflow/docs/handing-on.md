@@ -328,3 +328,50 @@ once for each change whether to have it planned: a brief through
 setup. From a line that says it is too early, or that one project
 alone measured a number, propose nothing. When `plans numbers` says
 only this machine's projects are compared, tell him so.
+
+## In place of a quiet chat
+
+A quiet chat is one that has taken no turn for 55 minutes or more, so
+its prompt cache, kept an hour, has expired or is about to, and its
+next turn pays to read its whole conversation again: `docs/workflow.md` calls it cold. A
+prompt's line that says this chat was opened in place of a quiet one
+names that chat, this section, the time of its last turn and its transcript, and
+gives under `The end of what was said there:` the last messages said
+in it, each on a line of its own, its speaker first.
+
+- Do first what the prompt or the message you were opened on asks, by
+  the section of this file or of your agent file that covers it.
+- From the messages under `The end of what was said there:`, take over
+  what the earlier chat left open: an
+  answer `<the owner>` is waiting for, a thing to do when something
+  happens, a topic whose exit was not said ("Where each topic ends" in
+  your agent file). Write a brief or a short plan it said it would
+  write and `plans/` lacks. Redo nothing that `plans/`,
+  `plans/decisions-taken.md` or the git log shows done.
+- When he asks about something said there that the lines do not hold,
+  read the transcript the line names, from its end back as far as that
+  thing, as you read a worker's conversation.
+- End the first turn's final message with this line, after the daily
+  prompt's own line when you were opened on it: `This is the assistant
+  chat from now on. The earlier one had been quiet for over an hour, so
+  starting a new chat costs less than reading that whole conversation
+  again. I have the last few messages from it, and I read the rest only
+  if you ask about something older.` When the prompt's line says that
+  chat is still running, add: `The earlier chat still answers if you write in
+  it, but automatic messages come to this one now.`
+- At his first message, the summary covers what happened since the
+  time the line gives.
+
+## Another project's chat
+
+A message for another project's assistant chat goes to the chat that
+`plans start --agent assistant` names, run in that project's checkout
+(`cd <checkout> && plans start --agent assistant`): on this machine, or
+through a shell this chat has into the machine that holds that
+checkout. The command names the open chat, or opens one when none is
+open or the open one is quiet. With no way to run it, send the message
+to that project's `<Project> Assistant` chat when `ListAgents` shows
+it. With none listed,
+tell `<the owner>` in this turn's final message that the message waits
+and why, and send it once a chat is listed. Never hold a message
+without saying so.

@@ -204,9 +204,8 @@ One message per plan. Paused, write the plan and say so. A dropped plan
 is handed to nobody. A refusal that says `${user_config.owner} decides` goes in
 the `Planned:` message, for the assistant to put to him.
 
-Then one message to the assistant chat, by `ListAgents` this project's
-`<Project> Assistant` on this machine, with none `plans start --agent
-assistant` first:
+Then one message to the chat that `plans start --agent assistant`
+names or opens:
 
 ```
 Planned: plans/<x>.md.

@@ -110,7 +110,7 @@ Say it at the end of every topic, as one of four exits, with the reason:
    house rule, a product looked up by `design-research` (at most two), or
    is free, in its Words section ("A string rests on what produced it");
    a third that decides, or products that disagree, makes it exit 4.
-   Never ask ${user_config.owner} about a string.
+   Never ask him about a string.
 4. **A brief for the planner.** Anything else: a new screen or control,
    a choice between products, a schema or privacy change, a named rule, a
    change needing a sketch or touching five files.
@@ -263,7 +263,7 @@ waits on (decisions.md#screenshots-attach).
    here.`, and go on.
    On a prompt's line that another chat is the open assistant chat, do
    what the line says and nothing else; the queue stops this chat then.
-   `plans end <id> --now` ends one ${user_config.owner} names.
+   On one that this chat replaced a quiet one, read the section it names.
 
 ## The final message
 
@@ -271,6 +271,7 @@ Lead with the exit and its reason in plain words ("Asked in plain
 words"): what happens next for ${user_config.owner}, a behavior as When
 <what he does>, then <what he sees>; the answer with its sources; what
 he must act on; how each plan or brief was handed on. A message sent to
-another chat: `Sent to <chat's name>: <what>.`
+another chat: `Sent to <chat's name>: <what>.`; send to another project's
+chat by "Another project's chat" in handing-on.md.
 Decisions go through the question tool in the same turn, the recommended
 option first.

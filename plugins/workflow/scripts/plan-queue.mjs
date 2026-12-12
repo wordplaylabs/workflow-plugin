@@ -275,6 +275,10 @@ const files = {
   // The queue check's timer, `{ pid, at }`: its process and the time it is
   // due (decisions.md#queue-check).
   assistantCheck: () => join(root, ".claude", "assistant.check.json"),
+  // A cold chat a start is replacing, `{ sessionId, name, since, transcript,
+  // stopped, at }`, until the fresh chat's state holds it
+  // (decisions.md#cold-takes-fresh).
+  assistantAfter: () => join(root, ".claude", "assistant.after.json"),
   // The daily prompt's last give, its tries and its timer
   // (decisions.md#daily-prompt): `{ given, tried, timer, giving }`.
   daily: () => join(root, ".claude", "assistant.daily.json"),
@@ -1731,17 +1735,29 @@ export function ceilingsLine(reuse = REUSE_DEFAULT, inputs = {}) {
  * **`plans` says why the last fresh session of each kind started**: the
  * newest line of the starts log for this project's executors and planners
  * that retired a session, "Last fresh planner: <name> at <hh:mm> on <d Month>,
- * on plans/x.md; <old name> [<id>] was retired: <why>". None without one.
+ * on plans/x.md; <old name> [<id>] was retired: <why>", and for its
+ * assistant chat the newest that took a cold chat's place, "Last fresh
+ * assistant: <name> [<id>] at <hh:mm> on <d Month>, opened for <for>; <old
+ * name> [<id>] was stopped: quiet since …" (decisions.md#cold-takes-fresh).
+ * None without one.
  */
 export function lastFreshLines(log, project) {
-  return ["executor", "planner"].flatMap((kind) => {
+  const assistant = sessionName("assistant", 0, { project });
+  return ["executor", "planner", "assistant"].flatMap((kind) => {
     const last = log.findLast((line) => {
+      if (kind === "assistant")
+        return line.name === assistant && / quiet since /.test(line.why || "");
       const parsed = parseName(line.name || "");
       return line.why && parsed && parsed.project === project && parsed.kind === kind;
     });
     if (!last) return [];
+    const id = kind === "assistant" && last.id ? ` [${String(last.id).slice(0, 8)}]` : "";
+    const what =
+      kind === "assistant" && !last.paths?.length
+        ? `opened for ${last.for || owner()}`
+        : `on ${andList(last.paths || [])}`;
     return [
-      `Last fresh ${kind}: ${last.name} at ${hhmm(last.at)} on ${dayMonth(last.at)}, on ${andList(last.paths || [])}; ${last.why}`,
+      `Last fresh ${kind}: ${last.name}${id} at ${hhmm(last.at)} on ${dayMonth(last.at)}, ${what}; ${last.why}`,
     ];
   });
 }
@@ -2065,22 +2081,8 @@ const agentOfDeferral = (file) =>
  * usage all zero) is passed over.
  */
 export function sessionUsage(transcriptPath) {
-  if (!transcriptPath) return null;
-  let text = "";
-  try {
-    const size = statSync(transcriptPath).size;
-    const fd = openSync(transcriptPath, "r");
-    try {
-      const length = Math.min(size, 512 * 1024);
-      const buffer = Buffer.alloc(length);
-      readSync(fd, buffer, 0, length, size - length);
-      text = buffer.toString("utf8");
-    } finally {
-      closeSync(fd);
-    }
-  } catch {
-    return null;
-  }
+  const text = transcriptEnd(transcriptPath);
+  if (text === null) return null;
   const lines = text.split("\n").reverse();
   for (const line of lines) {
     if (!line.includes('"usage"')) continue;
@@ -2105,6 +2107,87 @@ export function sessionUsage(transcriptPath) {
     };
   }
   return null;
+}
+
+/** A transcript's last 512 KB as text, its first line perhaps cut; null when it cannot be read. */
+function transcriptEnd(transcriptPath) {
+  if (!transcriptPath) return null;
+  try {
+    const size = statSync(transcriptPath).size;
+    const fd = openSync(transcriptPath, "r");
+    try {
+      const length = Math.min(size, 512 * 1024);
+      const buffer = Buffer.alloc(length);
+      readSync(fd, buffer, 0, length, size - length);
+      return buffer.toString("utf8");
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** How much of what was said in a cold chat its fresh one is given (decisions.md#cold-takes-fresh). */
+const SAID_LINES = 8;
+const SAID_EACH = 500;
+const SAID_ALL = 4000;
+
+/**
+ * **The end of what was said in a chat**, from its transcript's last 512 KB
+ * with no model call (decisions.md#cold-takes-fresh): the entries of type
+ * `user` and `assistant`, not a subagent's (`isSidechain`) nor Claude Code's
+ * own (`isMeta`), each by its text alone (a string content, or its `text`
+ * parts; never a tool call or a tool result), the empty ones and the
+ * keep-warm message left out. The last eight, each one line cut at 500
+ * characters with "…", 4,000 characters in all, the oldest dropped first:
+ * `<owner>: <text>`, `<chat>: <text>`, or, for a message come from another
+ * chat (its `<cross-session-message` tag), `<its from-name, else its
+ * from>: <the tag's text>`. "" when nothing reads.
+ */
+export function lastSaid(transcriptPath, { chat = "Assistant", who = owner() } = {}) {
+  const text = transcriptEnd(transcriptPath);
+  if (!text) return "";
+  const said = [];
+  for (const raw of text.split("\n")) {
+    let entry;
+    try {
+      entry = JSON.parse(raw);
+    } catch {
+      continue; // The first line read may be cut.
+    }
+    if (entry?.type !== "user" && entry?.type !== "assistant") continue;
+    if (entry.isSidechain || entry.isMeta) continue;
+    const content = entry.message?.content;
+    const words =
+      typeof content === "string"
+        ? content
+        : Array.isArray(content)
+          ? content
+              .filter((part) => part?.type === "text")
+              .map((part) => part.text || "")
+              .join("\n")
+          : "";
+    if (!words.trim() || isKeepWarm(words)) continue;
+    let speaker = entry.type === "assistant" ? chat : who;
+    let body = words;
+    // Claude Code may put a line of its own before the tag.
+    const tag = /<cross-session-message\b([^>]*)>([\s\S]*?)(?:<\/cross-session-message>|$)/.exec(
+      words,
+    );
+    if (tag) {
+      const from =
+        /\bfrom-name="([^"]*)"/.exec(tag[1])?.[1] || /\bfrom="([^"]*)"/.exec(tag[1])?.[1] || "";
+      speaker = from || speaker;
+      body = tag[2];
+    }
+    const line = body.replace(/\s+/g, " ").trim();
+    if (!line) continue;
+    said.push(`${speaker}: ${line.length > SAID_EACH ? `${line.slice(0, SAID_EACH)}…` : line}`);
+  }
+  const kept = said.slice(-SAID_LINES);
+  while (kept.length && kept.join("\n").length > SAID_ALL) kept.shift();
+  return kept.join("\n");
 }
 
 /**
@@ -2389,6 +2472,7 @@ export function weeklyReview({
   measureWeek = tokensOf,
   send = relay,
   record = recordBuilds,
+  open = start,
 } = {}) {
   const file = files.tokens();
   const release = takeTokensGuard();
@@ -2423,6 +2507,16 @@ export function weeklyReview({
     }
     if (!review?.fresh?.length || review.told || proj().form === "compact") return did.join(" ");
     const live = liveSessions({ fresh: true });
+    // A cold chat is replaced by a fresh one opened on the review
+    // (decisions.md#cold-takes-fresh), told once the start is confirmed.
+    if (live && coldOpen(live)) {
+      const said = open([], { agent: "assistant", message: tokensMessage() });
+      if (openedLine(said)) {
+        if (!startedConfirmed(said)) return [...did, "opened"].join(" ");
+        writeJson(file, { ...review, told: true });
+        return [...did, "told"].join(" ");
+      }
+    }
     const chat = live && assistantChat(live);
     if (!chat?.address) return [...did, "no chat"].join(" ");
     const sent = send(chat.address, tokensMessage({ agent: chat.agent }));
@@ -2770,14 +2864,26 @@ export function tellTwins(plans, live, { send = relay, open = start, mayOpen = t
   });
   if (!took) return [];
   const said = [];
+  let rows = live;
   for (const [a, b] of fresh) {
     const line = twinsLine(a, b);
-    const chat = live ? assistantChat(live) : null;
+    // A cold chat is treated as none open (decisions.md#cold-takes-fresh):
+    // a fresh chat is opened on the line where one may be, the cold one sent
+    // it when none could be; where none may be, it is told at the next run.
+    // After an open the rows are read again, so the next pair goes to the
+    // fresh chat (/code-review).
+    const cold = rows ? coldOpen(rows) : null;
+    const chat = rows ? assistantChat(rows) : null;
     let ok = false;
-    if (chat?.address) ok = send(chat.address, line).ok;
+    let opened = false;
+    if (cold && !mayOpen) ok = false;
+    else if (cold && / was opened for /.test(open([], { agent: "assistant", message: line })))
+      ok = opened = true;
+    else if (chat?.address) ok = send(chat.address, line).ok;
     // An assistant's own start opens none beside the one it opens (/code-review).
-    else if (live && !chat && mayOpen)
-      ok = / was opened for /.test(open([], { agent: "assistant", message: line }));
+    else if (rows && !chat && mayOpen)
+      ok = opened = / was opened for /.test(open([], { agent: "assistant", message: line }));
+    if (opened) rows = liveSessions({ fresh: true }) || rows;
     said.push(`${line} ${ok ? "told" : "not told"}`);
     const key = `${a} ${b}`;
     patch(({ [key]: _one, ...rest }) => (ok ? { ...rest, [key]: { at: now, told: true } } : rest));
@@ -2980,6 +3086,35 @@ export function decideWarm({
       why: `the ${warmed} keep-warm turns in a row have cost half of writing its context again`,
     };
   return { send: true };
+}
+
+/**
+ * **A cold, idle assistant chat is replaced when a message is for it**
+ * (decisions.md#cold-takes-fresh), decided from facts alone: `{ cold: true,
+ * since }` for a row with a process, idle (no turn, question or prompt open),
+ * whose last turn (`usage.at`, `since`) is more than `WARM` old, the reading
+ * `usageWords` prints; else `{ cold: false, why }`. A last turn that cannot
+ * be read counts as warm, as the reuse rule keeps a chat with no usage.
+ */
+export function decideCold({ row, usage = null, now = Date.now() }) {
+  if (!row?.pid || statusOf(row) === "not running")
+    return { cold: false, why: "it has no process" };
+  if (statusOf(row) !== "idle") return { cold: false, why: `it is ${statusOf(row)}` };
+  if (!usage?.at) return { cold: false, why: "its last turn could not be read" };
+  if (now - usage.at <= WARM) return { cold: false, why: "its cache is warm" };
+  return { cold: true, since: usage.at };
+}
+
+/**
+ * The open assistant chat (the first of `liveAssistants`) with `since`, its
+ * last turn, when `decideCold` says it is cold; else null. Only that row's
+ * transcript is read, and only when it is idle.
+ */
+export function coldOpen(live, now = Date.now()) {
+  const row = liveAssistants((live || []).filter((one) => one.pid))[0];
+  if (!row || statusOf(row) !== "idle") return null;
+  const verdict = decideCold({ row, usage: sessionUsage(transcriptOf(row)), now });
+  return verdict.cold ? { row, since: verdict.since } : null;
 }
 
 /** Why an executor started without connector `server` is retired before plan `path`. */
@@ -3242,6 +3377,14 @@ export function canStart({
   const log = all.filter((line) =>
     kind === "assistant" ? line.name === assistantName : ours(line.name),
   );
+  // **An open assistant chat is named before the pause**
+  // (decisions.md#cold-takes-fresh): a sender that runs the start first
+  // always learns where to send.
+  if (kind === "assistant" && open.length)
+    return {
+      refuse: true,
+      why: `${open[0]} is open: send it the message.${brief ? ` ${isNote(brief) ? githubPrompt(brief) : assistantPrompt(brief)}` : ""}`,
+    };
   if (paused)
     return {
       refuse: true,
@@ -3249,7 +3392,8 @@ export function canStart({
     };
   // **An assistant chat is opened only when none is open**
   // (decisions.md#one-chat): the one open, idle or busy, is sent the message
-  // instead, and it is never replaced; with the chats unread, none is known
+  // instead (above), and only a cold one is replaced, `startHere` leaving it
+  // out of `open` (decisions.md#cold-takes-fresh); with the chats unread, none is known
   // not to be open, so none is opened. **Nor an executor**
   // (plans/agents-read-under-load.md): an unread list is not knowing who
   // runs, never nobody running, and one started then took a plan or a
@@ -3264,11 +3408,6 @@ export function canStart({
       return {
         refuse: true,
         why: "claude agents could not be read, so no assistant chat is opened: start again once plans lists the chats.",
-      };
-    if (open.length)
-      return {
-        refuse: true,
-        why: `${open[0]} is open: send it the message.${brief ? ` ${isNote(brief) ? githubPrompt(brief) : assistantPrompt(brief)}` : ""}`,
       };
     sessions = [];
   }
@@ -4389,6 +4528,22 @@ function launch(args, name, kind, cwd = root, known = []) {
   return first
     ? `${name} was not started: ${first.replace(/[.\s]+$/, "")}; its output is in .claude/${basename(out)}.`
     : `${name} was started, but has not appeared in claude agents after ten seconds; its output is in .claude/${basename(out)}.`;
+}
+
+/**
+ * The line of a start's answer that says a chat was opened or started,
+ * confirmed or not; "" when it opened none (an open chat named, a refusal, a
+ * launch that failed).
+ */
+export function openedLine(said) {
+  return (
+    String(said || "")
+      .split("\n")
+      .find(
+        (line) =>
+          / was opened for | was started on: /.test(line) && !/ was not started: /.test(line),
+      ) || ""
+  );
 }
 
 /**
@@ -5535,11 +5690,13 @@ function recordFollows(paths, now = dailyNow()) {
 
 /**
  * The name of the chat running this command, from the session id Claude Code
- * gives its shell; "a terminal" for the owner's own.
+ * gives its shell, looked up in every chat on the machine (`liveAll`), so a
+ * chat of another project is named too (decisions.md#another-projects-chat);
+ * "a terminal" for the owner's own.
  */
 function starterName(live) {
   const id = process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || "";
-  return (id && live?.find((row) => row.sessionId === id)?.name) || "a terminal";
+  return (id && (liveAll || live)?.find((row) => row.sessionId === id)?.name) || "a terminal";
 }
 
 /** How long a hook's `executor.starting` marker holds off another: a launch takes ten seconds. */
@@ -7173,10 +7330,15 @@ function startHere(
       why,
       said,
     );
+  // **A cold, idle open assistant chat is replaced by a fresh one**
+  // (decisions.md#cold-takes-fresh): left out of the open chats, so the start
+  // goes on as with none open, and stopped once the fresh chat is confirmed.
+  const cold = kind === "assistant" && !replace && live ? coldOpen(live) : null;
   // **A start beside an assistant chat over its ceiling with no window arms
   // its copy, and says so** (decisions.md#one-chat), so a chat running an
-  // older copy of the hooks is reached from outside them.
-  if (kind === "assistant" && !replace && live && !paused) {
+  // older copy of the hooks is reached from outside them; a cold one is
+  // replaced instead.
+  if (kind === "assistant" && !replace && live && !paused && !cold) {
     const open = copyTarget(live);
     const armed =
       open &&
@@ -7256,7 +7418,12 @@ function startHere(
     // This checkout's chats only: one in another checkout reads another queue.
     // The chat a copy replaces is stopped once the copy is confirmed, so it
     // is not counted, nor, for a copy, another to be copied.
-    open: kind === "assistant" ? openAssistants(live, replace, { handedOn: !replace }) : [],
+    open:
+      kind === "assistant"
+        ? openAssistants(live, replace, { handedOn: !replace }).filter(
+            (one) => !cold || one !== chatWords(cold.row),
+          )
+        : [],
     unread: !live,
     name: proj().name,
     fallback,
@@ -7271,6 +7438,18 @@ function startHere(
     limited: Boolean(model),
     limitHeld,
   });
+  // **A cold chat is replaced only when a fresh one can be started**
+  // (decisions.md#cold-takes-fresh): any other refusal or deferral names it
+  // as the open chat, as it would have been named without the check.
+  const coldLine = cold
+    ? `${chatWords(cold.row)} is open: send it the message.${paths[0] ? ` ${isNote(paths[0]) ? githubPrompt(paths[0]) : assistantPrompt(paths[0])}` : ""}`
+    : "";
+  if (
+    cold &&
+    (decision.refuse || decision.defer) &&
+    !/ is open: send it the message\./.test(decision.why || "")
+  )
+    return coldLine;
   if (decision.refuse) {
     // A number whose session refused a usage reset's start is passed over by the next.
     if (kind === "executor" && sessionAt) out.refused = number;
@@ -7422,6 +7601,9 @@ function startHere(
       ...(decision.replace || []).map(
         (old) => `Would retire ${old.name} [${String(old.sessionId).slice(0, 8)}]: ${old.why}.`,
       ),
+      ...(cold
+        ? [`Would open it in place of ${chatWords(cold.row)}, quiet since ${atOn(cold.since)}.`]
+        : []),
     ].join("\n");
   // The worktree is made before anyone is retired, so its refusal leaves all as it was.
   if (tree) {
@@ -7601,7 +7783,22 @@ function startHere(
   }
   // The rows of the name this start's own read listed are not its session.
   const known = (live || []).filter((row) => row.name === name).map((row) => row.sessionId);
+  // The cold chat is written down before the launch, so the fresh chat's
+  // first prompt finds it however soon it comes (decisions.md#cold-takes-fresh).
+  if (cold)
+    writeJson(files.assistantAfter(), {
+      sessionId: cold.row.sessionId,
+      name: cold.row.name,
+      since: cold.since,
+      transcript: transcriptOf(cold.row),
+      stopped: cold.row.kind === "background",
+      at: Date.now(),
+      // Every chat listed before the launch, none of them the fresh one.
+      before: (live || []).map((row) => row.sessionId),
+    });
   const seen = launch(args, name, kind, tree || root, known);
+  // A launch not confirmed leaves the cold chat as it is; the next start judges again.
+  if (cold && !seen?.id) rmSync(files.assistantAfter(), { force: true });
   if (kind === "assistant") unclaim("slot:assistant", starter);
   // A launch that failed keeps the deferral, and with it the timer's pid.
   if (typeof seen === "string" && seen !== "unread") {
@@ -7628,6 +7825,7 @@ function startHere(
   if (kind === "assistant" && seen === "unread") rmSync(files.assistant(), { force: true });
   // An id the launcher's line printed short is made whole from the rows
   // when they list it, since a state file is named by the whole id.
+  let opened = "";
   if (kind === "assistant" && seen?.id) {
     const whole =
       seen.id.length >= 36
@@ -7636,6 +7834,53 @@ function startHere(
             ?.sessionId || seen.id;
     if (window) writeJson(files.state(whole), { ...(readJson(files.state(whole)) || {}), window });
     writeJson(files.assistant(), { sessionId: whole, at: Date.now() });
+    opened = whole;
+  }
+  // **The cold chat is stopped once the fresh one is confirmed**
+  // (decisions.md#cold-takes-fresh, decisions.md#one-chat): a background
+  // chat now, by `endSession`'s earlier-chat branch, or, busy, once idle by
+  // its end timer, as the assistant's Stop hook does for an earlier chat; a
+  // chat the queue did not start is left running. The fresh chat's state
+  // keeps the cold one's, for its first prompt; one its hook gave already is
+  // kept as given.
+  let coldWords = "";
+  if (cold && opened) {
+    const old = cold.row;
+    const pending = readJson(files.assistantAfter());
+    rmSync(files.assistantAfter(), { force: true });
+    const background = old.kind === "background";
+    let ended = null;
+    if (background) {
+      const rows = liveSessions({ fresh: true });
+      ended = rows ? endSession(old.sessionId, { live: rows }) : null;
+      if (!ended?.ended) {
+        writeJson(files.state(old.sessionId), {
+          ...readState(old.sessionId),
+          closing: { at: Date.now() },
+        });
+        armSoon(old.sessionId, rows);
+      }
+    }
+    const had = readState(opened).after;
+    const {
+      at: _at,
+      before: _before,
+      ...after
+    } = pending || {
+      sessionId: old.sessionId,
+      name: old.name,
+      since: cold.since,
+      transcript: transcriptOf(old),
+      stopped: background,
+    };
+    writeJson(files.state(opened), {
+      ...readState(opened),
+      after: { ...after, ...(had?.said ? { said: had.said } : {}) },
+    });
+    const quiet = `quiet since ${atOn(cold.since)}, so its cache has gone cold, and writing its context again costs more than a fresh chat.`;
+    coldWords = ended?.ended
+      ? `${chatWords(old)} was stopped: ${quiet}`
+      : `${chatWords(old)} is sent no more of the queue's messages: ${quiet} ${background ? "It is stopped once idle." : "The queue stops only chats it started, so this one is left running."}`;
   }
   // **The plan is claimed for the executor started on it**, so no other start
   // takes it before its Building line.
@@ -7752,11 +7997,25 @@ function startHere(
     // A start with nothing replaced says its own why (startOnReady's).
     ...(!replace && why ? [`${why[0].toUpperCase()}${why.slice(1)}.`] : []),
     ...retiredWords,
+    ...(coldWords ? [coldWords] : []),
     ...(pastWords ? [pastWords] : []),
   ].join(" ");
+  // The assistant's line names the chat opened, and what for when no path
+  // says it, for `plans`' "Last fresh assistant:" (decisions.md#cold-takes-fresh).
+  const firstLine = String(message || "").split("\n")[0];
+  const openedFor =
+    kind !== "assistant" || paths.length
+      ? ""
+      : daily
+        ? "the daily prompt"
+        : message
+          ? firstLine.length > 60
+            ? `${firstLine.slice(0, 60)}…`
+            : firstLine
+          : owner();
   appendFileSync(
     files.starts(),
-    `${JSON.stringify({ at: Date.now(), name, paths, five: usage?.five_hour?.used_percentage ?? null, seven: usage?.seven_day?.used_percentage ?? null, ...(because ? { why: because } : {}), ...(said ? { said } : {}), ...(kind === "executor" && settings.off.length ? { off: settings.off } : {}) })}\n`,
+    `${JSON.stringify({ at: Date.now(), name, ...(kind === "assistant" && opened ? { id: opened } : {}), ...(openedFor ? { for: openedFor } : {}), paths, five: usage?.five_hour?.used_percentage ?? null, seven: usage?.seven_day?.used_percentage ?? null, ...(because ? { why: because } : {}), ...(said ? { said } : {}), ...(kind === "executor" && settings.off.length ? { off: settings.off } : {}) })}\n`,
   );
   // Logged, the name is counted from the log: the held one goes.
   dropName(name);
@@ -7780,6 +8039,7 @@ function startHere(
   return [
     `${name} ${what}.${unread}${decision.note ? ` ${decision.note}` : ""}${pastWords ? ` ${pastWords}` : ""}`,
     ...retiredWords,
+    ...(coldWords ? [coldWords] : []),
   ].join(" ");
 }
 
@@ -10658,6 +10918,54 @@ function refreshedLine() {
   }
 }
 
+/** How long a start's note of the cold chat it replaces waits for the fresh chat's first prompt. */
+const AFTER_SPAN = 2 * MINUTE;
+
+/**
+ * The start's note of the cold chat it is replacing, when `sessionId` may be
+ * the fresh chat: under two minutes old, and `sessionId` neither the cold
+ * chat nor any chat listed before the launch; else null. The start removes
+ * it once the fresh chat's state holds it.
+ */
+function pendingAfter(sessionId) {
+  const pending = readJson(files.assistantAfter());
+  if (!pending?.sessionId || sameSession(pending.sessionId, sessionId)) return null;
+  if (!(Date.now() - (pending.at || 0) < AFTER_SPAN)) return null;
+  if ((pending.before || []).some((id) => sameSession(id, sessionId))) return null;
+  return pending;
+}
+
+/**
+ * **What a chat opened in place of a cold one is told, once**
+ * (decisions.md#cold-takes-fresh): from its state's `after`, or, its first
+ * prompt coming before the start wrote that, from the start's note
+ * (`pendingAfter`); the
+ * chat it replaced, the section to read, and the end of what was said
+ * there (`lastSaid`). `after.said` is written, so it is given once; "" with
+ * none, or on any failure.
+ */
+function afterLine(sessionId) {
+  try {
+    const state = readState(sessionId);
+    let after = state.after;
+    if (!after) {
+      const pending = pendingAfter(sessionId);
+      if (!pending) return "";
+      const { at: _at, before: _before, ...rest } = pending;
+      after = rest;
+    }
+    if (after.said) return "";
+    writeJson(files.state(sessionId), { ...state, after: { ...after, said: Date.now() } });
+    const said = lastSaid(after.transcript, { chat: after.name || "Assistant" });
+    return [
+      `This chat was opened in place of ${chatWords(after)}, quiet since ${atOn(after.since)}, its cache gone cold. ${after.stopped ? "That chat was stopped." : "That chat is still running."} Read "In place of a quiet chat" in ${join(here, "..", "docs", "handing-on.md")} and do as it says. Its transcript is ${after.transcript}. The end of what was said there:`,
+      ...(said ? [said] : []),
+    ].join("\n");
+  } catch {
+    return "";
+  }
+}
+
 /**
  * The prompt of the scheduled job an assistant chat opened before 10 December
  * set itself, which the prompt hook has it delete (decisions.md#queue-check).
@@ -10767,7 +11075,14 @@ function queueCheck(at) {
   if (!under) return;
   armCheck();
   if (!faults.length) return;
-  const chat = assistantChat(live);
+  // A cold chat is replaced by a fresh one opened on the faults
+  // (decisions.md#cold-takes-fresh); none opened, it is sent them.
+  if (
+    coldOpen(live) &&
+    openedLine(start([], { agent: "assistant", message: checkMessage(faults) }))
+  )
+    return;
+  const chat = assistantChat(liveSessions({ fresh: true }) || live);
   if (chat?.address) relay(chat.address, checkMessage(faults));
 }
 
@@ -11107,7 +11422,16 @@ function hook(mode, input) {
     const prompt = String(input.prompt || "").trim();
     const heartbeat = prompt === HEARTBEAT;
     const record = readJson(files.assistant());
-    if (!heartbeat && record?.sessionId && !sameSession(record.sessionId, sessionId)) {
+    // A chat opened in place of the record's cold chat, prompted before the
+    // start wrote the record, is not an earlier chat (decisions.md#cold-takes-fresh).
+    const pending = pendingAfter(sessionId);
+    const replacing = Boolean(pending) && sameSession(pending.sessionId, record?.sessionId || "");
+    if (
+      !heartbeat &&
+      !replacing &&
+      record?.sessionId &&
+      !sameSession(record.sessionId, sessionId)
+    ) {
       const live = liveSessions();
       const open = earlierOf(sessionId, live, record);
       if (open) {
@@ -11115,9 +11439,17 @@ function hook(mode, input) {
         return;
       }
     }
+    // **A chat opened in place of a cold one is told so once**
+    // (decisions.md#cold-takes-fresh), whatever its first prompt.
+    const after = heartbeat ? "" : afterLine(sessionId);
     // The queue check's message, reaching an earlier chat, was passed on above.
-    if (isQueueCheck(prompt)) return;
-    const line = heartbeat ? HEARTBEAT_RETIRED : refreshedLine();
+    if (isQueueCheck(prompt)) {
+      if (after) hookOutput("UserPromptSubmit", after);
+      return;
+    }
+    const line = [after, heartbeat ? HEARTBEAT_RETIRED : refreshedLine()]
+      .filter(Boolean)
+      .join("\n\n");
     if (line) hookOutput("UserPromptSubmit", line);
     return;
   }
@@ -13026,7 +13358,7 @@ function relay(address, text) {
  * grow, and the listener's minute tries again. The line `plans github`
  * prints, or "" with nothing to send or no chat to send it to.
  */
-export function tellAssistant({ dry = false, live, now = Date.now() } = {}) {
+export function tellAssistant({ dry = false, live, now = Date.now(), open = start } = {}) {
   // The compact form has no queue, and a note is read only with pull requests.
   if (proj().form === "compact" || proj().land !== "pull-request") return "";
   const versions = notesWaitingNow();
@@ -13038,6 +13370,16 @@ export function tellAssistant({ dry = false, live, now = Date.now() } = {}) {
   if (!waiting.length) return "";
   const { path, mtime } = waiting[0];
   const name = chat.row.name;
+  // **A cold chat is replaced** (decisions.md#cold-takes-fresh): a fresh
+  // chat is opened on the note, which is told once the start is confirmed,
+  // as the GitHub run's own start does; none opened, the cold one is sent it.
+  if (coldOpen(live ?? liveSessions())) {
+    const said = open([path], { agent: "assistant" });
+    if (openedLine(said)) {
+      if (startedConfirmed(said)) markTold(name, now, versions);
+      return `GitHub: ${openedLine(said)}`;
+    }
+  }
   let why = "";
   if (!chat.address) why = `no address for ${name}`;
   else {
@@ -13272,7 +13614,19 @@ function giveDue(daily, now) {
   const live = liveSessions({ fresh: true });
   if (!live)
     return `Daily: claude agents could not be read; ${tried("claude agents could not be read")}.`;
-  const chat = assistantChat(live);
+  // **A cold chat is treated as none open** (decisions.md#cold-takes-fresh):
+  // a fresh chat is opened on the prompt, and the cold one is sent it only
+  // when none could be opened.
+  let chat = assistantChat(live);
+  if (chat && coldOpen(live)) {
+    const said = start([], { agent: "assistant", daily: true });
+    const opened = openedLine(said);
+    if (opened) {
+      given(opened.split(" was opened for ")[0], "opened");
+      return said;
+    }
+    chat = assistantChat(liveSessions({ fresh: true }) || live);
+  }
   if (chat) {
     const name = `${chat.row.name} [${String(chat.row.sessionId).slice(0, 8)}]`;
     const session = chat.row.sessionId;
@@ -13305,8 +13659,8 @@ function giveDue(daily, now) {
   }
   // A daily open moves no checkout: nobody is watching it (/code-review).
   const said = start([], { agent: "assistant", daily: true });
-  const opened = said.split("\n").find((line) => / was opened for /.test(line));
-  if (opened && !/ was not started: /.test(opened)) {
+  const opened = openedLine(said);
+  if (opened) {
     given(opened.split(" was opened for ")[0], "opened");
     return said;
   }

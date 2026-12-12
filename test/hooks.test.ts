@@ -124,6 +124,8 @@ import {
   cutoffEdit,
   decideEnd,
   decideWarm,
+  decideCold,
+  lastSaid,
   warmCap,
   endedEdit,
   goneEdit,
@@ -24711,6 +24713,268 @@ else if (args[0] === "-p") {
     expect(record(dir).given.at).toBe(at(30, 7, 2));
     expect(dailyTimers(dir).at(-1)).toBe(`daily at ${at(31, 7)}`);
   });
+
+  // plans/assistant-cold-takes-fresh.md: a message for a cold assistant chat opens a fresh one.
+  /** A chat of its own id, so no other case's state file is its. */
+  const coldChat = (dir: string, more: object = {}) => ({
+    ...chat(dir),
+    sessionId: `c0bea7ab-${basename(dir)}`,
+    ...more,
+  });
+  /** A project whose one chat is `row`, its last turn `minutes` ago, its transcript said. */
+  const quietProject = (front: string, minutes: number, more: object = {}) => {
+    const dir = project(front, []);
+    const row = coldChat(dir, more);
+    writeFileSync(join(dir, "rows.json"), JSON.stringify([row]));
+    const folder = join(process.env.WORKFLOW_PROJECTS as string, dir.replace(/[^a-zA-Z0-9]/g, "-"));
+    mkdirSync(folder, { recursive: true });
+    const then = Date.now() - minutes * 60_000;
+    writeFileSync(
+      join(folder, `${row.sessionId}.jsonl`),
+      [
+        { type: "user", message: { role: "user", content: "Write the brief on the daily cost." } },
+        {
+          type: "assistant",
+          timestamp: new Date(then).toISOString(),
+          message: {
+            id: "m1",
+            model: "claude-opus-5-5",
+            content: [{ type: "text", text: "I will write it once the run is in." }],
+            usage: { cache_read_input_tokens: 100_000, output_tokens: 10 },
+          },
+        },
+      ]
+        .map((one) => JSON.stringify(one))
+        .join("\n"),
+    );
+    return { dir, id: row.sessionId };
+  };
+  const launchesOf = (dir: string): string[][] =>
+    linesOf(join(dir, "launches.log")).map((line) => JSON.parse(line));
+  const freshOf = (dir: string) =>
+    JSON.parse(readFileSync(join(dir, "rows.json"), "utf8")).find((row: { sessionId: string }) =>
+      row.sessionId.startsWith("daily-opened-"),
+    )?.sessionId as string;
+  const stopsOf = (dir: string) => linesOf(join(dir, "stops.log"));
+
+  it(
+    "plans start --agent assistant opens a fresh chat in place of a cold one",
+    { timeout: 60_000 },
+    () => {
+      const { dir, id } = quietProject("", 120);
+      const said = queue(dir, ["start", "--agent", "assistant"], Date.now());
+      const launches = launchesOf(dir);
+      expect(launches).toHaveLength(1);
+      expect(launches[0]).not.toContain("--resume");
+      const fresh = freshOf(dir);
+      expect(
+        JSON.parse(readFileSync(join(dir, ".claude", "assistant.json"), "utf8")).sessionId,
+      ).toBe(fresh);
+      expect(stopsOf(dir)).toContain(id);
+      const stopped = `Runs Assistant [${id.slice(0, 8)}] was stopped: quiet since `;
+      expect(said).toContain("Runs Assistant was opened for Javi.");
+      expect(said).toContain(stopped);
+      expect(said).toContain(
+        ", so its cache has gone cold, and writing its context again costs more than a fresh chat.",
+      );
+      const starts = linesOf(join(dir, "starts.log")).map((line) => JSON.parse(line));
+      expect(starts.at(-1)).toMatchObject({ name: "Runs Assistant", id: fresh, for: "Javi" });
+      expect(starts.at(-1).why).toContain(stopped);
+      expect(queue(dir, ["list"], Date.now())).toContain(
+        `Last fresh assistant: Runs Assistant [${fresh.slice(0, 8)}] at `,
+      );
+      expect(queue(dir, ["list"], Date.now())).toMatch(
+        new RegExp(
+          `, opened for Javi; Runs Assistant \\[${id.slice(0, 8)}\\] was stopped: quiet since `,
+        ),
+      );
+      const state = JSON.parse(readFileSync(stateFile(fresh), "utf8"));
+      expect(state.after).toMatchObject({ sessionId: id, name: "Runs Assistant", stopped: true });
+      expect(existsSync(join(dir, ".claude", "assistant.after.json"))).toBe(false);
+      rmSync(stateFile(fresh), { force: true });
+      rmSync(stateFile(id), { force: true });
+    },
+  );
+
+  it(
+    "plans start --agent assistant names a warm chat, and a cold one when no chat can be started",
+    { timeout: 60_000 },
+    () => {
+      const warm = quietProject("", 10);
+      expect(queue(warm.dir, ["start", "--agent", "assistant"], Date.now())).toContain(
+        `Runs Assistant [${warm.id.slice(0, 8)}] is open: send it the message.`,
+      );
+      expect(launchesOf(warm.dir)).toHaveLength(0);
+      const cold = quietProject("", 120);
+      queue(cold.dir, ["pause"], Date.now());
+      expect(queue(cold.dir, ["start", "--agent", "assistant"], Date.now())).toContain(
+        `Runs Assistant [${cold.id.slice(0, 8)}] is open: send it the message.`,
+      );
+      expect(launchesOf(cold.dir)).toHaveLength(0);
+      expect(stopsOf(cold.dir)).not.toContain(cold.id);
+    },
+  );
+
+  it("the daily prompt opens a fresh chat in place of a cold one", { timeout: 60_000 }, () => {
+    const { dir, id } = quietProject("daily: /file-reports\n", 120);
+    queue(dir, ["daily"], at(29, 9));
+    const launches = launchesOf(dir);
+    expect(launches).toHaveLength(1);
+    expect(launches[0].at(-1)).toBe("Daily: .claude/workflow.md.");
+    expect(record(dir).given).toEqual({ at: at(29, 9), to: "Runs Assistant", how: "opened" });
+    expect(sent(dir)).toHaveLength(0);
+    expect(stopsOf(dir)).toContain(id);
+    rmSync(stateFile(freshOf(dir)), { force: true });
+    rmSync(stateFile(id), { force: true });
+  });
+
+  it("a cold chat opened outside the queue is left running", { timeout: 60_000 }, () => {
+    const { dir, id } = quietProject("", 120, { kind: "interactive" });
+    const said = queue(dir, ["start", "--agent", "assistant"], Date.now());
+    expect(launchesOf(dir)).toHaveLength(1);
+    expect(stopsOf(dir)).not.toContain(id);
+    expect(said).toContain(
+      `Runs Assistant [${id.slice(0, 8)}] is sent no more of the queue's messages: quiet since `,
+    );
+    expect(said).toContain("The queue stops only chats it started, so this one is left running.");
+    expect(said).not.toContain("was stopped");
+    const fresh = freshOf(dir);
+    expect(JSON.parse(readFileSync(stateFile(fresh), "utf8")).after.stopped).toBe(false);
+    rmSync(stateFile(fresh), { force: true });
+  });
+
+  it(
+    "a note, a queue check, the token review and the twins' line open a fresh chat in place of a cold one",
+    { timeout: 180_000 },
+    () => {
+      const opened = (dir: string, id: string) => {
+        expect(sent(dir), dir).toHaveLength(0);
+        expect(stopsOf(dir), dir).toContain(id);
+        const launches = launchesOf(dir);
+        expect(launches, dir).toHaveLength(1);
+        rmSync(stateFile(freshOf(dir)), { force: true });
+        rmSync(stateFile(id), { force: true });
+        return launches[0].at(-1) as string;
+      };
+      // A note waiting, at the minute's send.
+      const note = quietProject("land: pull-request\n", 120);
+      mkdirSync(join(note.dir, "plans", "github"), { recursive: true });
+      writeFileSync(
+        join(note.dir, "plans", "github", "7.md"),
+        "# GitHub #7: T\n\nfailed, 10 December 2026 15:00, Checks run 1 on 4f1c2b9a: https://github.com/o/r/actions/runs/1\n\n",
+      );
+      queue(note.dir, ["github", "--inbox"], Date.now());
+      expect(opened(note.dir, note.id)).toBe("GitHub: plans/github/7.md.");
+      // A queue check finding a building plan's executor gone.
+      const check = quietProject("", 120);
+      const gone = `0e000000-${basename(check.dir)}`;
+      writeFileSync(
+        join(check.dir, "rows.json"),
+        JSON.stringify([
+          coldChat(check.dir),
+          { sessionId: gone, name: "Runs Executor 1", kind: "background", cwd: check.dir },
+        ]),
+      );
+      writeFileSync(
+        join(check.dir, "plans", "building.md"),
+        `# A plan\n\nPlan only, 10 December 2026, for Javi; the executor builds it.\n\n## Building, 10 December 2026, session ${gone}\n`,
+      );
+      const due = Date.now() - 1;
+      writeFileSync(
+        join(check.dir, ".claude", "assistant.check.json"),
+        JSON.stringify({ pid: null, at: due }),
+      );
+      queue(check.dir, ["check", "--timer", String(due)], Date.now(), {
+        WORKFLOW_CHECK_LOG: join(check.dir, "check.log"),
+      });
+      expect(opened(check.dir, check.id)).toMatch(/^Queue check, for the assistant: /);
+      // The token review with a new flag.
+      const tokens = quietProject("", 120);
+      const folder = join(
+        process.env.WORKFLOW_PROJECTS as string,
+        tokens.dir.replace(/[^a-zA-Z0-9]/g, "-"),
+      );
+      const turn = (n: number) =>
+        JSON.stringify({
+          type: "assistant",
+          timestamp: new Date(2026, 10, 25, 10, n).toISOString(),
+          message: {
+            id: `m25-${n}`,
+            model: "claude-opus-5-5",
+            usage: { cache_creation_input_tokens: 1000 },
+            content: [{ type: "tool_use", id: `t25-${n}`, name: "Read", input: {} }],
+          },
+        });
+      writeFileSync(
+        join(folder, "ex-25.jsonl"),
+        [
+          JSON.stringify({ type: "agent-setting", agentSetting: "workflow:executor" }),
+          turn(1),
+          turn(2),
+        ].join("\n"),
+      );
+      const file = join(tokens.dir, ".claude", "tokens.json");
+      writeFileSync(file, JSON.stringify({ at: at(21, 9), reviews: [] }));
+      queue(tokens.dir, ["cost", "--summary"], at(29, 9));
+      expect(opened(tokens.dir, tokens.id)).toMatch(/^Tokens: plans tokens\./);
+      expect(JSON.parse(readFileSync(file, "utf8")).told).toBe(true);
+      // The twins' line, once both are planned.
+      const twins = quietProject("", 120);
+      const twin = (name: string, other: string) =>
+        writeFileSync(
+          join(twins.dir, "plans", `${name}.md`),
+          `# Tw\n\nPlan only, 5 December 2026, for Javi; the executor builds it.\n\nTwin: plans/${other}.md, planned apart.\n\n## What was asked\n\nX.\n`,
+        );
+      twin("tw-a", "tw-b");
+      twin("tw-b", "tw-a");
+      queue(twins.dir, ["start", "plans/tw-b.md"], Date.now());
+      expect(opened(twins.dir, twins.id)).toBe(
+        "Twins: plans/tw-a.md and plans/tw-b.md are both written and wait for Javi to choose the one to build.",
+      );
+    },
+  );
+
+  it("a chat opened in place of a quiet one is told so once", { timeout: 60_000 }, () => {
+    const { dir, id } = quietProject("", 120);
+    const fresh = `f7e5a000-${basename(dir)}`;
+    writeFileSync(join(dir, ".claude", "assistant.json"), JSON.stringify({ sessionId: fresh }));
+    const transcript = join(
+      process.env.WORKFLOW_PROJECTS as string,
+      dir.replace(/[^a-zA-Z0-9]/g, "-"),
+      `${id}.jsonl`,
+    );
+    const since = new Date(2026, 11, 12, 13, 5).getTime();
+    writeFileSync(
+      stateFile(fresh),
+      JSON.stringify({
+        agent: "assistant",
+        after: { sessionId: id, name: "Runs Assistant", since, transcript, stopped: true },
+      }),
+    );
+    const prompt = () => {
+      const out = queue(dir, ["prompt"], Date.now(), {
+        INPUT: JSON.stringify({
+          session_id: fresh,
+          agent_type: "workflow:assistant",
+          prompt: "Daily: .claude/workflow.md.",
+          hook_event_name: "UserPromptSubmit",
+        }),
+      });
+      return out ? JSON.parse(out).hookSpecificOutput?.additionalContext || "" : "";
+    };
+    try {
+      expect(prompt()).toBe(
+        [
+          `This chat was opened in place of Runs Assistant [${id.slice(0, 8)}], quiet since 13:05 on 12 December, its cache gone cold. That chat was stopped. Read "In place of a quiet chat" in ${join(here, "..", "docs", "handing-on.md")} and do as it says. Its transcript is ${transcript}. The end of what was said there:`,
+          "Javi: Write the brief on the daily cost.",
+          "Runs Assistant: I will write it once the run is in.",
+        ].join("\n"),
+      );
+      expect(prompt()).not.toContain("This chat was opened in place of");
+    } finally {
+      rmSync(stateFile(fresh), { force: true });
+    }
+  });
 });
 
 /** plans/fewer-paid-pauses.md: a chat waiting in the middle of its work is kept warm. */
@@ -25406,5 +25670,101 @@ describe("plans reviews", () => {
     const flag = reviews(dir, ["HEAD", path, "--dry"]);
     expect(flag.status).toBe(2);
     expect(flag.stderr.split("\n")[0]).toBe('plans: unknown option "--dry"');
+  });
+});
+
+/** plans/assistant-cold-takes-fresh.md: the check, what the fresh chat is told and what plans says. */
+describe("a cold assistant chat is replaced", () => {
+  const MIN = 60_000;
+  it("an assistant chat is cold when idle and quiet past the cache's hour", () => {
+    const now = Date.now();
+    const row = { kind: "background", pid: 1, state: "done", status: "idle" };
+    const usage = (minutes: number) => ({ context: 100_000, at: now - minutes * MIN });
+    expect(decideCold({ row, usage: usage(56), now })).toEqual({
+      cold: true,
+      since: now - 56 * MIN,
+    });
+    expect(decideCold({ row, usage: usage(54), now })).toEqual({
+      cold: false,
+      why: "its cache is warm",
+    });
+    expect(decideCold({ row: { ...row, status: "busy" }, usage: usage(56), now })).toEqual({
+      cold: false,
+      why: "it is busy",
+    });
+    expect(decideCold({ row: { ...row, status: "waiting" }, usage: usage(56), now }).cold).toBe(
+      false,
+    );
+    expect(decideCold({ row, usage: null, now })).toEqual({
+      cold: false,
+      why: "its last turn could not be read",
+    });
+    expect(decideCold({ row: { kind: "background" }, usage: usage(56), now })).toEqual({
+      cold: false,
+      why: "it has no process",
+    });
+  });
+
+  it("the end of what was said leaves out tool calls", () => {
+    const dir = mkdtempSync(join(tmpdir(), "said-"));
+    const file = join(dir, "t.jsonl");
+    const entry = (type: string, content: unknown, more: object = {}) =>
+      JSON.stringify({ type, message: { role: type, content }, ...more });
+    try {
+      writeFileSync(
+        file,
+        [
+          entry("user", "First words, dropped past the eighth."),
+          entry("assistant", [{ type: "text", text: "Read." }]),
+          entry("assistant", [{ type: "tool_use", id: "t1", name: "Read", input: {} }]),
+          entry("user", [{ type: "tool_result", tool_use_id: "t1", content: "the file" }]),
+          entry("user", "A subagent's prompt.", { isSidechain: true }),
+          entry("user", "Caveat: Claude Code's own.", { isMeta: true }),
+          entry("user", `Another Claude session sent a message:\n${KEEP_WARM.join("\n")}`),
+          entry(
+            "user",
+            '<cross-session-message from="uds:/tmp/x.sock" from-name="Runs Executor 1">\nBuilt: plans/q.md.\n</cross-session-message>',
+          ),
+          entry("user", "x".repeat(600)),
+          entry("assistant", [{ type: "text", text: "Two." }]),
+          entry("user", "Three."),
+          entry("assistant", [{ type: "text", text: "Four." }]),
+          entry("user", "Five."),
+          entry("assistant", [
+            { type: "text", text: "Six," },
+            { type: "tool_use", id: "t2", name: "Bash", input: {} },
+            { type: "text", text: "and more." },
+          ]),
+          "{ not json",
+        ].join("\n"),
+      );
+      expect(lastSaid(file, { chat: "Runs Assistant", who: "Javi" }).split("\n")).toEqual([
+        "Runs Assistant: Read.",
+        "Runs Executor 1: Built: plans/q.md.",
+        `Javi: ${"x".repeat(500)}…`,
+        "Runs Assistant: Two.",
+        "Javi: Three.",
+        "Runs Assistant: Four.",
+        "Javi: Five.",
+        "Runs Assistant: Six, and more.",
+      ]);
+      expect(lastSaid(join(dir, "none.jsonl"))).toBe("");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("plans says why the last fresh assistant chat started", () => {
+    const at = new Date(2026, 11, 12, 9, 2).getTime();
+    const why =
+      "Runs Assistant [c0bea7ab] was stopped: quiet since 07:40 on 12 December, so its cache has gone cold, and writing its context again costs more than a fresh chat.";
+    const log = [
+      { at: at - MIN, name: "Runs Assistant", paths: [], for: "Javi" },
+      { at, name: "Runs Assistant", id: "f7e5a0001234", paths: [], for: "the daily prompt", why },
+      { at, name: "Other Assistant", id: "aaaaaaaa", paths: [], for: "Javi", why },
+    ];
+    expect(lastFreshLines(log, "Runs")).toEqual([
+      `Last fresh assistant: Runs Assistant [f7e5a000] at 09:02 on 12 December, opened for the daily prompt; ${why}`,
+    ]);
   });
 });

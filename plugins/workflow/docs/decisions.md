@@ -366,13 +366,19 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
     is confirmed in the planner's chat.~~ (Javi, 24 November) He speaks
     in one chat (`one-chat`).
 - `handed-to-the-assistant` **Every worker's message for the owner goes
-  to this project's assistant chat on this machine, opened when there is
-  none: a planner's question and plan, every built plan, his words
-  passed on.** (Javi, 24 November, `one-chat`) Four
+  to this project's assistant chat on this machine, the one `plans start
+  --agent assistant` names, opened when there is none or the open one
+  is cold: a planner's question and plan, every built plan, his words
+  passed on.** (Javi, 24 November, `one-chat`; the cold chat, 12
+  December, `cold-takes-fresh`) Four
   follow-ups and several decisions went into a final message nobody
   acted on once the to-do page was gone; now no worker's final message
   is written for him. plans/agents-pass-messages-directly.md,
-  plans/executor-never-waits.md, plans/one-assistant-chat.md.
+  plans/executor-never-waits.md, plans/one-assistant-chat.md,
+  plans/assistant-cold-takes-fresh.md.
+  - ~~Every worker's message for the owner goes to this project's
+    assistant chat on this machine, opened when there is none.~~ (Javi,
+    24 November)
   - ~~Only a plan with items or a decision taken goes, as `Follow-ups
     ready: <path>.`~~ (Javi, 24 November) Every built plan goes, as
     `Built: <path>.`, since the assistant tells him each (`one-chat`).
@@ -1544,6 +1550,30 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
     are sent a message fifty minutes after they go quiet, until those
     turns have cost half of what writing the context again would.~~
     (Javi, 3 December)
+- `cold-takes-fresh` **A message for an assistant chat that has gone
+  cold opens a fresh chat in its place: the sender asks `plans start
+  --agent assistant`, which names a warm chat and replaces a cold,
+  idle one.** (Javi, 12 December) A project's daily prompt reached a
+  chat a day long and an hour quiet, and its whole context was written
+  again for one short task: at Opus 5.5's prices in `scripts/cost.mjs`,
+  250k tokens cost $2.00 to write and a fresh chat's start of about
+  40k costs $0.32. He chose the simple rule, cold means new, with no
+  measure of what the old chat holds. Cold is the reading `plans`
+  prints, a last turn more than 55 minutes old; one that cannot be
+  read is warm. The sender decides, since a chat already open keeps
+  the hooks it started with. The old chat is stopped only once the
+  fresh one is confirmed (`one-chat`), one the queue did not start is
+  left running and sent no more of its messages, a chat with a
+  question open is left, and the fresh chat is given the last eight
+  messages said in the old one, which the queue reads from its
+  transcript with no model call. His own message in a cold chat still
+  pays (`kept-warm`). plans/assistant-cold-takes-fresh.md.
+- `another-projects-chat` **A chat of another project reaches a
+  project's assistant chat by that project's own start command, run in
+  its checkout, and tells its owner when it cannot.** (Javi, 12
+  December) A message for a project with no assistant chat open waited
+  a day in the sender's chat, and nobody was told.
+  plans/assistant-cold-takes-fresh.md.
 - `queue-check` **The queue looks for its own faults every half
   hour while work is under way, outside any chat, and the assistant
   chat is sent a message only for a fault.** (Javi, 10 December)

@@ -208,9 +208,7 @@ start, whose line "Built" gives.
   ```
 
   What waits on the owner names each item a result review left `as the
-  plan says`. To this project's `<Project> Assistant` on this machine by
-  `ListAgents`; with none, `plans start --agent assistant
-  plans/<x>.md` opens it, or names the one open, and the message goes
-  to it.
+  plan says`. The message goes to the chat that `plans start --agent
+  assistant plans/<x>.md` names or opens.
 - **The final message** is the record, two lines: what was pushed, and
   how the plan was handed on.

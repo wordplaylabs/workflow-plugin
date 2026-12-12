@@ -694,7 +694,17 @@ describe("the plugin's queue in any project", () => {
     expect(assistant).toContain("Change from ${user_config.owner}: plans/<x>.md.");
     expect(assistant).not.toContain("Change from Javi");
     // plans/agent-files-length.md: the executor's After is push.md's.
-    expect(text("docs/push.md")).toContain("`<Project> Assistant` on this machine by `ListAgents`");
+    // plans/assistant-cold-takes-fresh.md: a worker asks the start which chat to send to.
+    expect(text("docs/push.md")).toContain(
+      "The message goes to the chat that `plans start --agent assistant plans/<x>.md` names or opens.",
+    );
+    expect(planner).toContain(
+      "Then one message to the chat that `plans start --agent assistant` names or opens:",
+    );
+    expect(planner).not.toContain("by `ListAgents`");
+    expect(text("docs/workflow.md")).toContain(
+      "him: `plans start --agent assistant [<path>]` (the path of the plan or brief the message is about), run first, names the chat to send to: the open one, or one it opens when none is open or the open one is cold;",
+    );
     const doc = text("docs/workflow.md");
     expect(doc).toContain("What he writes in a worker's chat is passed on");
     expect(doc).toContain("Handed to the assistant");
@@ -5154,7 +5164,7 @@ describe("a waiting chat is kept warm", () => {
       "A chat in the middle of its work is kept warm, its prompt cache kept from expiring: an executor with its build under way, and the open assistant chat while a plan, a brief or a note from GitHub waits or is worked on, are each sent, once quiet fifty minutes, `Keeping this chat warm: nothing for a person to do.` with a line saying why.",
       "The messages stop once those sent in a row have cost half of one such rewrite of the whole context (20 messages on Opus 5.5), and start again after the chat takes a turn of another kind.",
       "A planner, a finished executor (one with no build under way), the assistant chat with nothing waiting or worked on, and any chat with a question open are sent none.",
-      "The assistant chat then goes cold after its hour, and the owner's next message there pays to write its context again.",
+      "The assistant chat then goes cold after its hour, and the owner's next message there pays to write its context again; a message from the queue or a worker opens a fresh chat in its place instead (decisions.md#cold-takes-fresh).",
       "The assistant chat's auto-compact window is worked out from its own compactions once five are measured.",
       "An open assistant chat whose window is under four fifths of the window worked out is replaced by a copy with the new window.",
       'a chat in the middle of its work is kept warm instead ("A chat is kept while it is cheaper than a fresh one").',
@@ -5200,7 +5210,7 @@ describe("one assistant chat is open, compacted where it is", () => {
     );
     expect(assistant).toContain("3. **One chat is open.** Opened on");
     expect(assistant).toContain(
-      "On a prompt's line that another chat is the open assistant chat, do what the line says and nothing else; the queue stops this chat then. `plans end <id> --now` ends one ${user_config.owner} names.",
+      "On a prompt's line that another chat is the open assistant chat, do what the line says and nothing else; the queue stops this chat then. On one that this chat replaced a quiet one, read the section it names.",
     );
     const decisions = read("docs/decisions.md");
     expect(decisions).toContain(
@@ -5685,7 +5695,7 @@ describe("the daily prompt in the docs", () => {
   it("the handbook, the catalogue, the step file and the agent file hold it", () => {
     const handbook = docs("docs/workflow.md");
     expect(handbook).toContain(
-      "**A daily prompt is the queue's, never a chat's.** The project file's `daily` key names a prompt, and the queue gives it to the open assistant chat once a day, at 07:00 by the machine's clock or the key's `at`, opening the chat when none is open: `Daily: .claude/workflow.md.`,",
+      "**A daily prompt is the queue's, never a chat's.** The project file's `daily` key names a prompt, and the queue gives it to the open assistant chat once a day, at 07:00 by the machine's clock or the key's `at`, opening the chat when none is open or the open one is cold: `Daily: .claude/workflow.md.`,",
     );
     expect(handbook).toContain(
       "A scheduled prompt a chat keeps ends with that chat, so nothing that must run every day is one. (decisions.md#daily-prompt)",

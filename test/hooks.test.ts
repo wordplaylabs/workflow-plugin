@@ -122,6 +122,7 @@ import {
   statusOf,
   versionLine,
   cutoffEdit,
+  closeRecord,
   decideEnd,
   decideWarm,
   decideCold,
@@ -1562,6 +1563,37 @@ describe("plan-queue", () => {
       ).toMatchObject({ refuse: true, runId: "21@0badc0de" });
     });
 
+    // plans/executor-retired-before-deploy-check.md, part 3.
+    it("refuses the stop once on a record staged and not committed", () => {
+      const words = (paths: string) =>
+        `The record of a built plan is staged in this worktree and not committed: ${paths}. Commit it as "<topic>: Built" with the session's attribution and push it, as "After" in the plugin's docs/push.md says; then stop.`;
+      expect(decideStop({ staged: ["plans/a.md"] })).toEqual({
+        refuse: true,
+        told: ["staged:plans/a.md"],
+        reason: words("plans/a.md"),
+      });
+      // Told once: the next stop goes on as it would.
+      expect(decideStop({ staged: ["plans/a.md"], told: ["staged:plans/a.md"] })).toBeNull();
+      expect(
+        decideStop({
+          staged: ["plans/a.md"],
+          told: ["staged:plans/a.md"],
+          waiting: [plan("plans/b.md")],
+        }),
+      ).toMatchObject({ refuse: true, told: ["plans/b.md"] });
+      // A plan still in hand: its stop is not this one's.
+      expect(decideStop({ staged: ["plans/a.md"], current: plan("plans/a.md") })).toBeNull();
+      const seven = [..."abcdefg"].map((x) => `plans/${x}.md`);
+      expect(decideStop({ staged: seven })).toMatchObject({
+        told: seven.map((path) => `staged:${path}`),
+        reason: words("plans/a.md, plans/b.md, plans/c.md, plans/d.md, plans/e.md and 2 more"),
+      });
+      // Once per record: b, staged after a was told, is refused once in its turn (Codex C6).
+      expect(
+        decideStop({ staged: ["plans/a.md", "plans/b.md"], told: ["staged:plans/a.md"] }),
+      ).toMatchObject({ refuse: true, told: ["staged:plans/b.md"] });
+    });
+
     // plans/simpler-agents.md, part 3: the state and the facts, no landing steps.
     it("names the waiting plan and no landing steps to an executor taking more", () => {
       const waiting = [plan("plans/a.md")];
@@ -2131,6 +2163,31 @@ describe("plan-queue", () => {
     expect(allowedWhileLocked("plans --all")).toBe(true);
     expect(allowedWhileLocked("plans start")).toBe(false);
     expect(allowedWhileLocked("npm run build")).toBe(false);
+  });
+
+  // plans/executor-retired-before-deploy-check.md, part 4: a session that
+  // ends while it waits on its deploy leaves a plan the next one finishes.
+  it("a hand-over names the commit a draft of Built gives", () => {
+    const text = (record: string) =>
+      `${header("15 December 2026")}## Building, 15 December 2026, session abc\n\n## What was asked\n\n## Draft of "Built", 15 December 2026\n\n${record}\n`;
+    const options = { sessionId: "abc", branch: "queue", day: "15 December 2026" };
+    const out = cutoffEdit(text("Pushed to test as commit 1A2B3C4D5E."), options);
+    expect(out).toContain(
+      "Read the branch's commits and the task list's state in the final messages above.\n\nThe draft of \"Built\" names commit 1a2b3c4d. When a remote branch holds it (git branch -r --contains 1a2b3c4d), the plan's work is pushed: go on from \"After\" in the plugin's docs/push.md, with the project file's After the push, the draft's missing lines and plans add.\n\n## What was asked",
+    );
+    expect(stateOf(out)).toMatchObject({ state: "handed" });
+    expect(out.match(/names commit/g)).toHaveLength(1);
+    // No commit named: no such paragraph, by every hand-over.
+    const none = text("Pushed to test as commit @@SHA@@.");
+    expect(cutoffEdit(none, options)).not.toContain("names commit");
+    // A loose hash, such as the base the work was rebased on, is no commit of the draft's.
+    expect(
+      cutoffEdit(text("Rebased on 1a2b3c4d5; pushed to test as commit @@SHA@@."), options),
+    ).not.toContain("names commit");
+    expect(goneEdit(none, options)).not.toContain("names commit");
+    expect(goneEdit(text("Pushed to test as commit 1a2b3c4d."), options)).toContain(
+      'The draft of "Built" names commit 1a2b3c4d.',
+    );
   });
 
   it("hands a cut-off plan over in place of its Building line, at the window's reset", () => {
@@ -19615,6 +19672,253 @@ describe("an executor builds in its own worktree", () => {
       expect(g(one.tree, "show", "HEAD:plans/x.md")).toBe("# X\n\nMine.");
       expect(g(one.tree, "show", "HEAD~1:plans/x.md")).toBe("# X\n\nTheirs.");
       expect(porcelain(one.tree)).toBe("");
+    },
+  );
+
+  // plans/executor-retired-before-deploy-check.md: the executor writes its
+  // record under the draft heading, its Building line standing, and plans add
+  // closes it once it holds what the project's After the push showed.
+  /** A plan whose record is a draft: `body` under the draft heading, `taking` above the header. */
+  const recorded = (
+    body: string,
+    taking = "## Building, 15 December 2026, session e0000000-0000-4000-8000-000000000001\n\n",
+  ) =>
+    `# X\n\n${taking}Plan only, 15 December 2026, for Javi.\n\n## What was asked\n\nA thing.\n\n## Draft of "Built", 15 December 2026\n\n${body}`;
+  const notClosed = {
+    after: (x: string) =>
+      `Not closed: the draft of "Built" in plans/${x}.md has no line beginning "After the push:". Do what the project file's After the push asks, write the line with what each check showed, or "After the push: nothing to check.", then run plans add again.`,
+    placeholder: (x: string) =>
+      `Not closed: the draft of "Built" in plans/${x}.md still holds a placeholder (@@…@@) and names no commit after the word "commit" and no pull request. Fill it in, then run plans add again.`,
+    both: (x: string) =>
+      `Not closed: plans/${x}.md has a "Built" section and a draft of one. Keep one, then run plans add again.`,
+  };
+
+  it("plans add leaves a draft it cannot close, and says why", { timeout: 30_000 }, () => {
+    const one = keep(checkout("Close"));
+    one.queue(["start"]);
+    const plan = join(one.dir, "plans", "x.md");
+    const other = join(one.dir, "plans", "y.md");
+    const refused = (text: string, said: string, also: string[] = []) => {
+      writeFileSync(plan, text);
+      // A plan that closes named first: still left as it read.
+      expect(add(one, one.tree, ...also, "plans/x.md")).toEqual({ said, status: 1 });
+      expect(readFileSync(plan, "utf8")).toBe(text);
+      expect(g(one.tree, "diff", "--cached", "--name-only")).toBe("");
+    };
+    refused(
+      recorded("Pushed to test as commit 1a2b3c4d.\n\nUsage: 1 session.\n"),
+      notClosed.after("x"),
+    );
+    refused(
+      recorded("Pushed to test as commit @@SHA@@.\n\nAfter the push: nothing to check.\n"),
+      notClosed.placeholder("x"),
+    );
+    // A lead-in with no check after it says nothing (Codex C1).
+    refused(
+      recorded("Pushed to test as commit 1a2b3c4d.\n\nAfter the push: \n"),
+      notClosed.after("x"),
+    );
+    refused(
+      `${recorded("Pushed to test as commit 1a2b3c4d.\n\nAfter the push: nothing to check.\n")}\n## Built, 15 December 2026\n\nPushed to test as commit 1a2b3c4d.\n`,
+      notClosed.both("x"),
+    );
+    // Every named plan's record or none: y closes, x does not, so y is left as it read.
+    const closable = recorded(
+      "Pushed to test as commit 1a2b3c4d.\n\nAfter the push: nothing to check.\n",
+    );
+    writeFileSync(other, closable);
+    refused(recorded("Pushed to test as commit 1a2b3c4d.\n"), notClosed.after("x"), ["plans/y.md"]);
+    expect(readFileSync(other, "utf8")).toBe(closable);
+    // A draft shown in a fenced block is no record: a plan with "Built" is staged as before.
+    const shown = `# X\n\nPlan only, 15 December 2026, for Javi.\n\n\`\`\`\n## Draft of "Built", 15 December 2026\n\`\`\`\n\n## Built, 15 December 2026\n\nPushed to test as commit 1a2b3c4d.\n`;
+    writeFileSync(plan, shown);
+    expect(add(one, one.tree, "plans/x.md")).toEqual({
+      said: "Staged from the checkout: plans/x.md; commit them.",
+      status: 0,
+    });
+    expect(readFileSync(plan, "utf8")).toBe(shown);
+  });
+
+  it("plans add closes a record where plans/ is not kept in git", { timeout: 30_000 }, () => {
+    const plain = checkout("Plain");
+    plain.queue(["start"]);
+    const plan = join(plain.dir, "plans", "x.md");
+    // A resumed plan: its Resumed heading is never taken out.
+    const resumed =
+      "## Resumed, 15 December 2026, session e0000000-0000-4000-8000-000000000002, at step 4\n\n";
+    writeFileSync(
+      plan,
+      recorded(
+        "Pushed to test as commit 1a2b3c4d.\n\nAfter the push: the service answers 200.\n\nUsage: 1 session.\n",
+        `## Building, 15 December 2026, session e0000000-0000-4000-8000-000000000002\n\n${resumed}`,
+      ),
+    );
+    expect(add(plain, plain.tree, "plans/x.md")).toEqual({
+      said: "Closed the record of plans/x.md. plans/ is not kept in git here: nothing to stage.",
+      status: 0,
+    });
+    const closed = readFileSync(plan, "utf8");
+    expect(closed).toBe(
+      recorded(
+        "Pushed to test as commit 1a2b3c4d.\n\nAfter the push: the service answers 200.\n\nUsage: 1 session.\n",
+        resumed,
+      ).replace('## Draft of "Built", 15 December 2026', "## Built, 15 December 2026"),
+    );
+    expect(stateOf(closed).state).toBe("built");
+    // A Building line shown in a fenced block is left as written (/code-review).
+    const fenced = recorded(
+      "Pushed to test as commit 1a2b3c4d.\n\nAfter the push: nothing to check.\n",
+      "```\n## Building, 1 December 2026, session example\n```\n\n## Building, 15 December 2026, session e0000000-0000-4000-8000-000000000002\n\n",
+    );
+    expect(closeRecord(fenced)!.text).toBe(
+      fenced
+        .replace(
+          "## Building, 15 December 2026, session e0000000-0000-4000-8000-000000000002\n\n",
+          "",
+        )
+        .replace('## Draft of "Built"', "## Built"),
+    );
+    // Closed, it is a Built to stage: nothing more to close.
+    expect(add(plain, plain.tree, "plans/x.md")).toEqual({
+      said: "plans/ is not kept in git here: nothing to stage.",
+      status: 0,
+    });
+  });
+
+  it("in the middle of a rebase plans add stages a draft as it reads", { timeout: 30_000 }, () => {
+    const one = keep(checkout("Rebasing"));
+    one.queue(["start"]);
+    const plan = join(one.dir, "plans", "x.md");
+    g(one.tree, "switch", "-q", "-c", "work");
+    writeFileSync(plan, "# X\n\nMine.\n");
+    add(one, one.tree, "plans/x.md");
+    g(one.tree, "commit", "-q", "-m", "x: mine");
+    const other = join(temp("tree-other-"), "other");
+    g(one.dir, "worktree", "add", "-q", "--detach", other, "origin/test");
+    writeFileSync(join(other, "plans", "x.md"), "# X\n\nTheirs.\n");
+    g(other, "commit", "-q", "-am", "x: theirs");
+    g(one.dir, "update-ref", "refs/remotes/origin/test", g(other, "rev-parse", "HEAD"));
+    g(one.dir, "worktree", "remove", "--force", other);
+    expect(() => g(one.tree, "rebase", "origin/test")).toThrow();
+    const draft = recorded(
+      "Pushed to test as commit 1a2b3c4d.\n\nAfter the push: nothing to check.\n",
+    );
+    writeFileSync(plan, draft);
+    expect(add(one, one.tree, "plans/x.md")).toEqual({
+      said: "Staged from the checkout: plans/x.md; commit them.",
+      status: 0,
+    });
+    expect(readFileSync(plan, "utf8")).toBe(draft);
+    g(one.tree, "-c", "core.editor=true", "rebase", "--continue");
+    expect(g(one.tree, "show", "HEAD:plans/x.md")).toBe(draft.trim());
+  });
+
+  // Done when 1 to 5: Executors 37, 44 and 45 of a project pushed, wrote
+  // "Built" with the deploy still running and were retired at that stop.
+  it(
+    "an executor waiting on its deploy keeps its plan until plans add closes the record",
+    { timeout: 60_000 },
+    () => {
+      const one = keep(checkout("Deploy"));
+      writeFileSync(
+        join(one.dir, "plans", "x.md"),
+        "# X\n\nPlan only, 24 November 2026, for Javi.\n\n## Built, 24 November 2026\n\nPushed to test as commit 0123abcd.\n",
+      );
+      writeFileSync(
+        join(one.dir, "plans", "a.md"),
+        "# A\n\nPlan only, 15 December 2026, for Javi.\n",
+      );
+      writeFileSync(
+        join(one.dir, "plans", "b.md"),
+        "# B\n\nPlan only, 15 December 2026, for Javi; it rests on plans/a.md.\n",
+      );
+      expect(one.queue(["start", "plans/a.md"])).toContain("was started on: plans/a.md");
+      const [row] = JSON.parse(readFileSync(one.rows, "utf8"));
+      const id = row.sessionId;
+      g(one.tree, "switch", "-q", "-c", "a-work");
+      writeFileSync(join(one.tree, "a.js"), "1\n");
+      g(one.tree, "add", "a.js");
+      g(one.tree, "commit", "-q", "-m", "a: the work");
+      const sha = g(one.tree, "rev-parse", "--short=8", "HEAD");
+      const plan = join(one.dir, "plans", "a.md");
+      const draft = `# A\n\n## Building, 15 December 2026, session ${id}\n\nPlan only, 15 December 2026, for Javi.\n\n## Draft of "Built", ${today()}\n\nPushed to test as commit ${sha}.\n\nUsage: 1 session.\n`;
+      writeFileSync(plan, draft);
+      const transcript = join(one.dir, "deploy.jsonl");
+      writeFileSync(
+        transcript,
+        `${JSON.stringify({
+          type: "assistant",
+          timestamp: new Date().toISOString(),
+          message: { usage: { input_tokens: 10, cache_read_input_tokens: 470_000 } },
+        })}\n`,
+      );
+      writeFileSync(stateFile(id), JSON.stringify({ agent: "executor" }));
+      const stop = () =>
+        one.queue(["stop"], {
+          session_id: id,
+          agent_type: "executor",
+          cwd: one.tree,
+          transcript_path: transcript,
+        });
+      const rows = () => JSON.parse(readFileSync(one.rows, "utf8"));
+      try {
+        // 1. Pushed, the record a draft, the turn ended: kept, nobody started.
+        expect(stop()).toBe("");
+        expect(rows()).toHaveLength(1);
+        expect(JSON.parse(readFileSync(stateFile(id), "utf8")).retired).not.toBe(true);
+        // 2. No After the push line: not closed, nothing staged, b still waits.
+        expect(add(one, one.tree, "plans/a.md")).toEqual({ said: notClosed.after("a"), status: 1 });
+        expect(readFileSync(plan, "utf8")).toBe(draft);
+        expect(g(one.tree, "diff", "--cached", "--name-only")).toBe("");
+        const waiting = one.queue(["list"]);
+        expect(waiting).toMatch(/\nBuilding\n {2}plans\/a\.md +Deploy Executor 1 \(lab\)/);
+        expect(waiting).toMatch(
+          /\n {2}plans\/b\.md +Plan only[^\n]*, waits on plans\/a\.md \(it rests on it\)/,
+        );
+        // 3. The line written: closed and staged; a built, b ready.
+        writeFileSync(
+          plan,
+          draft.replace("\n\nUsage:", "\n\nAfter the push: nothing to check.\n\nUsage:"),
+        );
+        expect(add(one, one.tree, "plans/a.md")).toEqual({
+          said: "Closed the record of plans/a.md. Staged from the checkout: plans/a.md; commit them.",
+          status: 0,
+        });
+        const closed = readFileSync(plan, "utf8");
+        expect(closed.split("\n")).toContain(`## Built, ${today()}`);
+        expect(closed).not.toContain("Draft of");
+        expect(closed).not.toContain("## Building,");
+        const ready = one.queue(["list"]);
+        expect(ready).not.toContain("waits on");
+        expect(ready).not.toContain("\nBuilding\n");
+        expect(ready).toMatch(/\nBuilt today\n {2}plans\/a\.md +[0-9a-f]{8}/);
+        expect(ready).toMatch(/\nReady, oldest first\n {2}plans\/b\.md +Plan only, 15 December\n/);
+        // 4. The turn ends with the record staged: refused, by these words,
+        // also from inside the added plans/, by the executor's number (Codex C7).
+        const inside = one.queue(
+          ["stop"],
+          {
+            session_id: id,
+            agent_type: "executor",
+            cwd: join(one.dir, "plans"),
+            transcript_path: transcript,
+          },
+          { WORKFLOW_EXECUTOR: "1" },
+        );
+        expect(JSON.parse(inside)).toEqual({
+          decision: "block",
+          reason:
+            'The record of a built plan is staged in this worktree and not committed: plans/a.md. Commit it as "<topic>: Built" with the session\'s attribution and push it, as "After" in the plugin\'s docs/push.md says; then stop.',
+        });
+        // 5. Committed: retired, and an executor started on b.
+        g(one.tree, "commit", "-q", "-m", "a: Built");
+        const said = stop();
+        expect(said).toContain("Retired: its context is 470k tokens");
+        expect(said).toContain("was started on: plans/b.md");
+        expect(JSON.parse(readFileSync(stateFile(id), "utf8")).retired).toBe(true);
+      } finally {
+        rmSync(stateFile(id), { force: true });
+      }
     },
   );
 

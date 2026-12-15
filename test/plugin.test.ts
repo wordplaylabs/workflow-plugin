@@ -4256,14 +4256,15 @@ describe("a plan's commit holds the plan's files only", () => {
     const after = /## After(.*)$/.exec(
       flat(readFileSync(join(plugin, "docs/push.md"), "utf8")),
     )![1];
-    const bullet = /- \*\*The plan is committed where `plans\/` is kept in git\*\*.*? - \*\*/.exec(
-      after,
-    )![0];
+    const bullet = /- \*\*The record is closed by `plans add`\*\*.*? - \*\*/.exec(after)![0];
     expect(after.indexOf('**"Built"**')).toBeLessThan(after.indexOf(bullet));
-    expect(bullet).toContain("`plans add plans/<topic>.md`");
+    expect(bullet).toContain("run `plans add plans/<topic>.md`");
+    expect(bullet).toContain("for every plan, `plans/` kept in git or not,");
     expect(bullet).toContain("a commit of their own, `<topic>: Built`");
     expect(bullet).toContain("never `git add` a path under `plans/`");
-    expect(bullet).toContain("`plans add` that file again, then `git rebase --continue`");
+    expect(bullet).toContain(
+      "settled with the checkout's copy, which wins: `plans add` that file again, then `git rebase --continue`",
+    );
     const handbook = flat(readFileSync(join(plugin, "docs/workflow.md"), "utf8"));
     expect(handbook).toContain(
       "a project that tracks `.claude/settings.local.json` in git is refused,",
@@ -4283,7 +4284,7 @@ describe("a plan's commit holds the plan's files only", () => {
       "- ~~A project that tracks `plans/` in git is refused.~~ (Javi, 24 November; a project keeps its built plans in git as its record)",
     );
     expect(readFileSync(join(plugin, "scripts/plan-queue.mjs"), "utf8")).toContain(
-      "\nplans add <path...>   stage a plan's files from the checkout, in an executor's worktree of a project that keeps plans/ in git\n",
+      "\nplans add <path...>   close a plan's record and stage its files from the checkout, in an executor's worktree\n",
     );
   });
 });
@@ -6573,12 +6574,56 @@ describe("the token review in the docs", () => {
     expect(handbook).toContain(
       'A "Built" section written before the plan\'s commit never makes the plan built: a section that still holds a placeholder an executor wrote for a value it did not have yet, such as `@@SHA@@` for the commit, and names no commit after the word "commit" and no pull request; and a section that names no commit, no pull request and no landing without one (a refresh, a topic, no pull request to open, a push refused) while a Building line stands. Every hand-over the queue writes renames such a section `## Draft of "Built"`,',
     );
+    expect(handbook).toContain(
+      'and while it is resumed; an executor writes its record under that heading itself ("A plan is its executor\'s until its record is closed").',
+    );
     const catalogue = flat("docs/decisions.md");
     expect(catalogue).toContain(
       "and by the Stop hook when it retires a session whose Building line still holds one, written before the worktree goes to the executor started next, which resumes it",
     );
     expect(catalogue).toContain(
       "A Built section holding a placeholder (`@@SHA@@`) and naming no commit by the word nor a pull request, or naming no commit, no pull request and no other landing while a Building line stands, is a draft and makes the plan no built one",
+    );
+  });
+
+  // plans/executor-retired-before-deploy-check.md
+  it("the push steps write the record as a draft that plans add closes", () => {
+    const flat = (path: string) => read(path).replace(/\s+/g, " ");
+    const push = flat("docs/push.md");
+    expect(push).toContain(
+      '- **"Built"**: the plan\'s record, a draft until `plans add` closes it; "Built" anywhere in these docs means it, draft or closed. Write it as a section headed `## Draft of "Built", <date>` after "Decided", the Building line left standing,',
+    );
+    expect(push).toContain(
+      "then `After the push: <each check the project file's After the push asks, with what it showed>.`, or `After the push: nothing to check.` when it asks none, or `After the push: not pushed.`; then `Usage:",
+    );
+    expect(push).not.toContain("Take the Building line out");
+    expect(push).not.toContain("Then **After the push**.");
+    expect(push).toContain('The project file\'s **After the push** is run in "After", below.');
+    expect(push).not.toContain("The plan is committed where `plans/` is kept in git");
+    expect(push).toContain(
+      "It closes the record, renaming the draft heading to `## Built` and taking the Building line out, then stages the files; a line beginning `Not closed:` says what to fix, then run it again.",
+    );
+    const handbook = flat("docs/workflow.md");
+    expect(handbook).toContain(
+      '`## Draft of "Built", <date>`, the executor\'s record before `plans add` closes it, a heading that keeps the plan unbuilt;',
+    );
+    expect(handbook).toContain(
+      '**A plan is its executor\'s until its record is closed.** The executor writes its record, "Built", under `## Draft of "Built", <date>`, its Building line standing, and `plans add` closes it, renaming the draft heading to `## Built` and taking the Building line out, once the draft holds a line beginning `After the push:` with what the project file\'s **After the push** showed. Until then the Stop hook neither retires the session nor names it another plan, its worktree goes to no other executor, and no plan that rests on its plan is free. The first stop with the closed record staged and not committed is refused, and the stops after it are not refused for that record. A session that ends first hands the plan over, the hand-over naming the commit the draft names, and the next executor goes on from "After" in the plugin\'s push steps. (decisions.md#record-closed-by-add)',
+    );
+    expect(handbook.indexOf("**A push is not waited on.**")).toBeGreaterThan(-1);
+    expect(handbook.indexOf("**A push is not waited on.**")).toBeLessThan(
+      handbook.indexOf("**A plan is its executor's until its record is closed.**"),
+    );
+    const catalogue = flat("docs/decisions.md");
+    expect(catalogue).toContain(
+      "- `record-closed-by-add` **A plan is its executor's until `plans add` closes its record: the record is written as a draft, with the Building line standing, and `plans add` makes it \"Built\" once it holds what the project's After the push showed; a record staged and not committed refuses the stop once.** (Javi, 15 December)",
+    );
+    expect(catalogue).toContain(
+      "An executor writes its own record under that heading until `plans add` closes it (`record-closed-by-add`, 15 December).",
+    );
+    expect(catalogue.indexOf("- `push-not-waited-on`")).toBeGreaterThan(-1);
+    expect(catalogue.indexOf("- `push-not-waited-on`")).toBeLessThan(
+      catalogue.indexOf("- `record-closed-by-add`"),
     );
   });
 
@@ -6730,7 +6775,7 @@ describe("the token review in the docs", () => {
     );
     expect(executor).not.toContain("Send reads that do not depend on each other");
     expect(read("docs/push.md")).toContain(
-      '## After What follows the push takes few responses, each doing all that waits on no result still to come: one that reads what "Built" needs and you do not have yet (the `run`\'s id, `usage.json`, `ListAgents`); one that writes "Built", the memory note and a `For` section\'s brief, and runs `plans add`; one for the commit its line asks for, the `Built:` message, `ReadNotifications` when the session lists it, and `plans`; and a fourth, the final message. A step that waits on a result, a `run` watched to its end or a planner started for a `For` section, is a response of its own, and what needs its result goes in the response after it: with a `For` section, `plans add` waits for the planner\'s start, whose line "Built" gives. - **"Built"**:',
+      '## After What follows the push takes few responses, each doing all that waits on no result still to come: one that reads what "Built" needs and you do not have yet (the `run`\'s id, `usage.json`, `ListAgents`); one that writes "Built", the memory note and a `For` section\'s brief; one that runs the project file\'s **After the push** and writes its `After the push:` line into the draft of "Built"; one that runs `plans add`; one for the commit that the line `plans add` prints asks for, the `Built:` message, `ReadNotifications` when the session lists it, and `plans`; and the last, the final message. A step that waits on a result, a `run` watched to its end, a deploy that **After the push** reads, or a planner started for a `For` section, is a response of its own, and what needs its result goes in the response after it: with a `For` section, `plans add` waits for the planner\'s start, whose line "Built" gives. A wait of minutes, such as a deploy, is one background command that ends when the wait does, and the turn ends with it running: the plan stays yours while its record is a draft, and the command\'s end starts your next turn. - **"Built"**:',
     );
     const handbook = read("docs/workflow.md");
     expect(handbook).toContain(

@@ -3153,6 +3153,7 @@ export function decideStop({
   now = Date.now(),
   carry = [],
   off = [],
+  staged = [],
 }) {
   if (retired) return null;
   // **A red or unfinished run refuses the first stop of every turn**; a pull
@@ -3202,8 +3203,19 @@ export function decideStop({
       told: [`for:${owed.path}:${owed.file}`],
       reason: owed.missing === "from" ? fromMissingWords(owed) : briefMissingWords(owed),
     };
+  // **A record staged and not committed refuses the stop once**
+  // (decisions.md#record-closed-by-add): `plans add` closed it, and the
+  // commit and push are the last of "After".
+  const untold = current ? [] : staged.filter((path) => !told.includes(`staged:${path}`));
+  if (untold.length)
+    return {
+      refuse: true,
+      told: untold.map((path) => `staged:${path}`),
+      reason: stagedWords(staged),
+    };
   // A session with a plan of its own still being built is not done: it is
-  // neither handed more nor retired until it writes Built or hands it over.
+  // neither handed more nor retired until `plans add` closes its record or
+  // it hands the plan over.
   if (paused || current) return null;
   const stuck = handed.find((plan) => plan.stuck);
   const resumable = handed.find((plan) => !plan.stuck);
@@ -3268,6 +3280,13 @@ export function decideStop({
     kept: { paths, why },
     reason: `A plan is waiting and this session can take it: ${taken.map(({ plan }) => annotate(plan)).join(", ")} (${why}). Build it next.`,
   };
+}
+
+/** The Stop hook's words for a record staged and not committed, five paths at most named. */
+function stagedWords(paths) {
+  const named = paths.slice(0, 5);
+  const more = paths.length - named.length;
+  return `The record of a built plan is staged in this worktree and not committed: ${andList([...named, ...(more ? [`${more} more`] : [])])}. Commit it as "<topic>: Built" with the session's attribution and push it, as "After" in the plugin's docs/push.md says; then stop.`;
 }
 
 /** The Stop hook's words when a plan's brief for its project is not in that project's `plans/`. */
@@ -3732,7 +3751,12 @@ function handOverEdit(text, section) {
   // A draft "Built" is renamed, its date kept, so no one reads it as built
   // once the Building line is out (plans/retired-mid-build-hands-over.md).
   if (draftBuilt(text)) text = text.replace(/^## Built\b/m, DRAFT_BUILT);
-  const building = /^## Building, [^\n]*(?:\n[ \t]*(?=\n))?\n?/m;
+  // **A hand-over says where a pushed plan goes on**
+  // (decisions.md#record-closed-by-add): a draft that names its commit was
+  // pushed, or nearly, and the next executor finishes it from "After".
+  const pushed = draftCommit(text);
+  if (pushed) section = `${section.replace(/\s*$/, "")}\n\n${pushedWords(pushed)}\n`;
+  const building = BUILDING_OUT;
   const lines = text.replace(building, "").split("\n");
   const [header, at] = headerEnd(lines, PLAN_HEADER);
   if (header < 0) {
@@ -3743,6 +3767,74 @@ function handOverEdit(text, section) {
   else if (lines[at].trim() === "") lines.splice(at + 1, 0, section);
   else lines.splice(at, 0, "", section);
   return lines.join("\n");
+}
+
+/** A plan's Building line, with the blank line after it, as a hand-over or a close takes it out. */
+const BUILDING_OUT = /^## Building, [^\n]*(?:\n[ \t]*(?=\n))?\n?/m;
+
+/** The draft heading at a line's start, as the executor writes it and a hand-over renames to it. */
+const DRAFT_HEADING = /^## Draft of "Built"/m;
+
+/**
+ * The commit the draft "Built" of `text` names after the word "commit",
+ * outside a fenced block; "" with none: a loose hash there may be the base
+ * the work was rebased on (/code-review).
+ */
+function draftCommit(text = "") {
+  const section = sectionAfter(withoutFences(text), DRAFT_HEADING);
+  return (NAMED_COMMIT.exec(section)?.[1] ?? "").slice(0, 8).toLowerCase();
+}
+
+/** The hand-over's paragraph for a draft that names its commit. */
+function pushedWords(sha) {
+  return `The draft of "Built" names commit ${sha}. When a remote branch holds it (git branch -r --contains ${sha}), the plan's work is pushed: go on from "After" in the plugin's docs/push.md, with the project file's After the push, the draft's missing lines and plans add.`;
+}
+
+/**
+ * **`plans add` closes the record** (decisions.md#record-closed-by-add): the
+ * executor's draft, `## Draft of "Built", <date>` at a line's start outside a
+ * fenced block, made its "Built": the heading's first words become `##
+ * Built`, the rest of its line kept, and the Building line goes with the
+ * blank line after it. `{ text }` closed, `{ refused }` with why not ("both",
+ * a Built section beside the draft; "after", no line beginning `After the
+ * push: ` in the draft; "placeholder", a draft still holding one), or null
+ * with no draft to close. A Resumed heading stays: it is never taken out.
+ */
+export function closeRecord(text = "") {
+  const prose = withoutFences(text);
+  if (!DRAFT_HEADING.test(prose)) return null;
+  if (BUILT_SECTION.test(prose)) return { refused: "both" };
+  // A line with nothing after its lead-in says no check (Codex C1).
+  if (!/^After the push: *\S/m.test(sectionAfter(prose, DRAFT_HEADING)))
+    return { refused: "after" };
+  // The heading and the Building line, each the first outside a fenced
+  // block, so an example shown in one is left as written (/code-review).
+  const lines = text.split("\n");
+  let fence = null;
+  let renamed = false;
+  let building = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const inside = fence;
+    fence = fenceAfter(fence, lines[i]);
+    if (inside || fence) continue;
+    if (!renamed && DRAFT_HEADING.test(lines[i])) {
+      lines[i] = `## Built${lines[i].slice(DRAFT_BUILT.length)}`;
+      renamed = true;
+    } else if (building < 0 && /^## Building, /.test(lines[i])) building = i;
+  }
+  if (building >= 0) lines.splice(building, lines[building + 1]?.trim() === "" ? 2 : 1);
+  const closed = lines.join("\n");
+  if (draftBuilt(closed)) return { refused: "placeholder" };
+  return { text: closed };
+}
+
+/** Why `plans add` leaves the record of `path` a draft, by `closeRecord`'s refusal. */
+function notClosedWords(path, refused) {
+  if (refused === "both")
+    return `Not closed: ${path} has a "Built" section and a draft of one. Keep one, then run plans add again.`;
+  if (refused === "after")
+    return `Not closed: the draft of "Built" in ${path} has no line beginning "After the push:". Do what the project file's After the push asks, write the line with what each check showed, or "After the push: nothing to check.", then run plans add again.`;
+  return `Not closed: the draft of "Built" in ${path} still holds a placeholder (@@…@@) and names no commit after the word "commit" and no pull request. Fill it in, then run plans add again.`;
 }
 
 /**
@@ -8473,11 +8565,70 @@ function addCommand(args = [], { cwd = process.cwd() } = {}) {
       said: "plans add is run in an executor's worktree, and this is the checkout: nothing staged.",
       status: 1,
     };
+  const plansDir = realPath(join(root, "plans"));
+  // **The record is closed first** (decisions.md#record-closed-by-add), every
+  // named plan's or none, where plans/ is kept in git or not; in the middle
+  // of a rebase the file is staged as it reads, which settles the rebase.
+  const rebasing =
+    spawnSync("git", ["-C", tree, "rev-parse", "-q", "--verify", "REBASE_HEAD"], { cwd: root })
+      .status === 0;
+  const closes = [];
+  for (const path of rebasing ? [] : [...new Set(paths)]) {
+    if (!/^plans\/[^/]+\.md$/.test(path)) continue;
+    const full = join(root, path);
+    let before;
+    try {
+      if (!statSync(full).isFile() || dirname(realPath(full)) !== plansDir) continue;
+      before = readFileSync(full, "utf8");
+    } catch {
+      continue;
+    }
+    const closed = closeRecord(before);
+    if (!closed) continue;
+    if (closed.refused) return { said: notClosedWords(path, closed.refused), status: 1 };
+    closes.push({ path, full, before, after: closed.text });
+  }
+  const written = [];
+  const putBack = () => {
+    for (const one of written) {
+      try {
+        replaceFile(one.full, one.before);
+      } catch {
+        // Left closed: the next plans add reads it as a Built to stage.
+      }
+    }
+  };
+  try {
+    for (const one of closes) {
+      replaceFile(one.full, one.after);
+      written.push(one);
+    }
+  } catch (error) {
+    putBack();
+    const path = closes[written.length]?.path || closes[0].path;
+    return { said: `Not staged: ${path} is not writable (${firstLine(error)}).`, status: 1 };
+  }
+  const told = written.map((one) => `Closed the record of ${one.path}. `).join("");
+  let done;
+  try {
+    done = stagePlans(paths, tree, plansDir);
+  } catch (error) {
+    // Any failure of the stage leaves the records as they read (Codex C3).
+    done = { said: `Not staged: git refused the stage: ${gitSaid(error)}.`, status: 1 };
+  }
+  if (done.status) putBack();
+  return { said: `${done.status ? "" : told}${done.said}`, status: done.status };
+}
+
+/**
+ * The stage of `plans add` (decisions.md#executors-in-worktrees), its
+ * `paths` under plans/ read in the checkout, staged in worktree `tree`.
+ */
+function stagePlans(paths, tree, plansDir) {
   if (!tracked("plans"))
     return { said: "plans/ is not kept in git here: nothing to stage.", status: 0 };
   const left = leavePlansOut(tree);
   if (left) return { said: left, status: 1 };
-  const plansDir = realPath(join(root, "plans"));
   const notStaged = (path, why) => ({ said: `Not staged: ${path} is ${why}.`, status: 1 });
   const list = (more, path) =>
     git(["ls-files", "-z", ...more, "--", path])
@@ -8522,8 +8673,9 @@ function addCommand(args = [], { cwd = process.cwd() } = {}) {
       const mode = statSync(full).mode & 0o100 ? "100755" : "100644";
       return ["--cacheinfo", `${mode},${blob},${path}`];
     });
-    git(["-C", tree, "update-index", "--add", ...entries.flat()]);
-    git(["-C", tree, "update-index", "--skip-worktree", "--", ...staged]);
+    // One write of the index, the entries and their marks together, so a
+    // failure stages nothing (Codex C2).
+    git(["-C", tree, "update-index", "--add", ...entries.flat(), "--skip-worktree", ...staged]);
   } catch (error) {
     return { said: `Not staged: git refused the stage: ${gitSaid(error)}.`, status: 1 };
   }
@@ -10560,6 +10712,43 @@ function sessionTree(input) {
 }
 
 /**
+ * The worktree `plans add` staged in for a hook's session: its folder's,
+ * else its executor number's, as `plans add` finds it from inside the
+ * added plans/ (Codex C7).
+ */
+function recordTree(input) {
+  const tree = sessionTree(input);
+  if (numberOf(tree)) return tree;
+  const n = executorNumber(input);
+  return n && existsSync(executorTree(n)) ? executorTree(n) : tree;
+}
+
+/**
+ * The paths under plans/ staged in executor worktree `tree`, a closed record
+ * not yet committed (decisions.md#record-closed-by-add); none in any other
+ * folder or when git cannot say.
+ */
+function stagedRecord(tree) {
+  if (!numberOf(tree)) return [];
+  try {
+    return execFileSync(
+      "git",
+      ["-C", tree, "diff", "--cached", "--name-only", "-z", "--", "plans"],
+      {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 10_000,
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    )
+      .split("\0")
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/**
  * **A plan the retired session still holds is handed over first**
  * (plans/retired-mid-build-hands-over.md): each plan not built, dropped or
  * handed, and taken by no other live session (Codex C3), whose Building
@@ -11820,6 +12009,7 @@ function hook(mode, input) {
       inputs: reuseNow(),
       fallback: proj().reuse.executor,
       off: startedWithout(name),
+      staged: current ? [] : stagedRecord(recordTree(input)),
     });
     // A plan claimed and not named goes back to the queue.
     if (waiting.length && !decision?.kept && !decision?.retire) unclaim(waiting[0].path, sessionId);
@@ -15220,7 +15410,7 @@ plans full <n> [<path>]   say how many plans a pull request holds, and the Lands
 plans pause | resume  stop and restart starting sessions
 plans end [id...] [--now]  end this queue's finished chats, or these; --now ends a named one, or an assistant chat, whatever it is doing
 plans sync            move the checkout with no commit of its own to the branch, detached
-plans add <path...>   stage a plan's files from the checkout, in an executor's worktree of a project that keeps plans/ in git
+plans add <path...>   close a plan's record and stage its files from the checkout, in an executor's worktree
 plans init            write .claude/workflow.md for this project
 plans check           lint the catalogues and the deny key the project file names
 plans hold <name> [--wait <minutes>] -- <command>   run a heavy step when a slot of <name> is free

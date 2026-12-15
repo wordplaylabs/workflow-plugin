@@ -139,7 +139,8 @@ the landing the agent file names.
    <run> --limit 1`) and read it before your next push and before the
    final message (`gh run watch <id> --exit-status`, a failed job's log by
    `gh api repos/{owner}/{repo}/actions/jobs/<id>/logs`). A failed `run`
-   is fixed before anything else is pushed. Then **After the push**.
+   is fixed before anything else is pushed. The project file's **After
+   the push** is run in "After", below.
    After the push, `git checkout --detach origin/<branch>`.
 
 ## After
@@ -147,17 +148,24 @@ the landing the agent file names.
 What follows the push takes few responses, each doing all that waits
 on no result still to come: one that reads what "Built" needs and you
 do not have yet (the `run`'s id, `usage.json`, `ListAgents`); one that
-writes "Built", the memory note and a `For` section's brief, and runs
-`plans add`; one for the commit its line asks for, the `Built:` message,
-`ReadNotifications` when the session lists it, and `plans`; and a
-fourth, the final message. A step that waits on a result, a `run`
-watched to its end or a planner started for a `For` section, is a
-response of its own, and what needs its result goes in the response
+writes "Built", the memory note and a `For` section's brief; one that
+runs the project file's **After the push** and writes its `After the
+push:` line into the draft of "Built"; one that runs `plans add`; one
+for the commit that the line `plans add` prints asks for, the `Built:` message, `ReadNotifications` when the
+session lists it, and `plans`; and the last, the final message. A step
+that waits on a result, a `run` watched to its end, a deploy that
+**After the push** reads, or a planner started for a `For` section, is
+a response of its own, and what needs its result goes in the response
 after it: with a `For` section, `plans add` waits for the planner's
-start, whose line "Built" gives.
+start, whose line "Built" gives. A wait of minutes, such as a deploy,
+is one background command that ends when the wait does, and the turn
+ends with it running: the plan stays yours while its record is a draft,
+and the command's end starts your next turn.
 
-- **"Built"**: write `## Built, <date>` under "Decided" by "An agent's
-  report is short": the landing line (branch and commit, or the landing's
+- **"Built"**: the plan's record, a draft until `plans add` closes it;
+  "Built" anywhere in these docs means it, draft or closed. Write it
+  as a section headed `## Draft of "Built", <date>` after "Decided", the
+  Building line left standing, by "An agent's report is short": the landing line (branch and commit, or the landing's
   line), one line for the "Done when" lines that hold with the commands
   and counts, a line per one that does not hold or was checked another
   way, a short table of suite counts with a `Codex` row, the
@@ -169,16 +177,19 @@ start, whose line "Built" gives.
   privacy or new word) or **planner** (anything else; when unsure, the larger); an item from a review ends `Impact: <loses work | main path | rare>, <the scenario>.`, the scenario the input or state and what the person loses or cannot do: **loses work** (a person's data or work is lost, corrupted or exposed, however seldom), **main path** (something a person does in the ordinary way breaks), **rare** (anything else: odd timing, a failure elsewhere, an uncommon machine or input, wording, a nit), and a finding whose scenario you cannot state is **rare** (decisions.md#findings-by-impact), else `Needs a decision: nothing.`; then the line `plans reviews` printed, as it printed it; then `Codex review: <n> findings; fixed C1; not a
   bug C2 (<why>); out of scope C3 (Needs a decision); not this plan's
   C4`, or `not run (<the script's reason>)`, or, when that line says the build is small and left Codex out, `Codex review: not run (a small build; the Reviews line in this section says why).`, or, when it says Codex is left out of this build, `Codex review: not run (left out by lot; the Reviews line in this section says why).`; then, for each review the `Reviews:` line names as running, `Plan review: <n> findings; fixed <n>.` and `Code review: <n> findings; fixed <n>; not a bug <n> (<why>); out of scope <n> (Needs a decision).`, or, when that line says the code review is left out of this build, `Code review: not run (left out by lot; the Reviews line in this section says why).`; then, only when the `Reviews:` line names `result`, `Result review: as asked.`, or `Result review: <n> findings; fixed R1; Needs a decision R2 (as the plan says); not a finding R3 (<why>).`, or `Result review: not run (<why>).`; then, when a review reported
-  any, `Not this plan's: <n> findings in code it did not change, left.`; then, only when the `run` failed on what this plan pushed, `Run failed: <the run's id>; fixed in <sha>.`; then `Usage: <n> percent of the five-hour window`, from `usage.json` in the plugin's data directory, read at the plan's start and here. Take the
-  Building line out.
-- **The plan is committed where `plans/` is kept in git**: once
-  "Built" is written, `plans add plans/<topic>.md`, with the files of
-  `plans/<topic>/` the record needs, and do what its line says.
-  Staged, they are a commit of their own, `<topic>: Built`, with the
-  session's attribution, pushed as in step 4; `not kept in git` ends
-  it. Git adds nothing through the link, so never `git add` a path
+  any, `Not this plan's: <n> findings in code it did not change, left.`; then, only when the `run` failed on what this plan pushed, `Run failed: <the run's id>; fixed in <sha>.`; then `After the push: <each check the project file's After the push asks, with what it showed>.`, or `After the push: nothing to check.` when it asks none, or `After the push: not pushed.`; then `Usage: <n> percent of the five-hour window`, from `usage.json` in the plugin's data directory, read at the plan's start and here.
+- **The record is closed by `plans add`**: for every plan, `plans/`
+  kept in git or not, once the draft holds its `After the push:` line,
+  run `plans add plans/<topic>.md`, naming after it the files of
+  `plans/<topic>/` the record needs, and do what the line it prints
+  says. It closes the
+  record, renaming the draft heading to `## Built` and taking the
+  Building line out, then stages the files; a line beginning `Not
+  closed:` says what to fix, then run it again. Staged, they are a commit of their own, `<topic>: Built`, with the
+  session's attribution, pushed as in step 4; where the line says
+  `plans/` is not kept in git, nothing is committed and this step ends. Git adds nothing through the link, so never `git add` a path
   under `plans/`. A rebase that stops on a file under `plans/` is
-  settled for the checkout's copy: `plans add` that file again, then
+  settled with the checkout's copy, which wins: `plans add` that file again, then
   `git rebase --continue`.
 - **A `For` section** (`## For <Project>: plans/<topic>.md`) is a brief
   for another queue ("A change the plugin leaves for the project it came

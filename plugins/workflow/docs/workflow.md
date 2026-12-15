@@ -676,7 +676,8 @@ written by the plan's author on the owner's word with one line of why, is
 dropped: never ready, never started, refused by path, out of the asking
 deferral; `## Building, <date>, session <id>`, the executor's while that
 session lives, named by its id or a unique start of it, eight characters
-or more; `## Handing over`, resumed first; `## Resumed, <date>, session
+or more; `## Draft of "Built", <date>`, the executor's record before
+`plans add` closes it, a heading that keeps the plan unbuilt; `## Handing over`, resumed first; `## Resumed, <date>, session
 <id>, at step <n>`, which an executor resuming the plan writes as the
 `## Handing over` heading's replacement, so that no Handing over section
 is left, takes the plan for that session while it lives, as a Building
@@ -762,7 +763,8 @@ landing without one (a refresh, a topic, no pull request to open, a
 push refused) while a Building line stands. Every hand-over the queue
 writes renames such a section `## Draft of "Built"`, its date kept, so
 the plan stays unbuilt once the Building line is out and while it is
-resumed. `plans` lists such a plan by its other lines:
+resumed; an executor writes its record under that heading itself ("A
+plan is its executor's until its record is closed"). `plans` lists such a plan by its other lines:
 building while its Building line's session lives, handed over with a
 Handing over section, else ready.
 (decisions.md#executor-pool, decisions.md#model-limit-falls-back)
@@ -850,6 +852,20 @@ app's where the project has one; a read both are refused is said in
 `plans`, with what the token needs. Failed is a conclusion of failure,
 timed out or startup failure, or a commit status of failure or error.
 (decisions.md#push-not-waited-on)
+
+**A plan is its executor's until its record is closed.** The executor
+writes its record, "Built", under `## Draft of "Built", <date>`, its
+Building line standing, and `plans add` closes it, renaming the draft
+heading to `## Built` and taking the Building line out, once the draft holds a
+line beginning `After the push:` with what the project file's **After
+the push** showed. Until then the Stop hook neither retires the session
+nor names it another plan, its worktree goes to no other executor, and
+no plan that rests on its plan is free. The first stop with the closed
+record staged and not committed is refused, and the stops after it are
+not refused for that record. A session that ends first
+hands the plan over, the hand-over naming the commit the draft names,
+and the next executor goes on from "After" in the plugin's push steps.
+(decisions.md#record-closed-by-add)
 
 **A free plan never waits while an executor is free**: a plan the Stop hook
 named to a session that stops without taking it goes to a fresh

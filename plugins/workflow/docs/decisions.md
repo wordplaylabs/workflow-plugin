@@ -924,7 +924,9 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   a plan in the middle of its build as built, and `plans start` refused
   it as built (3 December). A hand-over the queue writes renames it
   `## Draft of "Built"`, since a Handing over or Resumed heading cannot
-  mark it: a stuck plan's "Built" is written under them.
+  mark it: a stuck plan's "Built" is written under them. An executor
+  writes its own record under that heading until `plans add` closes it
+  (`record-closed-by-add`, 15 December).
   plans/handed-plan-stays-in-queue.md, plans/dropped-plan-state.md,
   plans/short-session-id-is-live.md, plans/resumed-plan-is-taken.md,
   plans/retired-mid-build-hands-over.md.
@@ -1155,6 +1157,25 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/resources-and-time-to-done.md.
   - ~~The checks are watched after every push and fixed before the
     next plan.~~ (Javi, 28 October)
+- `record-closed-by-add` **A plan is its executor's until `plans add`
+  closes its record: the record is written as a draft, with the
+  Building line standing, and `plans add` makes it "Built" once it holds
+  what the project's After the push showed; a record staged and not
+  committed refuses the stop once.** (Javi, 15 December) Three
+  executors of a project pushed, wrote "Built" and took their Building
+  line out while the deploy still ran, ended the turn on a timer and
+  were retired at that stop, their worktree given to the next: no
+  deploy was checked, two records were never committed, and the
+  assistant wrote a short plan for each. A queue takes work as done when
+  the worker says so after the work: Amazon SQS keeps a message until
+  its consumer deletes it and gives it to another when it does not;
+  GitHub keeps a release a draft until "Publish release"; `kubectl
+  rollout status` ends when the rollout does. The waiting session is
+  kept, since a quiet chat costs nothing inside its cache's hour
+  (`kept-warm`) and a fresh executor pays its first turn; one that ends
+  first hands the plan over. One mark for every plan: a Resumed heading
+  is never taken out, so the Building line alone could not be it.
+  plans/executor-retired-before-deploy-check.md.
 - `plans-reach-an-executor` **A free plan never waits while an executor
   is free: a plan named to a session that stops without taking it goes
   to a fresh executor, `plans start` gives the next to the

@@ -2524,11 +2524,53 @@ describe("a pull request stacked only on one it cannot be built without", () => 
     expect(mode).toContain(
       "A plan that shares files with an open pull request goes where its `Lands` line says; its author read the project's **Pull requests** heading.",
     );
-    expect(mode).toContain("`mergeable` `CONFLICTING`");
+    // plans/refresh-only-on-conflict.md, part 4: a conflict read as the queue reads it.
+    expect(mode).toContain(
+      "each of the queue's own that conflicts with its base (`git merge-tree --write-tree origin/<baseRefName> origin/<headRefName>` exits 1 and prints a tree's id;",
+    );
+    expect(mode).not.toContain("`mergeable`");
     // From the head as GitHub has it, its own base merged in, a plain push.
     expect(mode).toContain("`git switch -C <head branch> origin/<head branch>`");
     expect(mode).toContain("Merge its base, `origin/<baseRefName>`, in");
     expect(mode).toContain("push it with `git push origin <head branch>`, never to the branch");
+  });
+
+  // plans/refresh-only-on-conflict.md, parts 3 to 5: only a conflict is refreshed, and a failed
+  // run behind its base is rerun once first.
+  it("has a merge refresh only the pull requests it left conflicting", () => {
+    const flat = (path: string) => read(path).replace(/\s+/g, " ");
+    const github = flat("docs/github.md");
+    expect(github).toContain(
+      "- `merged`, a pull request merged into a branch the queue's own are on, and in conflict with some of them: its indented lines name only those, or say `conflicts: not read`.",
+    );
+    expect(github).toContain(
+      "With `conflicts: not read`, ask `gh pr view <n> --json mergeable` of each of the queue's own on that base, again once for an `UNKNOWN`, and plan only for the `CONFLICTING`.",
+    );
+    expect(github).toContain(
+      "A failure the diff does not explain, on attempt 1, is rerun once, `plans gh run rerun <id> --failed`. Failed again, or the rerun refused, it goes into a refresh plan when the pull request is behind its base (`gh api repos/{owner}/{repo}/compare/<base>...<head> --jq .behind_by` over 0). Any other failure is a short plan for the fix,",
+    );
+    expect(github).toContain("In conflict with it: #<a> (<head>)");
+    expect(github).toContain("Failed twice: #<e> (<head>), run <id>.");
+    expect(github).toContain(
+      "One for a failed run alone is `plans/refresh-<e>.md`, titled `#<e> carries <base>`.",
+    );
+    const landing = flat("docs/landing.md");
+    expect(landing).toContain(
+      'or that the plan gives as failed twice and is behind it (`git rev-list --count origin/<head>..origin/<base>` over 0), is refreshed by "A pull request is refreshed"; any other is left, with `no conflict` as its why.',
+    );
+    expect(landing).toContain("or `Refreshed: nothing conflicted.`");
+    expect(flat("docs/workflow.md")).toContain(
+      "**A merge refreshes the queue's other pull requests it left conflicting.** When a pull request merges into a branch, the queue checks with git, changing no branch, whether that branch would merge cleanly into each of its own open pull requests on it, or stacked on the merged one. Only a conflict reaches the assistant,",
+    );
+    const decisions = flat("docs/decisions.md");
+    expect(decisions).toContain(
+      "- `merge-refreshes-the-rest` **A merge into a branch refreshes only those of the queue's other open pull requests it left conflicting:",
+    );
+    expect(decisions).toContain(
+      "and refreshes a pull request behind its base whose rerun fails too.",
+    );
+    for (const doc of ["docs/github.md", "docs/landing.md"])
+      expect(read(doc).length, doc).toBeLessThanOrEqual(30_000);
   });
 
   // plans/refresh-by-merge.md: a branch is brought up to date by merging, never force-pushed.
@@ -2913,7 +2955,7 @@ describe("a pull request stacked only on one it cannot be built without", () => 
     const start = mode.slice(mode.indexOf("**At a plan's start**"));
     const refresh = mode.slice(mode.indexOf("**Then a conflicting pull request is refreshed**"));
     expect(start.slice(0, start.indexOf("**Then a conflicting"))).toContain(own);
-    expect(refresh).toContain("each of the queue's own that GitHub reports as conflicting");
+    expect(refresh).toContain("each of the queue's own that conflicts with its base");
     expect(refresh).toContain(
       "run the project's checks, not the suites, since its CI runs on the push",
     );
@@ -6631,7 +6673,7 @@ describe("the token review in the docs", () => {
   it("the handbook, the GitHub steps and the catalogue say a stacked pull request is retargeted at its base's merge", () => {
     const flat = (path: string) => read(path).replace(/\s+/g, " ");
     expect(flat("docs/workflow.md")).toContain(
-      "The queue's own stacked on the merged one are first moved to its base by the queue, as soon as it reads the merge, since a branch deleted after its merge closes every pull request still based on it; one it could not move, or found already closed because its base branch was deleted, reaches the assistant, which moves it or opens its work again as a new pull request. (decisions.md#stack-retargeted-on-merge)",
+      "The queue's own stacked on the merged one are moved to the merged one's base by the queue, before the check, as soon as it reads the merge, since a branch deleted after its merge closes every pull request still based on it; one it could not move, or found already closed because its base branch was deleted, reaches the assistant, which moves it or opens its work again as a new pull request. (decisions.md#stack-retargeted-on-merge)",
     );
     const github = flat("docs/github.md");
     expect(github).toContain(

@@ -591,3 +591,17 @@ export function writtenAt(plans: { state: string; mtime?: number }[], log?: stri
 /** The `plans/*.md` the queue cannot read: no header and no brief line, or no read at all. */
 export function unreadPlans(dir?: string): { headless: string[]; failed: string[] };
 export function resetTime(usage: Partial<Usage> | null, transcriptText?: string): number;
+/** A pull request as `behindOf` sorts it. */
+export type Sorted = { number: number; head: string; login: string };
+/** Of `behindOf`'s answer, those a trial merge into `base` finds in conflict, or unread. */
+export function conflictsOf(
+  behind: { own: Sorted[]; stacked: Sorted[]; theirs: Sorted[] },
+  base: string,
+  options?: {
+    run?: (args: string[], options?: { env?: NodeJS.ProcessEnv; timeout?: number }) => string;
+    fetch?: boolean;
+    deadline?: number;
+  },
+):
+  | { own: Sorted[]; stacked: Sorted[]; theirs: Sorted[] }
+  | { unread: true; why?: string; fetched?: false };

@@ -236,17 +236,19 @@ that carries it or names it `Related`, then act once:
   queue, as above;
 - `ticked`, a person **People** names ticked the box of the offer
   ("Notes on an issue no plan carries", below): their yes;
-- `merged`, a pull request merged into a branch the queue's own are on:
-  its indented lines name them. For a `merged` note, write one refresh
-  plan ("A refresh plan") for those under `behind` and `stacked on it`,
-  and for one under `another person's, left` only when the owner said so
-  in a chat; `plans first` it, on his standing word, and hand it on as
-  any short plan. Several `merged` notes not handled are one plan. A refresh plan that waits with no Building
-  line gains the pull requests it lacks, and no second is written. The
-  queue has already moved each under `stacked on it` to the merged one's
-  base (it ran `plans gh pr edit <n> --base <base>`) before the merged
-  branch could be deleted, since GitHub closes a pull request whose base branch
-  is deleted; one it could not move is an `unretargeted` line;
+- `merged`, a pull request merged into a branch the queue's own are on,
+  and in conflict with some of them: its indented lines name only those, or say
+  `conflicts: not read`. For a
+  `merged` note, write one refresh plan ("A refresh plan") for those under
+  `conflicting` and `stacked on it`, and for one under `another person's,
+  left` only when the project file says so or the owner did;
+  `plans first` it, on his standing word, and hand it on. Several `merged`
+  notes not handled are one plan. A refresh plan that waits with no Building
+  line gains the pull requests it lacks, and no second is written. With
+  `conflicts: not read`, ask `gh pr view <n> --json mergeable` of each of
+  the queue's own on that base, again once for an `UNKNOWN`, and plan only for
+  the `CONFLICTING`. The queue has already moved each under `stacked on it`
+  to the merged one's base; one it could not move is an `unretargeted` line;
 - `unretargeted`, a pull request of the queue's own, #<n>, stacked on
   the merged one, #<m>, and not moved to #<m>'s base, `<base>`: its line
   names #<n> and its head branch, the line under it the cause; where it
@@ -276,10 +278,9 @@ that carries it or names it `Related`, then act once:
   (<the new address>)` and a line after it says `Opened again <date> as
   #<new>: #<n> was closed when its base was deleted.`; a waiting plan's
   `lands in #<n>` or `stacked on #<n>` becomes `lands in #<new>` or
-  `stacked on #<new>`. Either way, the pull request
-  moved, or the new one, #<new>, is added under "Stacked on it" to the
-  refresh plan for #<m>'s merge; with none written yet, that refresh
-  plan is written now, as `merged` above says. A move still refused after two tries is a failure
+  `stacked on #<new>`. Either way, the pull request, moved or new (#<new>),
+  joins "Stacked on it" in the refresh plan for #<m>'s merge when GitHub
+  gives it as `CONFLICTING`, a plan written now when there is none. A move still refused after two tries is a failure
   you tell him, `#<n> is still on #<m>'s branch: <the cause>.`; a
   closed one whose head branch is gone too, or whose create is refused,
   is one too, `#<n> was closed when #<m>'s branch was deleted and could
@@ -312,14 +313,11 @@ that carries it or names it `Related`, then act once:
   view <id> --json attempt,headSha` and `gh pr view <n> --json
   state,headRefOid,headRefName,baseRefName`; a pull request closed or past
   that commit gets nothing. Else read `gh run view <id> --log-failed |
-  tail -n 200` and `gh pr diff <n>`. A failure the diff does not explain
-  on a pull request behind its base (`gh api
-  repos/{owner}/{repo}/compare/<base>...<head> --jq .behind_by` over 0) is
-  refreshed, not rerun, since a rerun runs the same commit against the old
-  base: it goes into the refresh plan, as a `merged` line's would. A
-  failure the diff does not explain, on attempt 1, is rerun once, `plans
-  gh run rerun <id> --failed`; one it explains, a rerun's, or a rerun
-  refused, is a short plan for the fix, `Lands: topic <the head branch>;
+  tail -n 200` and `gh pr diff <n>`. A failure the diff does not explain,
+  on attempt 1, is rerun once, `plans gh run rerun <id> --failed`. Failed
+  again, or the rerun refused, it goes into a refresh plan when the pull
+  request is behind its base (`gh api
+  repos/{owner}/{repo}/compare/<base>...<head> --jq .behind_by` over 0). Any other failure is a short plan for the fix, `Lands: topic <the head branch>;
   lands in #<n>.` (`Lands: fix.` on the day's fixes), started at
   once. Several `failed` lines on one commit that fail the same way are
   one failure: each run is rerun at most once, and one short plan is
@@ -423,8 +421,10 @@ Lands: refresh.
 
 ## What was asked
 
-#<n> merged into <base> on <d Month>. Behind it: #<a> (<head>), #<b>
-(<head>). Stacked on it: #<c> (<head>). Left, <login>'s: #<d>.
+#<n> merged into <base> on <d Month>. In conflict with it: #<a> (<head>),
+#<b> (<head>). Stacked on it: #<c> (<head>). Another person's, by the
+project file or owner: #<d> (<login>).
+Failed twice: #<e> (<head>), run <id>.
 
 ## Done when
 
@@ -432,8 +432,8 @@ Lands: refresh.
   its own branch, or is in "Built" with why not.
 ```
 
-Named `plans/refresh-after-<n>.md`. With `behind: not read`, it
-names none. A failed run it answers is a line of "What was asked".
+Named `plans/refresh-after-<n>.md`. One for a failed run alone is
+`plans/refresh-<e>.md`, titled `#<e> carries <base>`.
 
 ## A plan with an `Issue` line
 

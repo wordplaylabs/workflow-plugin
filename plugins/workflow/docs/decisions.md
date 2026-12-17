@@ -500,8 +500,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   pull request or a topic takes it, or the owner will foreseeably want
   to look at it alone and give his opinion, or to try it locally,
   before it merges; a decision in it makes it no topic.** (Javi, 1
-  December) Each pull request of its own costs him a review, and costs
-  the queue a refresh of every other open one after its merge, so one
+  December) Each pull request of its own costs him a review, and can cost
+  the queue a refresh of another it leaves conflicting, so one
   opens only for what he must judge by itself. In the project that
   asked, a short plan whose one decision was a label's wording opened a
   pull request. A label's wording, a removed detail, a bug's fix and a
@@ -675,23 +675,25 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/refresh-only-your-own.md, plans/plans-as-github-issues.md.
   - ~~The executor refreshes only its own person's pull requests, with
     the checks alone.~~ (Javi, 30 October)
-- `merge-refreshes-the-rest` **A pull request merged into a branch
-  brings the queue's other open pull requests on it up to date: the
-  merge reaches the assistant, which writes one refresh plan, put
-  first.** (Javi, 15 November) In the project that asked, five merges
-  in a day left three of the queue's pull requests conflicting and two
-  red on a rule the branch had already fixed, each found only when he
-  asked. GitHub's Update branch and Mergify's `update` merge the base
-  into a pull request that is behind, and Bulldozer does it when the
-  base moves; behind and not only conflicting is Renovate's
-  `behind-base-branch`, since a pull request's checks ran against the
-  base as it was. One plan for all, as the three the assistant wrote
-  there by hand; another person's is left (`refresh-only-your-own`).
-  A rerun keeps the commit and ref of its first run (GitHub's
-  "Re-running workflows and jobs"), so a failure the diff does not
-  explain on a pull request behind its base is refreshed. Workflow job
-  is not read: its run's failure arrives when the run ends, and a
-  rerun needs that. plans/merged-pr-refreshes-the-rest.md.
+- `merge-refreshes-the-rest` **A merge into a branch refreshes only
+  those of the queue's other open pull requests it left conflicting: the
+  queue tries each merge, and a conflict reaches the assistant, which
+  writes one refresh plan, put first.** (Javi, 16 December) In the
+  project that asked, two merges in an hour wrote two refresh plans over
+  seven or eight pull requests, none in conflict, and every one's checks
+  ran again for nothing. Renovate's `rebaseWhen` has `conflicted` for
+  this, and finds a conflict by a trial merge with git, as the queue
+  does: GitHub computes `mergeable` only when asked, and does not say
+  whether an answer just after a merge is new. A rerun keeps the commit
+  and ref of its first run (GitHub's "Re-running workflows and jobs"),
+  so a failure the diff does not explain that fails again on a pull
+  request behind its base is refreshed. One plan for all; another
+  person's is left (`refresh-only-your-own`). Workflow job is not read:
+  its run's failure arrives when the run ends, and a rerun needs that.
+  plans/merged-pr-refreshes-the-rest.md, plans/refresh-only-on-conflict.md.
+  - ~~A pull request merged into a branch brings the queue's other open
+    pull requests on it up to date, behind and not only conflicting.~~
+    (Javi, 15 November; the checks ran again with no conflict to settle)
 - `stack-retargeted-on-merge` **The queue moves its own pull requests
   stacked on a merged one to that one's base as soon as it reads the
   merge, opens again one closed as it was moved, and one it could not
@@ -1129,7 +1131,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   the runs they set off and lets them hear of the failed ones only. The
   assistant reruns once what the diff does not explain, since a hosted
   runner fails on its own some days, and refreshes a pull request
-  behind its base rather than rerun it. What CI alone can do is the
+  behind its base whose rerun fails too. What CI alone can do is the
   project's `run`. A run is taken whatever set it off and read back by
   `gh run list`, which needs the token's Actions read alone: in the
   project that asked, the token could not read a pull request's checks.

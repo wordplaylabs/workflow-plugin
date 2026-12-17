@@ -469,17 +469,19 @@ checks alone**: those a plan in its `plans/` names as its own, the pull
 request its "Built" opened or joined or its `Lands` topic's branch, never
 one a `Related` line names. (decisions.md#refresh-only-your-own)
 
-**A merge brings the queue's other pull requests up to date.** A pull
-request merged into a branch reaches the assistant by the webhook with
-the queue's own open pull requests on that branch, or stacked on the
-merged one. The assistant writes one refresh plan for them, `Lands:
-refresh.`, put first on the owner's standing word, and the executor
-merges the base into each and pushes it to its own branch; another
-person's is left until the owner says so. The owner hears which were
-refreshed at his next message in his own assistant chat.
+**A merge refreshes the queue's other pull requests it left
+conflicting.** When a pull request merges into a branch, the queue checks
+with git, changing no branch, whether that branch would merge cleanly into
+each of its own open pull requests on it, or stacked on the merged one.
+Only a conflict reaches the assistant, by the webhook, and the assistant
+writes one refresh plan for those in conflict, `Lands: refresh.`, put
+first on the owner's standing word; the executor merges the base into each
+and pushes it to its own branch. One merely behind its base is left as it
+is; another person's is left until the owner says so. The owner is told
+which were refreshed when he next writes in his own assistant chat.
 (decisions.md#merge-refreshes-the-rest) The queue's own stacked on the
-merged one are first moved to its base by the queue, as soon as it reads
-the merge, since a branch deleted after its merge closes every pull
+merged one are moved to the merged one's base by the queue, before the
+check, as soon as it reads the merge, since a branch deleted after its merge closes every pull
 request still based on it; one it could not move, or found already
 closed because its base branch was deleted, reaches the assistant, which
 moves it or opens its work again as a new pull request. (decisions.md#stack-retargeted-on-merge)
@@ -830,8 +832,8 @@ assistant by the app's webhook, as `failed` in `plans/github/<n>.md`: it reads t
 failed log and the diff, reruns the failed jobs once when the diff
 does not explain the failure, and writes the fix's short plan,
 landing in that pull request, when it does or the rerun fails too.
-A failure the diff does not explain on a pull request behind its base
-is refreshed, not rerun.
+When the rerun fails again on a pull request behind its base, that
+pull request is refreshed in place of the fix's short plan.
 An app that is not sent an event the queue reads, with no
 Actions permission or without one of the webhook's events on its
 registration (the Issues, the Issue comment, the Pull request review

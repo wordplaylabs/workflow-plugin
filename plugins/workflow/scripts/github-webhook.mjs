@@ -823,18 +823,20 @@ export function noteFor(event, { first = false } = {}) {
   // (decisions.md#closes-its-issues).
   if (event.kind === "unclosed")
     return `${head}unclosed, ${noteTime(event.at)}, ${event.issue ? `issue #${event.issue}` : "linked issues not read"}: ${event.url}\n    ${event.why}\n\n`;
-  // A merge's line names the base and who merged; under it, what it left behind
-  // (decisions.md#merge-refreshes-the-rest).
+  // A merge's line names the base and who merged; under it, what it left
+  // conflicting, or `conflicts: not read` (decisions.md#merge-refreshes-the-rest).
   if (event.kind === "merged") {
-    const behind = event.behind || {};
+    const conflicts = event.conflicts || {};
     const pulls = (list, login = false) =>
       list.map((one) => `#${one.number} ${one.head}${login ? ` (${one.login})` : ""}`).join(", ");
-    const lines = behind.unread
-      ? ["    behind: not read"]
+    const lines = conflicts.unread
+      ? ["    conflicts: not read"]
       : [
-          behind.own?.length ? `    behind: ${pulls(behind.own)}` : "",
-          behind.stacked?.length ? `    stacked on it: ${pulls(behind.stacked)}` : "",
-          behind.theirs?.length ? `    another person's, left: ${pulls(behind.theirs, true)}` : "",
+          conflicts.own?.length ? `    conflicting: ${pulls(conflicts.own)}` : "",
+          conflicts.stacked?.length ? `    stacked on it: ${pulls(conflicts.stacked)}` : "",
+          conflicts.theirs?.length
+            ? `    another person's, left: ${pulls(conflicts.theirs, true)}`
+            : "",
         ].filter(Boolean);
     return `${head}merged, ${noteTime(event.at)}, into ${event.base} by ${event.by}: ${event.url}\n${lines.map((line) => `${line}\n`).join("")}\n`;
   }

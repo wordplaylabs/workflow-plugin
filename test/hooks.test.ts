@@ -92,6 +92,7 @@ import {
   webhookLine,
   unreadLines,
   behindOf,
+  conflictsOf,
   landsOf,
   landsWords,
   landsUnread,
@@ -14170,6 +14171,121 @@ describe("github webhook", () => {
       expect(githubEvents(later, [read], {}).events.map((one) => one.kind)).toEqual(["merged"]);
     });
 
+    // plans/refresh-only-on-conflict.md, part 1.
+    describe("conflictsOf", () => {
+      /** A bare origin and a clone of it: `test` changes a.txt, `clash` too, `apart` adds b.txt. */
+      const repo = () => {
+        const origin = temp("conflicts-origin-");
+        const dir = temp("conflicts-clone-");
+        g(origin, "init", "-q", "--bare", "-b", "test");
+        g(dir, "init", "-q", "-b", "test");
+        g(dir, "remote", "add", "origin", origin);
+        writeFileSync(join(dir, "a.txt"), "one\n");
+        g(dir, "add", ".");
+        g(dir, "commit", "-qm", "one");
+        for (const [branch, file, text] of [
+          ["clash", "a.txt", "clash\n"],
+          ["apart", "b.txt", "apart\n"],
+          ["stacked", "c.txt", "stacked\n"],
+        ]) {
+          g(dir, "switch", "-qc", branch, "test");
+          writeFileSync(join(dir, file), text);
+          g(dir, "add", ".");
+          g(dir, "commit", "-qm", branch);
+        }
+        g(dir, "switch", "-q", "test");
+        writeFileSync(join(dir, "a.txt"), "two\n");
+        g(dir, "commit", "-qam", "two");
+        g(dir, "push", "-q", "origin", "test", "clash", "apart", "stacked");
+        // The clone's own refs are not what is tried: origin's are, after the fetch.
+        g(dir, "update-ref", "-d", "refs/remotes/origin/clash");
+        const run = (args: string[], options = {}) =>
+          execFileSync("git", args, {
+            cwd: dir,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+            ...options,
+          }).trim();
+        return { dir, origin, run };
+      };
+      const pull = (number: number, head: string, login = "javi") => ({ number, head, login });
+
+      it("when one conflicts with the base, then it alone is given, on each side", () => {
+        const { run } = repo();
+        const behind = {
+          own: [pull(40, "clash"), pull(43, "apart")],
+          stacked: [pull(44, "stacked")],
+          theirs: [pull(38, "clash", "anton")],
+        };
+        expect(conflictsOf(behind, "test", { run })).toEqual({
+          own: [pull(40, "clash")],
+          stacked: [],
+          theirs: [pull(38, "clash", "anton")],
+        });
+        // Nothing conflicting: every side empty, and no branch moved.
+        expect(
+          conflictsOf({ own: [pull(43, "apart")], stacked: [], theirs: [] }, "test", { run }),
+        ).toEqual({
+          own: [],
+          stacked: [],
+          theirs: [],
+        });
+        expect(run(["branch", "--show-current"])).toBe("test");
+        expect(run(["status", "--porcelain"])).toBe("");
+      });
+
+      it("when a branch is missing from origin, then the merge is unread", () => {
+        const { run, origin } = repo();
+        const behind = { own: [pull(43, "apart"), pull(45, "gone")], stacked: [], theirs: [] };
+        expect(conflictsOf(behind, "test", { run })).toEqual({
+          unread: true,
+          why: "origin/gone not found",
+        });
+        // Deleted from origin after the clone fetched it: pruned, not tried on its old commit.
+        g(origin, "branch", "-D", "apart");
+        expect(conflictsOf({ ...behind, own: [pull(43, "apart")] }, "test", { run })).toEqual({
+          unread: true,
+          why: "origin/apart not found",
+        });
+        expect(conflictsOf({ ...behind, own: [pull(40, "clash")] }, "release", { run })).toEqual({
+          unread: true,
+          why: "origin/release not found",
+        });
+      });
+
+      it("when the fetch fails twice, then the merge is unread, never no conflict", () => {
+        const { run, origin } = repo();
+        rmSync(origin, { recursive: true, force: true });
+        const asked: string[] = [];
+        const counted = (args: string[], options = {}) => {
+          asked.push(args[0]);
+          return run(args, options);
+        };
+        const answer = conflictsOf({ own: [pull(43, "apart")], stacked: [], theirs: [] }, "test", {
+          run: counted,
+        });
+        expect(answer).toMatchObject({ unread: true, fetched: false });
+        expect((answer as { why: string }).why).toMatch(/^the fetch failed: /);
+        expect(asked).toEqual(["fetch", "fetch"]);
+      });
+
+      it("when the deadline has passed, then nothing is tried and the merge is unread", () => {
+        const { run } = repo();
+        const asked: string[] = [];
+        const counted = (args: string[], options = {}) => {
+          asked.push(args[0]);
+          return run(args, options);
+        };
+        expect(
+          conflictsOf({ own: [pull(40, "clash")], stacked: [], theirs: [] }, "test", {
+            run: counted,
+            deadline: Date.now() - 1,
+          }),
+        ).toEqual({ unread: true, why: "the deadline passed", fetched: false });
+        expect(asked).toEqual([]);
+      });
+    });
+
     it("behindOf sorts the queue's open pull requests into behind, stacked and another person's", () => {
       const event = { number: 41, base: "test", head: "series-order" };
       const pulls = [
@@ -14376,12 +14492,12 @@ describe("github webhook", () => {
       }
     });
 
-    it("noteFor writes the merged line and what it left behind, and notesWaiting lists it", () => {
+    it("noteFor writes the merged line and what it left conflicting, and notesWaiting lists it", () => {
       const [event] = githubEvents({}, mergedItem(), { issuesOff: true }).events;
       const note = noteFor(
         {
           ...event,
-          behind: {
+          conflicts: {
             own: [
               { number: 40, head: "series-order", login: "javi" },
               { number: 43, head: "search-shortcut", login: "javi" },
@@ -14393,10 +14509,10 @@ describe("github webhook", () => {
         { first: true },
       );
       expect(note).toMatch(
-        /^# GitHub #41: Series keep their order on the phone\n\nmerged, 15 November 2026 \d\d:26, into test by javi: https:\/\/github\.com\/o\/r\/pull\/41\n {4}behind: #40 series-order, #43 search-shortcut\n {4}stacked on it: #44 series-order-phone\n {4}another person's, left: #38 block-commands \(anton\)\n\n$/,
+        /^# GitHub #41: Series keep their order on the phone\n\nmerged, 15 November 2026 \d\d:26, into test by javi: https:\/\/github\.com\/o\/r\/pull\/41\n {4}conflicting: #40 series-order, #43 search-shortcut\n {4}stacked on it: #44 series-order-phone\n {4}another person's, left: #38 block-commands \(anton\)\n\n$/,
       );
-      expect(noteFor({ ...event, behind: { unread: true } })).toMatch(
-        /^merged, .*\n {4}behind: not read\n\n$/,
+      expect(noteFor({ ...event, conflicts: { unread: true } })).toMatch(
+        /^merged, .*\n {4}conflicts: not read\n\n$/,
       );
       const dir = mkdtempSync(join(tmpdir(), "notes-merged-"));
       writeFileSync(join(dir, "41.md"), note);
@@ -14491,14 +14607,55 @@ describe("github webhook", () => {
 
     describe("in a project", () => {
       let stub: string;
-      const project = (issues: boolean) => {
+      /**
+       * A bare repository on disk with `test` and the stub's three heads, from
+       * one commit: `test` changes a.txt, each head in `conflicting` too, and
+       * each other head adds a file of its own.
+       */
+      const originWith = (conflicting: string[]) => {
+        const origin = temp("merged-origin-");
+        const work = temp("merged-work-");
+        g(origin, "init", "-q", "--bare", "-b", "test");
+        g(work, "init", "-q", "-b", "test");
+        writeFileSync(join(work, "a.txt"), "one\n");
+        g(work, "add", ".");
+        g(work, "commit", "-qm", "one");
+        const heads = ["search-shortcut", "series-order-phone", "block-commands"];
+        for (const head of heads) {
+          g(work, "switch", "-qc", head, "test");
+          const file = conflicting.includes(head) ? "a.txt" : `${head}.txt`;
+          writeFileSync(join(work, file), `${head}\n`);
+          g(work, "add", ".");
+          g(work, "commit", "-qm", head);
+        }
+        g(work, "switch", "-q", "test");
+        writeFileSync(join(work, "a.txt"), "two\n");
+        g(work, "commit", "-qam", "two");
+        g(work, "push", "-q", origin, "test", ...heads);
+        return origin;
+      };
+      const project = (
+        issues: boolean,
+        conflicting = ["search-shortcut", "series-order-phone"],
+      ) => {
         const dir = fixture(
           "Runs",
           "land: pull-request\n",
           `\n# Runs\n${issues ? "\n## Issues\n\nTopics here are GitHub issues.\n" : ""}`,
         );
-        // The app's close needs the repository; a start with no origin fetches nothing.
-        if (issues) g(dir, "remote", "add", "origin", "https://github.com/o/r.git");
+        // The app's close needs the repository, whose fetch the file-only
+        // protocol `run` allows fails at once; without issues, the origin is on
+        // disk, for the merges tried (plans/refresh-only-on-conflict.md).
+        g(
+          dir,
+          "remote",
+          "add",
+          "origin",
+          issues ? "https://github.com/o/r.git" : originWith(conflicting),
+        );
+        // The checkout on the origin's `test`, as a start finds a project's.
+        if (!issues) g(dir, "fetch", "-q", "origin");
+        if (!issues) g(dir, "switch", "-qc", "test", "--track", "origin/test");
         mkdirSync(join(dir, ".claude", "github-inbox"), { recursive: true });
         for (const [name, number, branch] of [
           ["search-shortcut", 43, "search-shortcut"],
@@ -14532,6 +14689,8 @@ describe("github webhook", () => {
             WORKFLOW_APP_KEY: "",
             CLAUDE_PLUGIN_OPTION_OWNER: "Javi",
             CLAUDE_PLUGIN_OPTION_MACHINE: "lab",
+            // No fetch reaches the network: an origin on github.com fails at once.
+            GIT_ALLOW_PROTOCOL: "file",
             ...extra,
           },
         }).stdout;
@@ -14591,7 +14750,7 @@ else if (args[0] === "pr" && args[1] === "edit" && process.env.STUB_NOT_EDITED =
 else if (args[0] === "pr" && args.includes("open") && !args.join(" ").includes("baseRefName,author")) say([]);
 else if (args[0] === "pr" && args.includes("open"))
   say([
-    { number: 43, headRefName: "search-shortcut", baseRefName: "test", author: { login: "javi" } },
+    { number: 43, headRefName: "search-shortcut", baseRefName: "test", author: { login: "javi" }, isCrossRepository: process.env.STUB_FORK === "43" },
     { number: 44, headRefName: "series-order-phone", baseRefName: "series-order", author: { login: "javi" } },
     { number: 38, headRefName: "block-commands", baseRefName: "test", author: { login: "anton" } },
   ]);
@@ -14625,7 +14784,7 @@ else say([]);
       afterAll(() => rmSync(stub, { recursive: true, force: true }));
 
       it(
-        "notes a merge with what it left behind and starts the assistant",
+        "notes a merge with what it left conflicting and starts the assistant",
         { timeout: 30_000 },
         () => {
           const dir = project(false);
@@ -14639,16 +14798,16 @@ else say([]);
             expect(said).toMatch(
               /^GitHub: #44 was not retargeted, #41 merged, noted: The project's Claude has no GitHub App here[^\n]*; assistant started\. /,
             );
-            expect(said).toMatch(/^GitHub: #41 merged into test, noted: 2 behind\.$/m);
+            expect(said).toMatch(/^GitHub: #41 merged into test, noted: 2 conflicting\.$/m);
             expect(readFileSync(join(dir, "plans", "github", "41.md"), "utf8")).toMatch(
-              /\n\nunretargeted, 15 November 2026 \d\d:26, #44 series-order-phone: https:\/\/github\.com\/o\/r\/pull\/41\n {4}The project's Claude has no GitHub App here[^\n]*\n\nmerged, 15 November 2026 \d\d:26, into test by javi: https:\/\/github\.com\/o\/r\/pull\/41\n {4}behind: #43 search-shortcut\n {4}stacked on it: #44 series-order-phone\n\n$/,
+              /\n\nunretargeted, 15 November 2026 \d\d:26, #44 series-order-phone: https:\/\/github\.com\/o\/r\/pull\/41\n {4}The project's Claude has no GitHub App here[^\n]*\n\nmerged, 15 November 2026 \d\d:26, into test by javi: https:\/\/github\.com\/o\/r\/pull\/41\n {4}conflicting: #43 search-shortcut\n {4}stacked on it: #44 series-order-phone\n\n$/,
             );
             // With issues off a waiting note is still listed.
             writeFileSync(join(stub, "rows.json"), "[]");
             expect(run(dir, ["list"], { WORKFLOW_LIVE: "[]" })).toContain(
               "From GitHub, not handled\n  plans/github/41.md",
             );
-            // A merge into a branch none of the queue's own is on: one line, no note.
+            // A merge into a branch none of the queue's own is on: one line, no note, no fetch.
             deliver(dir, "m2", {
               ...merged,
               pull_request: {
@@ -14659,7 +14818,7 @@ else say([]);
               },
             });
             expect(run(dir, ["github", "--inbox"]).trim()).toBe(
-              "GitHub: #45 merged into main: none of the queue's own is behind.",
+              "GitHub: #45 merged into main: none of the queue's own conflicts.",
             );
             expect(existsSync(join(dir, "plans", "github", "45.md"))).toBe(false);
             // The project's branch merged into another (a release): nothing is stacked on it.
@@ -14673,7 +14832,7 @@ else say([]);
               },
             });
             expect(run(dir, ["github", "--inbox"]).trim()).toBe(
-              "GitHub: #47 merged into main: none of the queue's own is behind.",
+              "GitHub: #47 merged into main: none of the queue's own conflicts.",
             );
           } finally {
             rmSync(dir, { recursive: true, force: true });
@@ -14690,16 +14849,152 @@ else say([]);
           try {
             deliver(dir, "m1", merged);
             expect(run(dir, ["github", "--inbox"], { STUB_NO_LOGIN: "1" })).toMatch(
-              /^GitHub: #41 merged into test, noted: behind not read[.;]/,
+              /^GitHub: #41 merged into test, noted: conflicts not read[.;]/,
             );
             expect(readFileSync(join(dir, "plans", "github", "41.md"), "utf8")).toMatch(
-              /\n {4}behind: not read\n\n$/,
+              /\n {4}conflicts: not read\n\n$/,
             );
           } finally {
             rmSync(dir, { recursive: true, force: true });
           }
         },
       );
+
+      // plans/refresh-only-on-conflict.md, part 2.
+      describe("only a conflict is noted", () => {
+        /** #41 merged from `head`: with `other`, nothing is stacked on it. */
+        const mergedFrom = (head: string) => ({
+          ...merged,
+          pull_request: {
+            ...merged.pull_request,
+            head: { ...merged.pull_request.head, ref: head },
+          },
+        });
+        const note = (dir: string) => join(dir, "plans", "github", "41.md");
+        const at =
+          /^merged, 15 November 2026 \d\d:26, into test by javi: https:\/\/github\.com\/o\/r\/pull\/41$/m;
+
+        it(
+          "when none of the queue's own conflicts, then one line is said, no note written and no chat started",
+          { timeout: 30_000 },
+          () => {
+            const dir = project(false, []);
+            try {
+              deliver(dir, "m1", mergedFrom("other"));
+              const starts = join(dir, "starts.log");
+              expect(run(dir, ["github", "--inbox"], { WORKFLOW_STARTS_LOG: starts }).trim()).toBe(
+                "GitHub: #41 merged into test: none of the queue's own conflicts.",
+              );
+              expect(existsSync(note(dir))).toBe(false);
+              expect(existsSync(starts)).toBe(false);
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+            }
+          },
+        );
+
+        for (const [what, conflicting, head, line] of [
+          ["one on the same base", "search-shortcut", "other", "conflicting: #43 search-shortcut"],
+          [
+            "one stacked on the merged one",
+            "series-order-phone",
+            "series-order",
+            "stacked on it: #44 series-order-phone",
+          ],
+          [
+            "another person's",
+            "block-commands",
+            "other",
+            "another person's, left: #38 block-commands (anton)",
+          ],
+        ] as const)
+          it(`when ${what} conflicts, then the note names it alone`, { timeout: 30_000 }, () => {
+            const dir = project(false, [conflicting]);
+            try {
+              // Anton's #38 is the queue's own by a plan, as one whose project
+              // file has another person's refreshed.
+              writeFileSync(
+                join(dir, "plans", "block-commands.md"),
+                "# block-commands\n\nPlan only, 14 November 2026, for Javi.\n\n## Built, 14 November 2026\n\nPull request #38 (https://github.com/o/r/pull/38) to test from branch block-commands, commit 4f1c2b9a; draft.\n",
+              );
+              deliver(dir, "m1", mergedFrom(head));
+              expect(run(dir, ["github", "--inbox"])).toMatch(
+                /^GitHub: #41 merged into test, noted: 1 conflicting[.;]/m,
+              );
+              const text = readFileSync(note(dir), "utf8");
+              expect(text).toMatch(at);
+              expect(text.slice(text.search(at)).split("\n").slice(1)).toEqual([
+                `    ${line}`,
+                "",
+                "",
+              ]);
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+            }
+          });
+
+        it(
+          "when the open pull request is a fork's, then its head's namesake on origin is not tried",
+          { timeout: 30_000 },
+          () => {
+            const dir = project(false, ["search-shortcut"]);
+            try {
+              deliver(dir, "m1", mergedFrom("other"));
+              expect(run(dir, ["github", "--inbox"], { STUB_FORK: "43" }).trim()).toBe(
+                "GitHub: #41 merged into test: none of the queue's own conflicts.",
+              );
+              expect(existsSync(note(dir))).toBe(false);
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+            }
+          },
+        );
+
+        it(
+          "when the read is dry, then nothing is fetched and the merge is unread",
+          { timeout: 30_000 },
+          () => {
+            const dir = project(false);
+            try {
+              g(dir, "update-ref", "-d", "refs/remotes/origin/search-shortcut");
+              deliver(dir, "m1", mergedFrom("other"));
+              expect(run(dir, ["github", "--inbox", "--dry"])).toMatch(
+                /^GitHub: #41 merged into test, noted: conflicts not read[.;]/m,
+              );
+              expect(() =>
+                g(dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/search-shortcut"),
+              ).toThrow();
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+            }
+          },
+        );
+
+        for (const [what, spoil] of [
+          [
+            "the fetch fails",
+            (origin: string, _dir: string) => rmSync(origin, { recursive: true, force: true }),
+          ],
+          [
+            "a branch is missing from origin",
+            // Gone from origin: the fetch prunes the checkout's ref of it (Codex C2).
+            (origin: string, _dir: string) => g(origin, "branch", "-D", "search-shortcut"),
+          ],
+        ] as const)
+          it(`when ${what}, then the note says conflicts not read`, { timeout: 30_000 }, () => {
+            const dir = project(false);
+            try {
+              spoil(g(dir, "remote", "get-url", "origin"), dir);
+              deliver(dir, "m1", mergedFrom("other"));
+              expect(run(dir, ["github", "--inbox"])).toMatch(
+                /^GitHub: #41 merged into test, noted: conflicts not read[.;]/m,
+              );
+              expect(readFileSync(note(dir), "utf8")).toMatch(/\n {4}conflicts: not read\n\n$/);
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+            }
+          });
+      });
 
       it(
         "plans github reads the merges since its last read, none on a first read",
@@ -14727,7 +15022,7 @@ else say([]);
               JSON.stringify({ ...seen, readAt: new Date(Date.now() - 3_600_000).toISOString() }),
             );
             expect(run(dir, ["github"], { STUB_MERGED })).toContain(
-              "GitHub: #46 merged into main: none of the queue's own is behind.",
+              "GitHub: #46 merged into main: none of the queue's own conflicts.",
             );
           } finally {
             rmSync(dir, { recursive: true, force: true });
@@ -14756,7 +15051,7 @@ else say([]);
               WORKFLOW_APP_KEY: "key",
             });
             expect(said).toContain("GitHub: #12 closed, merged as #41.");
-            expect(said).toContain("GitHub: #41 merged into test, noted: 2 behind");
+            expect(said).toContain("GitHub: #41 merged into test, noted: conflicts not read");
             expect(readFileSync(join(dir, "asked.log"), "utf8")).toContain(
               "issue close 12 --reason completed --comment Merged as #41.",
             );
@@ -15051,7 +15346,7 @@ else say([]);
           );
           expect(said).toContain(`GitHub: #13 was not closed, merged as #41, noted: ${why}.`);
           expect(said).toContain(
-            "GitHub: #41 merged into main: none of the queue's own is behind.",
+            "GitHub: #41 merged into main: none of the queue's own conflicts.",
           );
           const note = readFileSync(join(dir, "plans", "github", "41.md"), "utf8");
           expect(note).not.toContain("\nmerged, ");
@@ -15078,7 +15373,7 @@ else say([]);
               WORKFLOW_STARTS_LOG: join(dir, "starts.log"),
             });
             expect(said).toContain("GitHub: #44 retargeted to test, #41 merged.");
-            expect(said).toContain("GitHub: #41 merged into test, noted: 2 behind");
+            expect(said).toContain("GitHub: #41 merged into test, noted: conflicts not read");
             const asked = readFileSync(join(dir, "asked.log"), "utf8").split("\n");
             const edit = asked.indexOf("pr edit 44 --base test");
             expect(edit).toBeGreaterThan(-1);
@@ -15089,8 +15384,9 @@ else say([]);
             ]);
             const note = readFileSync(join(dir, "plans", "github", "41.md"), "utf8");
             expect(note).not.toContain("unretargeted, ");
-            // The refresh plan's note still names it, to merge its new base in.
-            expect(note).toContain("    stacked on it: #44 series-order-phone\n");
+            // Its origin on github.com is not fetched here: the merge is unread, never
+            // no conflict ("only a conflict is noted" tries a stacked one).
+            expect(note).toContain("    conflicts: not read\n");
             // A merge from a fork whose head shares the name moves nothing (Codex C1).
             deliver(dir, "m2", {
               ...merged,

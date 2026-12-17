@@ -217,11 +217,12 @@ another executor opened it first is read again and written as found. The plan in
 `Built:` message name each.
 
 **Then a conflicting pull request is refreshed**: each of the queue's
-own that GitHub reports as conflicting (`gh pr view <n> --json
-mergeable,baseRefName,headRefName,headRefOid`, `mergeable`
-`CONFLICTING`; one still `UNKNOWN` is asked again once the others are
-done, and named if it stays so), a pull request before the ones stacked
-on it, by "A pull request is refreshed". Then `git checkout --detach
+own that conflicts with its base (`git merge-tree --write-tree
+origin/<baseRefName> origin/<headRefName>` exits 1 and prints a tree's
+id; with no id, a branch is missing, and the pull request is named in
+"Built"), a
+pull request before the ones
+stacked on it, by "A pull request is refreshed". Then `git checkout --detach
 origin/<branch>`.
 
 **A pull request is refreshed**: start from its head as GitHub has it,
@@ -235,15 +236,16 @@ branch>`, never to the branch. Its plan's "Built" gets `Refreshed <date>: merged
 cannot be settled is left and named.
 
 **A refresh**, `Lands: refresh.`, is the assistant's plan after a merge
+or a run failed twice
 (decisions.md#merge-refreshes-the-rest): no branch, commit, review or
-pull request of its own. After "At a plan's start", each pull request
-the plan names that is still open and behind its base (`git rev-list
---count origin/<head>..origin/<base>` over 0), or conflicting, is
-refreshed by "A pull request is refreshed". A plan that names none takes
-every one of the queue's own but another person's (`gh pr view <n>
---json author`, neither a bot nor the token's own login), which is left
-and named. "Built" opens with `Refreshed: #<n> at <sha>, #<m> at <sha>;
-left: #<k>, <why>.`, or `Refreshed: nothing was behind.`, and says
+pull request of its own. After "At a plan's start", whose refreshes count
+as this plan's, each pull request the plan names that is still open and
+conflicts with its base, read as above, or that the plan gives as failed
+twice and is behind it (`git rev-list --count
+origin/<head>..origin/<base>` over 0), is refreshed by "A pull request is
+refreshed"; any other is left, with `no conflict` as its why. "Built"
+opens with `Refreshed: #<n> at <sha>, #<m> at <sha>; left: #<k>, <why>.`,
+or `Refreshed: nothing conflicted.`, and says
 `Codex review: not run (a refresh).`
 
 **A topic's plan**: one commit per plan on the topic's branch, squashed

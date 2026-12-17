@@ -12740,7 +12740,9 @@ export function githubPrompt(path) {
  * with `Merged as #<m>.` and writes `Issue #<n> closed <date>.` in its plan's
  * "Built", and a close that fails, and links it could not read, are
  * `unclosed` notes for the assistant (decisions.md#closes-its-issues), tried
- * once since a merge is an event once; every other kind but `issue` is appended to
+ * once since a merge is an event once, and then notes the merge only when a
+ * trial merge finds one of its pull requests in conflict with the base, or
+ * cannot be read (`conflictsOf`); every other kind but `issue` is appended to
  * `plans/github/<n>.md` and the assistant started on the oldest note not
  * handled, under the queue's bounds; `issue` is kept for `plans` to list.
  */
@@ -12753,6 +12755,11 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
   // Read once a batch, at its first merge: the open pull requests do not
   // change between its events.
   let open;
+  // Whether the batch's one fetch worked: unset until a merge has a pull
+  // request to try. Its trials share one deadline, 30 seconds from the
+  // first, so a batch of merges holds the read no longer (Codex C8).
+  let fetched;
+  let trialsUntil = 0;
   // Each pull request a merge of the batch moved, read again once every
   // merge's own are moved (/code-review, Codex C2).
   const rereads = [];
@@ -12769,7 +12776,7 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
   };
   for (const event of events) {
     if (event.kind === "merged") {
-      // **What the merge left behind**
+      // **What the merge may leave conflicting**
       // (decisions.md#merge-refreshes-the-rest): the open pull requests, read
       // as they are now, and the queue's own stacked on it moved to its base
       // first, before the issues are closed, since a branch deleted after the
@@ -12788,14 +12795,16 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
               "--limit",
               "100",
               "--json",
-              "number,headRefName,baseRefName,author",
+              "number,headRefName,baseRefName,author,isCrossRepository",
             ],
             10_000,
           );
           open = null;
           try {
             const list = out === null ? null : JSON.parse(out || "[]");
-            if (Array.isArray(list)) open = list;
+            // A fork's head is a branch of another repository, never the
+            // queue's own: an origin branch of its name is another (Codex C3).
+            if (Array.isArray(list)) open = list.filter((one) => !one.isCrossRepository);
           } catch {
             // Unread, as a failed call.
           }
@@ -12859,17 +12868,41 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
         said.push(done.said);
       }
       if (!stacks) continue;
-      if (!behind.unread && !behind.own.length && !behind.stacked.length) {
+      // **Only a conflict reaches the assistant**
+      // (decisions.md#merge-refreshes-the-rest): each merge tried with git,
+      // fetched once a batch, at the first merge with a pull request to try;
+      // a fetch that failed leaves the batch's later merges unread too.
+      const trying =
+        !behind.unread && ["own", "stacked", "theirs"].some((side) => behind[side].length);
+      let conflicts = behind.unread ? { unread: true } : { own: [], stacked: [], theirs: [] };
+      // A dry read changes nothing in the checkout, a fetch's refs included
+      // (Codex C7): its merges are unread.
+      if (trying && dry) conflicts = { unread: true };
+      else if (trying) {
+        trialsUntil ||= Date.now() + 30_000;
+        conflicts =
+          fetched === false
+            ? { unread: true }
+            : conflictsOf(behind, event.base, {
+                fetch: fetched === undefined,
+                deadline: trialsUntil,
+              });
+        if (fetched === undefined) fetched = conflicts.fetched !== false;
+      }
+      const count = conflicts.unread
+        ? 0
+        : conflicts.own.length + conflicts.stacked.length + conflicts.theirs.length;
+      if (!conflicts.unread && !count) {
         said.push(
-          `GitHub: #${event.number} merged into ${event.base}: none of the queue's own is behind.`,
+          `GitHub: #${event.number} merged into ${event.base}: none of the queue's own conflicts.`,
         );
         continue;
       }
-      note({ ...event, behind });
+      note({ ...event, conflicts });
       said.push(
-        behind.unread
-          ? `GitHub: #${event.number} merged into ${event.base}, noted: behind not read.`
-          : `GitHub: #${event.number} merged into ${event.base}, noted: ${behind.own.length + behind.stacked.length} behind.`,
+        conflicts.unread
+          ? `GitHub: #${event.number} merged into ${event.base}, noted: conflicts not read.`
+          : `GitHub: #${event.number} merged into ${event.base}, noted: ${count} conflicting.`,
       );
       continue;
     }
@@ -13280,6 +13313,83 @@ export function behindOf(event, pulls = [], own = [], login = "") {
     const one = { number: pull.number, head: pull.headRefName, login: who };
     if (!pull.author?.is_bot && (!login || who !== login)) out.theirs.push(one);
     else out[on].push(one);
+  }
+  return out;
+}
+
+/**
+ * **Which of a merge's pull requests conflict with its base**
+ * (decisions.md#merge-refreshes-the-rest): of `behind`, `behindOf`'s
+ * answer, the pull requests a trial merge into `base` finds in conflict, as
+ * `{ own, stacked, theirs }`, or `{ unread: true, why }`, with `fetched:
+ * false` too when the fetch did not end. Fetched first, pruned, unless
+ * `fetch` is false, tried twice since another fetch can hold a ref's lock; each ref resolved before `git merge-tree --write-tree`, since git
+ * exits 1 for a name it does not know as for a conflict. A stacked one is
+ * tried against `base`, the base it is moved to. Nothing changes a branch.
+ * A failed fetch, a ref not found, any other exit, or `deadline` (ms, 30
+ * seconds from the call by default) passed is unread for the whole merge,
+ * never no conflict. `run` is `git`'s shape: stdout, a throw on a non-zero exit.
+ */
+export function conflictsOf(behind, base, { run = git, fetch = true, deadline } = {}) {
+  const until = deadline ?? Date.now() + 30_000;
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+  const left = () => until - Date.now();
+  const ask = (args) => {
+    if (left() <= 0) throw Object.assign(new Error("the deadline passed"), { late: true });
+    return run(args, { env, timeout: Math.max(1, Math.min(20_000, left())) });
+  };
+  const unread = (why) => ({ unread: true, why });
+  if (fetch) {
+    let fetched = false;
+    let said = "";
+    // A branch gone from origin leaves no ref behind to try (Codex C2).
+    for (let tries = 0; tries < 2 && !fetched; tries++)
+      try {
+        ask(["fetch", "--quiet", "--prune", "origin"]);
+        fetched = true;
+      } catch (error) {
+        if (error.late) return { ...unread("the deadline passed"), fetched: false };
+        said = gitSaid(error);
+      }
+    if (!fetched)
+      return { ...unread(`the fetch failed${said ? `: ${said}` : ""}`), fetched: false };
+  }
+  const sha = (name) => {
+    try {
+      return ask(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}^{commit}`]);
+    } catch (error) {
+      if (error.late) throw error;
+      throw Object.assign(new Error(`origin/${name} not found`), { said: true });
+    }
+  };
+  const out = { own: [], stacked: [], theirs: [] };
+  try {
+    const onto = sha(base);
+    for (const side of ["own", "stacked", "theirs"])
+      for (const pull of behind[side] || []) {
+        const head = sha(pull.head);
+        try {
+          ask(["merge-tree", "--write-tree", onto, head]);
+        } catch (error) {
+          if (error.late) throw error;
+          // Exit 1 with a tree's id first is a conflict; anything else is unread.
+          if (
+            error.status === 1 &&
+            /^[0-9a-f]{40,64}$/m.test(String(error.stdout || "").split("\n")[0])
+          )
+            out[side].push(pull);
+          else
+            throw Object.assign(
+              new Error(
+                `git merge-tree failed on ${pull.head}${gitSaid(error) ? `: ${gitSaid(error)}` : ""}`,
+              ),
+              { said: true },
+            );
+        }
+      }
+  } catch (error) {
+    if (error.late) return unread("the deadline passed");
+    return unread(error.said ? error.message : gitSaid(error));
   }
   return out;
 }

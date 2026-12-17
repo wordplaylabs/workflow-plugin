@@ -194,7 +194,9 @@ short plan, the docs its header names after "Read with", each at the
 part named in parentheses after its path, or whole when no part is
 named. A doc the
 project's own agents and contributors read: two readers, on `opus` and
-`fable`, two rounds at most. What a user of the product reads (the
+`fable`, two rounds at most, when it is read whole; one, on `opus`,
+once, for the passages added or reworded in it, given with the list
+item or paragraph that holds them and no other line of the doc. What a user of the product reads (the
 strings of a plan's "The words" table and the docs the project file
 names as a user's): three readers, on `fable`, `opus` and `sonnet`,
 three rounds at most; they screen the words and do not stand in for a
@@ -1287,7 +1289,8 @@ reviews that wait on no other, takes few responses for what follows a build's pu
 a command's long output before it comes back. It has no
 `ScheduleWakeup`, Claude Code's tool that sends a chat its prompt again
 after a delay: a command or an agent it left running brings it back
-when that ends. (decisions.md#one-thread, decisions.md#reads-together)
+when that ends, so it does not wait by `sleep`.
+(decisions.md#one-thread, decisions.md#reads-together)
 
 **A small build runs the plan review alone.** Once a plan's work is
 committed, the executor runs `plans reviews <start> plans/<topic>.md`,

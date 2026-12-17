@@ -874,11 +874,13 @@ export function reviewBefore(reviews = [], since = "") {
 
 /**
  * `plans tokens`' lines for what `tokensOf` gave; `review`, the weekly
- * review's file (`.claude/tokens.json`), for the review before and the last line.
+ * review's file (`.claude/tokens.json`), for the review before and the last line;
+ * `kept`, that the days are the last review's and not the command's, for a first
+ * line when a newer full week exists.
  */
 export function tokensWords(
   numbers,
-  { review = null, prices = PRICES, trial = null, now = Date.now() } = {},
+  { review = null, prices = PRICES, trial = null, now = Date.now(), kept = false } = {},
 ) {
   const before = reviewBefore(review?.reviews, numbers.since);
   const share = (n) => (numbers.total ? percent((100 * n) / numbers.total) : "0%");
@@ -892,6 +894,11 @@ export function tokensWords(
     `Per plan: $${numbers.build.toFixed(2)} to build (the average of ${plans(numbers.pushed)} pushed), $${numbers.plan.toFixed(2)} to plan (the average of ${plans(numbers.planned)} written)${before ? `; the review of ${dayWords(before.at)} gave $${before.numbers.build.toFixed(2)} and $${before.numbers.plan.toFixed(2)}` : ""}.`,
     "What the review watches; a line is flagged when its number is on the wrong side of its limit:",
   ];
+  const [since, until] = [daysBefore(now, 7), daysBefore(now, 1)];
+  if (kept && numbers.until < until)
+    lines.unshift(
+      `The numbers below are for ${dayWords(numbers.since)} to ${dayWords(numbers.until)}, the days the last weekly review of token costs measured. For the last seven full days, ${dayWords(since)} to ${dayWords(until)}, run: plans tokens --since ${since} --until ${until}`,
+    );
   const values = signalsOf(numbers, before?.numbers);
   SIGNALS.forEach((signal, i) => lines.push(signalLine(signal, values[i], before)));
   // Which limits a trial settled (decisions.md#worth-by-trial), and a trial ended.

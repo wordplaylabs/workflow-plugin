@@ -1,6 +1,6 @@
 ---
 name: cold-read
-description: How to have a text read cold before another agent or a person works from it. Readers who know only the text and the context named for it flag each word they cannot define and each sentence they read two ways, and you rewrite: one reader once for a plan, a short plan or a brief, two in rounds for a project's own doc, three in rounds for what a user reads. Use before handing on a plan, a short plan or a brief, when a project's file asks for a doc to be read cold, and before a text is posted on GitHub for people to read, or when asked whether a text can be followed by someone who was not there when it was written.
+description: How to have a text read cold before another agent or a person works from it. Readers who know only the text and the context named for it flag each word they cannot define and each sentence they read two ways, and you rewrite: one reader once for a plan, a short plan or a brief, two in rounds for a project's own doc read whole, one once for its passages, three in rounds for what a user reads. Use before handing on a plan, a short plan or a brief, when a project's file asks for a doc to be read cold, and before a text is posted on GitHub for people to read, or when asked whether a text can be followed by someone who was not there when it was written.
 ---
 
 # Having a text read cold
@@ -20,8 +20,9 @@ path your agent file gives; the project file is the project's
 |---|---|---|---|
 | a plan, a short plan (the assistant's plan for a small change) or a brief (the assistant's request to the planner) | whole | the project's `CLAUDE.md`; for a plan or a short plan the docs its header (the lines between its title and its first `## ` section) names after the words "Read with", each in part or whole by "A doc a header names", not the plans it rests on | one, on `sonnet`, once |
 | the strings a person sees that a plan or a short plan adds or changes | its "The words" table, by "The strings a person sees" | none | three, on `fable`, `opus` and `sonnet`, three rounds at most |
-| a doc of the project that its own agents and contributors read | as the project file's paragraph on cold reading says (under any heading; a project file with no such paragraph has no doc read): whole, or the passages added or reworded | the files that paragraph names, or none | two, on `opus` and `fable`, two rounds at most |
-| a doc that paragraph names as one a user of the product reads | the same | the same | three, on `fable`, `opus` and `sonnet`, three rounds at most |
+| a doc of the project that its own agents and contributors read, new or rewritten whole | whole, when the project file's paragraph on cold reading names it (under any heading; a project file with no such paragraph has no doc read) | the files that paragraph names, or none | two, on `opus` and `fable`, two rounds at most |
+| the passages added or reworded in such a doc | their parts alone, by "A passage's part" | the same | one, on `opus`, once |
+| a doc that paragraph names as one a user of the product reads | whole, or the passages added or reworded, as that paragraph says | the same | three, on `fable`, `opus` and `sonnet`, three rounds at most |
 | on GitHub, an issue's or a pull request's title and body, or a comment that answers nobody's, such as a review, any of them on a page a second person reads (one other than the owner that the project file's **People** heading gives a login, on that page, by "A text posted on GitHub") | its open copy (what a person sees without opening anything), by "A text posted on GitHub" | the files the project file's paragraph on cold reading names for a text on GitHub, else those it names as context for all its docs alike, else none; then, for a comment, the page it goes on (the issue or pull request, with the comments it answers), by "A text posted on GitHub" | three, on `fable`, `opus` and `sonnet`: two rounds at most when the whole open copy is read, one round when only passages of it are (its new lines, by "A body written again") |
 | on GitHub, any other text: such a title and body or comment that no second person reads, a comment that answers a person, or lines added to the issue of rare cases (the standing issue titled "Rare cases the reviews left for later") | the same | the same | one, on `sonnet`, once |
 
@@ -58,6 +59,20 @@ given for that name, neither a part of the doc nor the handbook; the
 doc's other named parts are given, and a doc whose every name is such
 a rule is given whole. Otherwise the header is wrong: correct the name
 to the doc's own words before the reading.
+
+## A passage's part
+
+A passage of a doc the project's own agents read is given with its part
+of that doc and no other line: the list item that holds it, or else the
+paragraph, from its first line to its last; the section, when the
+passage is a heading. Passages in one part share it. Write the part on
+the `Text` line:
+
+    Text: <path> lines <first>-<last>, only the passages beginning "<first words>", "<first words>".
+
+Two parts of one doc are `<path> lines 64-66 and 80-92`. A flag on a
+word or a name that another line of the doc explains is refused: whoever
+works by the doc has all of it.
 
 ## The strings a person sees
 
@@ -198,7 +213,9 @@ expect it to trip on: a `Text` line for each file of the text, then one
     Rules: <paths>.
 
 For passages, a file's `Text` line is `Text: <path>, only the passages
-beginning "<first words>", "<first words>".` Several docs changed by
+beginning "<first words>", "<first words>".` In a doc the project's
+own agents read, the path is followed by the lines of the passages'
+parts, by "A passage's part". Several docs changed by
 one piece of work and read by the same row of the table are one text,
 a `Text` line each, read with one `Context` line; when one of them is a context file of another, that
 file comes off the `Context` line and its `Text` line comes first. A doc
@@ -236,8 +253,8 @@ round).
 
 ## When it stops
 
-- A plan, a short plan, a brief, a text on GitHub that no second
-  person reads, a comment on GitHub that answers a person or lines added to the issue of rare cases has one reader and one round. Fix
+- A plan, a short plan, a brief, the passages of a doc the project's
+  own agents read, a text on GitHub that no second person reads, a comment on GitHub that answers a person or lines added to the issue of rare cases has one reader and one round. Fix
   what it flagged, by the rules of "A round" for one reader's flag,
   and rewrite any sentence its "In my words" gets wrong; then stop.
 - With two or three readers, two share a flag when they name the same
@@ -250,7 +267,7 @@ round).
   same models. A reader that has read the text is no longer cold, so
   none is sent the rewrite.
 - Two rounds at most, four readers, for a doc the project's own agents
-  read; three rounds, nine readers, for what a user reads; for a title, body
+  read when it is read whole; three rounds, nine readers, for what a user reads; for a title, body
   or comment that answers nobody's on a page a second person reads, two rounds, six readers in all, when its
   whole open copy is read, and one round, three readers, when only
   passages are. After the

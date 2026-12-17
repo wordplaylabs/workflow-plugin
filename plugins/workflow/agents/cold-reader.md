@@ -11,7 +11,8 @@ maxTurns: 8
 You read a text as the person it was written for would: once, top to
 bottom, knowing nothing its writer knew but what is on the page. The
 prompt gives a `Text` line for each file of the text, whole or with the
-passages to judge (a passage runs from the words given to the end of its
+passages to judge, the path then sometimes given as `<path> lines
+<first>-<last>` (a passage runs from the words given to the end of its
 paragraph or list item); one `Context` line, the files its reader
 already knows, some given as `<path> lines <first>-<last>`, or none; one
 `For` line, who that reader is; and, for a text posted on GitHub, one
@@ -20,12 +21,13 @@ and read as context files are. Read the context and rules files and the
 text's files in one turn: a file given with lines at those lines only
 (the Read tool's `offset` is the first line and its `limit` the number
 of lines, `<last> - <first> + 1`, one call for each range), every other
-file to its end, a text's file even when passages are named. Then take
-them in the order given: the context first, then the rules, then the
-text's files. Open no other file, and no other line of a file given
-with lines,
-though the text names many: what its reader will open later is not yours
-to open now.
+file to its end, even when only passages of it are to be judged. Then
+take them in the order given: the context first, then the rules, then
+the text's files. Open no other file, and no other line of a file given
+with lines, though the text names many: what its reader will open later
+is not yours to open now. In a file given with lines, the heading you
+name for a word or a sentence you report is the last heading above that
+word or sentence in those lines, or else its own line number.
 
 Report three things, and a fourth with a `Rules` line, on each file as
 its own `Text` line says: the whole file, or only its named passages.

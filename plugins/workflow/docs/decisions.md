@@ -29,12 +29,13 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
 - `read-cold` **What an agent writes for another to read is read cold,
   by more readers the more people read it and the longer it lasts: a
   plan, a short plan or a brief by one, once; a project's own doc by
-  two, two rounds at most; what a user reads by three, three rounds at
-  most; a text posted on GitHub by one, once, and by those three, two
-  rounds at most, only where a second person the project names reads
-  it. No reader is given the handbook.** (Javi, 1 December, the texts
-  posted on GitHub, 5 December, and one reader for most of them, 9
-  December) A writer
+  two, two rounds at most, when it is read whole, and by one, once, for
+  its passages; what a user reads by three, three rounds at most; a
+  text posted on GitHub by one, once, and by those three, two rounds at
+  most, only where a second person the project names reads it. No
+  reader is given the handbook.** (Javi, 1 December, the texts posted on
+  GitHub, 5 December, and one reader for most of them, 9 December, and
+  one reader for a doc's passages, 17 December) A writer
   cannot unknow what it knows, so its own reading finds nothing: the
   curse of knowledge (Camerer, Loewenstein and Weber, 1989; Pinker's The
   Sense of Style). The loop is Anthropic's evaluator-optimizer workflow,
@@ -112,10 +113,25 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   readers (the planner's check of the build). Two
   rounds for a text read whole is a project's own doc's count;
   passages, a few bullets, get one.
+  In this plugin's week of 10 December its cold readers took 17.4% of the
+  dollars against a limit of 5%: 34 readers of changed passages cost $25.70
+  of the $31.30, each reading whole docs, about 50,000 tokens, to judge a
+  few lines. Given the passages' own lines, one reading cost $0.23 on
+  `fable` and $0.14 on `opus`, where the week's averages were $1.03 and
+  $0.48, and flagged about as many sentences. 8 of 9 builds ran a second
+  round, and all 8 still shared a flag in it.
   plans/cold-reader-loop.md, plans/short-plan-one-read.md,
   plans/cold-reader-context.md, plans/cold-reader-context-follow-up.md,
   plans/github-text-read-cold.md, plans/github-writing-short.md,
-  plans/cold-readers-scaled.md.
+  plans/cold-readers-scaled.md, plans/token-costs-back-under-limits.md.
+  - ~~What an agent writes for another to read is read cold, by more
+    readers the more people read it and the longer it lasts: a plan, a
+    short plan or a brief by one, once; a project's own doc by two, two
+    rounds at most; what a user reads by three, three rounds at most; a
+    text posted on GitHub by one, once, and by those three, two rounds
+    at most, only where a second person the project names reads it. No
+    reader is given the handbook.~~ (Javi, 1 December, the texts posted
+    on GitHub, 5 December, and one reader for most of them, 9 December)
   - ~~What an agent writes for another to read is read cold, by more
     readers the more people read it and the longer it lasts: a plan, a
     short plan or a brief by one, once; a project's own doc by two, two
@@ -1463,7 +1479,9 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   $2,211 and this plugin's $547. A subagent is counted with the chat
   that started it, a fifth of that week. The last twelve reviews'
   numbers are kept, so a week is compared with the one before once its
-  transcripts are gone. Tool names are counted once between two
+  transcripts are gone. `plans tokens` prints the last review's week and
+  says when it is not the latest: on 17 December it was read as the week
+  after three fixes and was the week before them. Tool names are counted once between two
   compactions and at their length as read, not as JSON at every
   announcement, and a fresh chat's first turn, which holds the tools
   given whole, has its own line. The executors' signal counts commands,
@@ -1490,7 +1508,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/token-efficiency-review.md, plans/connectors-by-agent.md,
   plans/executor-fuller-turns.md, plans/executor-turns-fuller-still.md,
   plans/token-limits-tested.md, plans/commands-limit-recounted.md,
-  plans/workflow-tuned-from-all-projects.md.
+  plans/workflow-tuned-from-all-projects.md,
+  plans/token-costs-back-under-limits.md.
 - `listing-given-once` **The prompt hook gives the queue's listing
   whole once a session, then only the lines that changed.** (Javi, 3
   December) The listing, about 1,900 tokens, was 2.6 percent of the
@@ -1534,8 +1553,12 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   is called back when work it started ends, so the tool is taken away
   (`one-thread`: a setting, not an instruction). In 5 of the 9
   `/code-review` started a response after the other reviews, alone.
+  In a build of 17 December 15 of 95 turns only ran `sleep` beside work
+  whose end brings the chat back, so the rule says to wait in the
+  background.
   plans/token-efficiency-review.md, plans/executor-fuller-turns.md,
-  plans/executor-turns-fuller-still.md.
+  plans/executor-turns-fuller-still.md,
+  plans/token-costs-back-under-limits.md.
   - ~~The executor sends reads that do not depend on each other in one
     response and cuts long output before it enters the chat.~~ (Javi, 3
     December)

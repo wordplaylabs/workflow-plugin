@@ -146,20 +146,20 @@ is built without it.
   edit no source while a suite runs.
 - A response takes in the whole context again, so each does all that
   waits on no result still to come, as several calls or one chained
-  command (commands joined in one shell call). Reading: the outline of
-  every file the plan names (a grep for its functions or headings),
-  then, in the next response, the ranges you need of all. From then on,
-  find and read a function or passage in one command: `grep -n -A40`, or
-  its line number in a variable for `sed -n`. Editing: all of a step's
-  edits in one response, then one run of their tests, the output cut by
-  tail or grep so the failing tests' lines come back whole. Deferred
-  tools (named but not loaded) are loaded once, by one ToolSearch call
-  (the tool that loads them) beside other calls, naming all the build
-  calls (SendMessage among them, and ReadNotifications when the
-  session lists it).
+  command. Reading: the outline of every file the plan names (a grep
+  for its functions or headings), then, in the next response, the
+  ranges you need of all. From then on, find and read a function or
+  passage in one command: `grep -n -A40`, or its line number in a
+  variable for `sed -n`. Editing: all of a step's edits in one
+  response, then one run of their tests, the output cut by tail or grep
+  so the failing tests' lines come back whole. Deferred tools are
+  loaded once, by one ToolSearch call beside other calls, naming all
+  the build calls (SendMessage among them, and ReadNotifications when
+  the session lists it).
 - Cut long output before it comes back: pipe a command through tail,
   head or grep, or write it to a file and search that, so no result is
-  over about 20,000 characters.
+  over about 20,000 characters. Wait in the background, never by
+  `sleep`: what you left running brings you back.
 - Give each When … then … line of "Done when" the test it names, one per
   scenario; one looked at on screen is screenshotted to
   `plans/<topic>/<file>.png`, showing its "then", and "Built" says what

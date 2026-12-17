@@ -5982,7 +5982,7 @@ describe("what an agent writes for another to read is read cold", () => {
   it("the catalogue has the read-cold entry, and one-thread names it", () => {
     const decisions = flat(read("docs/decisions.md"));
     expect(decisions).toContain(
-      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most; a text posted on GitHub by one, once, and by those three, two rounds at most, only where a second person the project names reads it. No reader is given the handbook.** (Javi, 1 December, the texts posted on GitHub, 5 December, and one reader for most of them, 9 December)",
+      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most, when it is read whole, and by one, once, for its passages; what a user reads by three, three rounds at most; a text posted on GitHub by one, once, and by those three, two rounds at most, only where a second person the project names reads it. No reader is given the handbook.** (Javi, 1 December, the texts posted on GitHub, 5 December, and one reader for most of them, 9 December, and one reader for a doc's passages, 17 December)",
     );
     expect(decisions).toContain(
       "Once: a model's revision gains in its first step and little after (arXiv 2607.28908).",
@@ -6006,10 +6006,10 @@ describe("what an agent writes for another to read is read cold", () => {
     );
     const stops = flat(/^## When it stops\n([\s\S]*?)(?=^## )/m.exec(skill)![1]).trim();
     expect(stops).toMatch(
-      /^- A plan, a short plan, a brief, a text on GitHub that no second person reads, a comment on GitHub that answers a person or lines added to the issue of rare cases has one reader and one round\. Fix what it flagged, by the rules of "A round" for one reader's flag, and rewrite any sentence its "In my words" gets wrong; then stop\. /,
+      /^- A plan, a short plan, a brief, the passages of a doc the project's own agents read, a text on GitHub that no second person reads, a comment on GitHub that answers a person or lines added to the issue of rare cases has one reader and one round\. Fix what it flagged, by the rules of "A round" for one reader's flag, and rewrite any sentence its "In my words" gets wrong; then stop\. /,
     );
     expect(stops).toContain(
-      "Two rounds at most, four readers, for a doc the project's own agents read;",
+      "Two rounds at most, four readers, for a doc the project's own agents read when it is read whole;",
     );
     expect(flat(skill)).toContain("`<n> rounds, <m> readers.");
     expect(flat(skill)).toContain("one round is written `1 round`.");
@@ -6076,7 +6076,7 @@ describe("what an agent writes for another to read is read cold", () => {
       "one `Context` line, the files its reader already knows, some given as `<path> lines <first>-<last>`, or none;",
     );
     expect(reader).toContain(
-      "a file given with lines at those lines only (the Read tool's `offset` is the first line and its `limit` the number of lines, `<last> - <first> + 1`, one call for each range), every other file to its end, a text's file even when passages are named.",
+      "a file given with lines at those lines only (the Read tool's `offset` is the first line and its `limit` the number of lines, `<last> - <first> + 1`, one call for each range), every other file to its end, even when only passages of it are to be judged.",
     );
     expect(reader).toContain(
       "Open no other file, and no other line of a file given with lines, though the text names many:",
@@ -6118,17 +6118,17 @@ describe("what an agent writes for another to read is read cold", () => {
     const skill = read("skills/cold-read/SKILL.md");
     const text = flat(skill);
     expect(/^description: .*$/m.exec(skill)![0]).toContain(
-      "one reader once for a plan, a short plan or a brief, two in rounds for a project's own doc, three in rounds for what a user reads.",
+      "one reader once for a plan, a short plan or a brief, two in rounds for a project's own doc read whole, one once for its passages, three in rounds for what a user reads.",
     );
     expect(skill.split("\n")).toContain("| The text | Read | Context, in this order | Readers |");
     expect(skill.split("\n")).toContain(
       '| the strings a person sees that a plan or a short plan adds or changes | its "The words" table, by "The strings a person sees" | none | three, on `fable`, `opus` and `sonnet`, three rounds at most |',
     );
     expect(text).toContain(
-      "| a doc of the project that its own agents and contributors read | as the project file's paragraph on cold reading says (under any heading; a project file with no such paragraph has no doc read): whole, or the passages added or reworded | the files that paragraph names, or none | two, on `opus` and `fable`, two rounds at most |",
+      "| a doc of the project that its own agents and contributors read, new or rewritten whole | whole, when the project file's paragraph on cold reading names it (under any heading; a project file with no such paragraph has no doc read) | the files that paragraph names, or none | two, on `opus` and `fable`, two rounds at most |",
     );
     expect(skill.split("\n")).toContain(
-      "| a doc that paragraph names as one a user of the product reads | the same | the same | three, on `fable`, `opus` and `sonnet`, three rounds at most |",
+      "| a doc that paragraph names as one a user of the product reads | whole, or the passages added or reworded, as that paragraph says | the same | three, on `fable`, `opus` and `sonnet`, three rounds at most |",
     );
     const words = flat(/^## The strings a person sees\n([\s\S]*?)(?=^## )/m.exec(skill)![1]);
     expect(words).toContain(
@@ -6154,10 +6154,10 @@ describe("what an agent writes for another to read is read cold", () => {
     );
     const stops = flat(/^## When it stops\n([\s\S]*?)(?=^## )/m.exec(skill)![1]).trim();
     expect(stops).toMatch(
-      /^- A plan, a short plan, a brief, a text on GitHub that no second person reads, a comment on GitHub that answers a person or lines added to the issue of rare cases has one reader and one round\. Fix what it flagged, by the rules of "A round" for one reader's flag, and rewrite any sentence its "In my words" gets wrong; then stop\. /,
+      /^- A plan, a short plan, a brief, the passages of a doc the project's own agents read, a text on GitHub that no second person reads, a comment on GitHub that answers a person or lines added to the issue of rare cases has one reader and one round\. Fix what it flagged, by the rules of "A round" for one reader's flag, and rewrite any sentence its "In my words" gets wrong; then stop\. /,
     );
     expect(stops).toContain(
-      "Two rounds at most, four readers, for a doc the project's own agents read; three rounds, nine readers, for what a user reads; for a title, body or comment that answers nobody's on a page a second person reads, two rounds, six readers in all, when its whole open copy is read, and one round, three readers, when only passages are.",
+      "Two rounds at most, four readers, for a doc the project's own agents read when it is read whole; three rounds, nine readers, for what a user reads; for a title, body or comment that answers nobody's on a page a second person reads, two rounds, six readers in all, when its whole open copy is read, and one round, three readers, when only passages are.",
     );
     expect(text).toContain(
       'With one reader the line is `1 round, 1 reader. Fixed: <"<word>", … | nothing>. Left as written: <"<word>" (<why>), … | nothing>.`',
@@ -6168,7 +6168,7 @@ describe("what an agent writes for another to read is read cold", () => {
     const rule = ruleOf();
     expect(rule).toContain("How much reading a text gets goes by who will read it.");
     expect(rule).toContain(
-      "A doc the project's own agents and contributors read: two readers, on `opus` and `fable`, two rounds at most.",
+      "A doc the project's own agents and contributors read: two readers, on `opus` and `fable`, two rounds at most, when it is read whole;",
     );
     expect(rule).toContain(
       "What a user of the product reads (the strings of a plan's \"The words\" table and the docs the project file names as a user's): three readers, on `fable`, `opus` and `sonnet`, three rounds at most; they screen the words and do not stand in for a test with users.",
@@ -6176,7 +6176,7 @@ describe("what an agent writes for another to read is read cold", () => {
     expect(rule).toContain("A project's docs are read cold only when its project file names them,");
     expect(read("agents/cold-reader.md")).toMatch(/^description: .*Used one to four at a time/m);
     expect(flat(read("docs/decisions.md"))).toContain(
-      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most; a text posted on GitHub by one, once, and by those three, two rounds at most, only where a second person the project names reads it. No reader is given the handbook.** (Javi, 1 December, the texts posted on GitHub, 5 December, and one reader for most of them, 9 December)",
+      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most, when it is read whole, and by one, once, for its passages; what a user reads by three, three rounds at most; a text posted on GitHub by one, once, and by those three, two rounds at most, only where a second person the project names reads it. No reader is given the handbook.** (Javi, 1 December, the texts posted on GitHub, 5 December, and one reader for most of them, 9 December, and one reader for a doc's passages, 17 December)",
     );
     const project = readFileSync(new URL("../.claude/workflow.md", import.meta.url), "utf8");
     expect(flat(project)).toContain(
@@ -6193,6 +6193,66 @@ describe("what an agent writes for another to read is read cold", () => {
     );
     expect(flat(read("docs/decisions.md"))).toContain(
       "The executor counts its readers per text by the skill's table, with no count for a plan:",
+    );
+  });
+
+  // plans/token-costs-back-under-limits.md
+  it("passages of a project's own doc are read in their part alone, by one reader, once", () => {
+    const skill = read("skills/cold-read/SKILL.md");
+    const text = flat(skill);
+    const part = flat(/^## A passage's part\n([\s\S]*?)(?=^## )/m.exec(skill)![1]).trim();
+    expect(part).toContain(
+      "A passage of a doc the project's own agents read is given with its part of that doc and no other line: the list item that holds it, or else the paragraph, from its first line to its last; the section, when the passage is a heading. Passages in one part share it. Write the part on the `Text` line:",
+    );
+    expect(skill.split("\n")).toContain(
+      '    Text: <path> lines <first>-<last>, only the passages beginning "<first words>", "<first words>".',
+    );
+    expect(part).toContain(
+      "Two parts of one doc are `<path> lines 64-66 and 80-92`. A flag on a word or a name that another line of the doc explains is refused: whoever works by the doc has all of it.",
+    );
+    expect(text).toContain(
+      "In a doc the project's own agents read, the path is followed by the lines of the passages' parts, by \"A passage's part\".",
+    );
+    expect(/^description: .*$/m.exec(skill)![0]).toContain(
+      "two in rounds for a project's own doc read whole, one once for its passages,",
+    );
+    const rows = skill.split("\n");
+    for (const row of [
+      "| a doc of the project that its own agents and contributors read, new or rewritten whole | whole, when the project file's paragraph on cold reading names it (under any heading; a project file with no such paragraph has no doc read) | the files that paragraph names, or none | two, on `opus` and `fable`, two rounds at most |",
+      '| the passages added or reworded in such a doc | their parts alone, by "A passage\'s part" | the same | one, on `opus`, once |',
+      "| a doc that paragraph names as one a user of the product reads | whole, or the passages added or reworded, as that paragraph says | the same | three, on `fable`, `opus` and `sonnet`, three rounds at most |",
+    ])
+      expect(rows).toContain(row);
+    const stops = flat(/^## When it stops\n([\s\S]*?)(?=^## )/m.exec(skill)![1]).trim();
+    expect(stops).toMatch(
+      /^- A plan, a short plan, a brief, the passages of a doc the project's own agents read, a text on GitHub that no second person reads,/,
+    );
+    expect(stops).toContain(
+      "- Two rounds at most, four readers, for a doc the project's own agents read when it is read whole;",
+    );
+    const reader = flat(read("agents/cold-reader.md"));
+    expect(reader).toContain(
+      "whole or with the passages to judge, the path then sometimes given as `<path> lines <first>-<last>`",
+    );
+    expect(reader).toContain(
+      "every other file to its end, even when only passages of it are to be judged.",
+    );
+    // Codex C1: a part given by its lines may not hold the heading a flag names.
+    expect(reader).toContain(
+      "In a file given with lines, the heading you name for a word or a sentence you report is the last heading above that word or sentence in those lines, or else its own line number.",
+    );
+    expect(ruleOf()).toContain(
+      "A doc the project's own agents and contributors read: two readers, on `opus` and `fable`, two rounds at most, when it is read whole; one, on `opus`, once, for the passages added or reworded in it, given with the list item or paragraph that holds them and no other line of the doc.",
+    );
+    const decisions = flat(read("docs/decisions.md"));
+    expect(decisions).toContain(
+      "a project's own doc by two, two rounds at most, when it is read whole, and by one, once, for its passages;",
+    );
+    expect(decisions).toContain(
+      "(Javi, 1 December, the texts posted on GitHub, 5 December, and one reader for most of them, 9 December, and one reader for a doc's passages, 17 December)",
+    );
+    expect(decisions).toContain(
+      "In this plugin's week of 10 December its cold readers took 17.4% of the dollars against a limit of 5%",
     );
   });
 
@@ -6305,7 +6365,7 @@ describe("what an agent writes for another to read is read cold", () => {
     );
     const decisions = flat(read("docs/decisions.md"));
     expect(decisions).toContain(
-      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most; a text posted on GitHub by one, once, and by those three, two rounds at most, only where a second person the project names reads it. No reader is given the handbook.** (Javi, 1 December, the texts posted on GitHub, 5 December, and one reader for most of them, 9 December)",
+      "- `read-cold` **What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most, when it is read whole, and by one, once, for its passages; what a user reads by three, three rounds at most; a text posted on GitHub by one, once, and by those three, two rounds at most, only where a second person the project names reads it. No reader is given the handbook.** (Javi, 1 December, the texts posted on GitHub, 5 December, and one reader for most of them, 9 December, and one reader for a doc's passages, 17 December)",
     );
     expect(decisions).toContain(
       "- ~~What an agent writes for another to read is read cold, by more readers the more people read it and the longer it lasts: a plan, a short plan or a brief by one, once; a project's own doc by two, two rounds at most; what a user reads by three, three rounds at most. No reader is given the handbook.~~ (Javi, 1 December)",
@@ -6810,10 +6870,10 @@ describe("the token review in the docs", () => {
   it("the executor's file, the push steps, the handbook and the catalogue say a response does all that waits on no result", () => {
     const executor = read("agents/executor.md");
     expect(executor).toContain(
-      "- A response takes in the whole context again, so each does all that waits on no result still to come, as several calls or one chained command (commands joined in one shell call). Reading: the outline of every file the plan names (a grep for its functions or headings), then, in the next response, the ranges you need of all. From then on, find and read a function or passage in one command: `grep -n -A40`, or its line number in a variable for `sed -n`. Editing: all of a step's edits in one response, then one run of their tests, the output cut by tail or grep so the failing tests' lines come back whole. Deferred tools (named but not loaded) are loaded once, by one ToolSearch call (the tool that loads them) beside other calls, naming all the build calls (SendMessage among them, and ReadNotifications when the session lists it).",
+      "- A response takes in the whole context again, so each does all that waits on no result still to come, as several calls or one chained command. Reading: the outline of every file the plan names (a grep for its functions or headings), then, in the next response, the ranges you need of all. From then on, find and read a function or passage in one command: `grep -n -A40`, or its line number in a variable for `sed -n`. Editing: all of a step's edits in one response, then one run of their tests, the output cut by tail or grep so the failing tests' lines come back whole. Deferred tools are loaded once, by one ToolSearch call beside other calls, naming all the build calls (SendMessage among them, and ReadNotifications when the session lists it).",
     );
     expect(executor).toContain(
-      "- Cut long output before it comes back: pipe a command through tail, head or grep, or write it to a file and search that, so no result is over about 20,000 characters.",
+      "- Cut long output before it comes back: pipe a command through tail, head or grep, or write it to a file and search that, so no result is over about 20,000 characters. Wait in the background, never by `sleep`: what you left running brings you back.",
     );
     expect(executor).not.toContain("Send reads that do not depend on each other");
     expect(read("docs/push.md")).toContain(
@@ -6821,7 +6881,7 @@ describe("the token review in the docs", () => {
     );
     const handbook = read("docs/workflow.md");
     expect(handbook).toContain(
-      "Each response of the model takes in the whole context again, so in each response the executor does all that waits on no result still to come, as several tool calls or one chained command: it reads the outline of every file a plan names before the ranges of any, from then on finds and reads a function or a passage by one command, writes a step's edits together before it runs their tests, starts together the build's reviews that wait on no other, takes few responses for what follows a build's push, and cuts a command's long output before it comes back. It has no `ScheduleWakeup`, Claude Code's tool that sends a chat its prompt again after a delay: a command or an agent it left running brings it back when that ends. (decisions.md#one-thread, decisions.md#reads-together)",
+      "Each response of the model takes in the whole context again, so in each response the executor does all that waits on no result still to come, as several tool calls or one chained command: it reads the outline of every file a plan names before the ranges of any, from then on finds and reads a function or a passage by one command, writes a step's edits together before it runs their tests, starts together the build's reviews that wait on no other, takes few responses for what follows a build's push, and cuts a command's long output before it comes back. It has no `ScheduleWakeup`, Claude Code's tool that sends a chat its prompt again after a delay: a command or an agent it left running brings it back when that ends, so it does not wait by `sleep`. (decisions.md#one-thread, decisions.md#reads-together)",
     );
     expect(handbook).toContain(
       "each a measure of waste such as how little an executor's turn (one response of the model with its tool calls) does or the share of the week spent on reviews, against a limit set in `scripts/tokens.mjs`. In the signal of what an executor's turn does, a shell call counts by the commands it runs one after another (those joined by `;`, `&&`, `||` or a line break; a pipe is one command; `cd`, `echo`, an assignment of plain text and the like, which only set up or print, are none; an assignment that takes its value from a command, as `n=$(grep -n x a.md)` does, counts one, for that command; and a shell call counts one at least) and any other tool call counts one, since an executor fills a turn by chaining commands more often than by several calls.",
@@ -6842,6 +6902,15 @@ describe("the token review in the docs", () => {
       "An assignment that takes its value from a command counts one, for that command (10 December): an executor finds a line number and prints from it in one call, and the count read that as one command, in 56 of a week's 583 one-command turns.",
     ])
       expect(catalogue).toContain(line);
+    // plans/token-costs-back-under-limits.md
+    expect(catalogue).toContain(
+      "In a build of 17 December 15 of 95 turns only ran `sleep` beside work whose end brings the chat back, so the rule says to wait in the background. plans/token-efficiency-review.md,",
+    );
+    const raw = readFileSync(
+      new URL("../plugins/workflow/agents/executor.md", import.meta.url),
+      "utf8",
+    );
+    expect([...raw].length).toBeLessThanOrEqual(15_000);
   });
 
   // plans/executor-fuller-turns-follow-up.md

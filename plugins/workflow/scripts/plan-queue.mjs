@@ -15646,10 +15646,10 @@ export function main(args = process.argv.slice(2)) {
     const review = readJson(files.tokens());
     // With no days given, the week the current weekly review measured, so its
     // flags and its numbers are of one week.
-    if (!days.since && !days.until && review?.since && !reviewDue(review))
-      Object.assign(days, { since: review.since, until: review.until });
+    const kept = !days.since && !days.until && review?.since && !reviewDue(review, dailyNow());
+    if (kept) Object.assign(days, { since: review.since, until: review.until });
     const numbers = tokensOf(transcriptFolders(transcriptsDir()), days);
-    const told = { review, trial: proj().trial, now: dailyNow() };
+    const told = { review, trial: proj().trial, now: dailyNow(), kept: Boolean(kept) };
     process.stdout.write(`${tokensWords(numbers, told).join("\n")}\n`);
     return;
   }

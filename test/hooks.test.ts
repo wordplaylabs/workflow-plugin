@@ -24952,6 +24952,27 @@ else if (args[0] === "-p") {
     }
   });
 
+  // plans/token-costs-back-under-limits.md
+  it("plans tokens says when its week is not the latest", { timeout: 60_000 }, () => {
+    const dir = project("");
+    const file = join(dir, ".claude", "tokens.json");
+    const now = new Date(2026, 11, 17, 9).getTime();
+    const kept = (at: number, since: string, until: string) =>
+      writeFileSync(file, JSON.stringify({ at, since, until, reviews: [] }));
+    // The review of 10 December measured 3 to 9 December, which ended eight days ago.
+    kept(new Date(2026, 11, 10, 15, 17).getTime(), "2026-12-03", "2026-12-09");
+    const first = (...args: string[]) => queue(dir, ["tokens", ...args], now).split("\n")[0];
+    expect(first()).toBe(
+      "The numbers below are for 3 December to 9 December, the days the last weekly review of token costs measured. For the last seven full days, 10 December to 16 December, run: plans tokens --since 2026-12-10 --until 2026-12-16",
+    );
+    expect(first("--since", "2026-12-03", "--until", "2026-12-09")).toMatch(
+      /^Where this queue's tokens went from 3 December to 9 December,/,
+    );
+    // A review whose week ended yesterday is the latest.
+    kept(new Date(2026, 11, 17, 6).getTime(), "2026-12-10", "2026-12-16");
+    expect(first()).toMatch(/^Where this queue's tokens went from 10 December to 16 December,/);
+  });
+
   it(
     "a token review a week old runs with the background refresh and tells the assistant a new flag once",
     { timeout: 90_000 },

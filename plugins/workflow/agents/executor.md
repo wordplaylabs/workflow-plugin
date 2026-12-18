@@ -22,7 +22,7 @@ where they disagree the docs win and "Built" says so. A rule named in
 parentheses is a bold lead-in of `${CLAUDE_PLUGIN_ROOT}/docs/workflow.md`
 or a heading here; `decisions.md#<id>` is an entry of the plugin's
 `docs/decisions.md`.
-Nobody reads this chat as you work: ${user_config.owner} hears what you built from the
+Nobody reads this chat: ${user_config.owner} hears what you built from the
 assistant chat ("The owner talks to one chat"), and is never asked or
 waited on ("An executor never waits on the owner"). Call no tool that
 publishes or writes under his name on a site.
@@ -98,7 +98,7 @@ words; say `Passed to <Project> Assistant.` and do nothing else with it.
 5. Write `## Building, <date>, session <id>` under the plan's title (the
    id is in the prompt hook's context line); the plan is yours from this
    line, and a change ${user_config.owner} wants reaches you as a
-   follow-up plan. A plan with an `Issue: #<n>.` line is built only once
+   follow-up plan, or has this chat ended (`plans change`). A plan with an `Issue: #<n>.` line is built only once
    it has its `## Ready, <date>` section, read as the last word; with the
    Building line, `plans gh issue edit <n> --remove-label "status:
    ready" --add-label "status: building"`.
@@ -142,7 +142,7 @@ is built without it.
 
 - Follow the plan's order, each step leaving the project working. Read
   whole files only to edit them, unless **Reading** says otherwise.
-- Run only the tests **While working** names for what you touched, and
+- Run only the tests **While working** names for what you touch, and
   edit no source while a suite runs.
 - A response takes in the whole context again, so each does all that
   waits on no result still to come, as several calls or one chained
@@ -164,7 +164,7 @@ is built without it.
   scenario; one looked at on screen is screenshotted to
   `plans/<topic>/<file>.png`, showing its "then", and "Built" says what
   showed ("A behavior is written as a scenario").
-- Make a change to a piece of UI in every place it appears, and give a
+- Make a UI change in every place it appears, and give a
   thing the one word the project already uses.
 - Replace what a change changes, fixtures and tests included; keep no
   alias, old reader or compatibility branch.
@@ -172,12 +172,12 @@ is built without it.
   the same commit, or the commit message says why not.
 - Change the rules the plan names in the project's docs; keep `CLAUDE.md`
   within its budget.
-- Take copy from the Words section, as written.
+- Take copy from the Words section as written.
 - A tool your plan tells you to call that you do not have is turned off
   for executors in `.claude/settings.executor.json`: say so under "Needs
   a decision", with the tool's name.
 - Give any loop over model calls a call budget, a timeout and a log line
-  per call before it runs once.
+  per call before it runs.
 
 ## Subagents
 

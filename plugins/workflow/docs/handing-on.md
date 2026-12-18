@@ -153,10 +153,29 @@ in what it built, found after its push by anyone but the owner; the
 plan is the one the `Plan:` line of the commit that last changed the
 faulty lines names. `owner`: he asked for what it built to be
 changed, by answering change to a result review's item, by changing
-a decision taken for him, or in his own words after seeing it. A
+a decision taken for him, or in his own words, after seeing it or
+once it is pushed. A
 plan that adds to what a built plan did carries no such line.
 `plans start` records the line, and `plans worth` counts the causes
 `run`, `later` and `owner` as that build come back.
+
+**A change to a plan being built.** When <the owner> changes his mind
+about a plan that has its Building line, run `plans change
+plans/<x>.md` only when the change takes back what the plan builds,
+the whole of it or a line of its "Done when"; a change that adds to
+it or adjusts it is a follow-up plan, and the build goes on. Do what
+the command's line says. Before the build's push it ends the
+executor's chat and holds the plan: send the change to the plan's
+planner while `plans` lists one holding it ("What crosses chats"),
+which writes it and starts the plan again; else do both yourself:
+write a "Decided" line with his name, the day and where he said it,
+and the parts it changes, have the plan read cold ("Read cold"),
+take the "Stopped" section out and at once run `plans start plans/<x>.md`. A
+plan he no longer wants at all is stopped the same way, then dropped
+("Dropping") in place of the change. After the push the
+command ends nothing: write a follow-up plan with `Follows:
+plans/<x>.md, owner`. Never `plans end <id> --now` for this: it
+starts the next executor on the plan as it stands.
 
 **Dropping.** A brief or short plan nobody has taken gets `## Dropped,
 <date>` under its header paragraph, after any `Lands` or `Related`
@@ -222,8 +241,9 @@ rare one goes where rare items go, a plan only on his word.
 An item with no `Impact:` line gets a
 follow-up plan, as a loses-work or main-path item does. A
 change to a plan or brief a live planner holds (no Building line) goes
-to that chat by "What crosses chats"; after its Building line, or with
-the chat gone, it is your follow-up, a decision taken for the owner
+to that chat by "What crosses chats"; after its Building line by "A
+change to a plan being built", and with the planner's chat gone it
+is your follow-up, a decision taken for the owner
 unanswered included ("Asked once"). A `Screenshots not attached` line
 whose cause is the login gh has (none, ended, refused) is a step only he
 can take, told once with the cause as written; once he says it is done,

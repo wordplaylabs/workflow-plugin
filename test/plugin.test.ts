@@ -5380,6 +5380,33 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
   });
 });
 
+// plans/changed-plan-under-build-costs-less.md
+describe("a plan is changed under its build only by stopping the build", () => {
+  const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
+  const flat = (path: string) => readFileSync(join(plugin, path), "utf8").replace(/\s+/g, " ");
+
+  it("handing-on.md holds the rule in one paragraph, and the other files point to it", () => {
+    const handing = readFileSync(join(plugin, "docs/handing-on.md"), "utf8");
+    const rule =
+      /^\*\*A change to a plan being built\.\*\*[\s\S]*?(?=\n\n)/m.exec(handing)?.[0] || "";
+    expect(rule).toMatch(/`plans change\s+plans\/<x>\.md`/);
+    expect(rule).toMatch(/`Follows:\s+plans\/<x>\.md, owner`/);
+    expect(handing.indexOf(rule)).toBeGreaterThan(handing.indexOf("## Either one"));
+    expect(handing.indexOf(rule)).toBeLessThan(handing.indexOf("## Two takers"));
+    const assistant = flat("agents/assistant.md");
+    expect(assistant).toContain("`plans change plans/<x>.md`");
+    expect(assistant).toContain('"A change to a plan being built"');
+    expect(flat("agents/executor.md")).toContain("or has this chat ended (`plans change`)");
+    expect(flat("agents/planner.md")).toContain(
+      'into one with a "Stopped" section write the change, take that section out',
+    );
+    expect(flat("docs/workflow.md")).toMatch(
+      /\*\*A plan is changed under its build only by stopping the build\.\*\*[^*]*"A change to a plan being built"[^*]*\(decisions\.md#changed-under-build\)/,
+    );
+    expect(flat("docs/decisions.md")).toContain("- `changed-under-build` **");
+  });
+});
+
 // plans/agent-files-length.md: an agent file is in the context at every turn, so it gets half
 // a step file's cap, and its push and handing-on steps are files read at their step.
 describe("an agent file is fifteen thousand characters at most", () => {

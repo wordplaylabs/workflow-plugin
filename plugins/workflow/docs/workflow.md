@@ -681,7 +681,9 @@ dropped: never ready, never started, refused by path, out of the asking
 deferral; `## Building, <date>, session <id>`, the executor's while that
 session lives, named by its id or a unique start of it, eight characters
 or more; `## Draft of "Built", <date>`, the executor's record before
-`plans add` closes it, a heading that keeps the plan unbuilt; `## Handing over`, resumed first; `## Resumed, <date>, session
+`plans add` closes it, a heading that keeps the plan unbuilt; `## Handing over`, resumed first;
+`## Stopped, <date>`, written by `plans change`, holds the plan from
+every executor until it is taken out; `## Resumed, <date>, session
 <id>, at step <n>`, which an executor resuming the plan writes as the
 `## Handing over` heading's replacement, so that no Handing over section
 is left, takes the plan for that session while it lives, as a Building
@@ -1030,9 +1032,19 @@ process `not running`. (decisions.md#waiting-is-an-open-prompt)
 **`plans end <id> --now` ends a named chat whatever it is doing**, writes
 its plan a "Handing over, <date>, ended with plans end --now" section,
 releases the lock and starts a fresh session on it; an assistant chat
-named is stopped with nothing started in its place; the assistant runs it
-on the owner's word, or its own for a chat that is stuck.
-(decisions.md#end-now)
+named is stopped with nothing started in its place; it is never run to
+change a plan ("A plan is changed under its build only by stopping the
+build"); the assistant runs it on the owner's word, or its own for a
+chat that is stuck. (decisions.md#end-now)
+
+**A plan is changed under its build only by stopping the build.**
+`plans change <path>`, run by the assistant on the owner's word, ends
+the chat building a plan whose work is not pushed and writes the plan
+a "Stopped" section; no executor takes the plan while the section
+stands, and the build starts again from its first step once the
+change is written. A pushed plan is changed by a follow-up plan. The
+steps are in `docs/handing-on.md`, "A change to a plan being built".
+(decisions.md#changed-under-build)
 
 **A hiccup is fixed, not asked about**: a stuck or stale executor, a
 plan the queue leased wrongly, a run that fails on what the diff does

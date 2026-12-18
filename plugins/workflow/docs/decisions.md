@@ -947,7 +947,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   (`record-closed-by-add`, 15 December).
   plans/handed-plan-stays-in-queue.md, plans/dropped-plan-state.md,
   plans/short-session-id-is-live.md, plans/resumed-plan-is-taken.md,
-  plans/retired-mid-build-hands-over.md.
+  plans/retired-mid-build-hands-over.md,
+  plans/changed-plan-under-build-costs-less.md.
 - `plan-put-first` **A plan or a brief the owner puts first is taken
   next, at the point between two plans, and the mark is a line in its
   file, above its first `## ` section.** (Javi, 13 November) In a
@@ -1352,7 +1353,29 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   is ended the same way, with nothing started in its place: archiving it
   stopped nothing.
   plans/end-a-stuck-chat.md, plans/parallel-executors.md,
-  plans/owner-requests-nov-25.md, plans/one-assistant-after-handover.md.
+  plans/owner-requests-nov-25.md, plans/one-assistant-after-handover.md,
+  plans/changed-plan-under-build-costs-less.md.
+- `changed-under-build` **A change that takes back what a plan builds
+  stops its build before the push, by `plans change`, and the plan is
+  built again from its first step once the change is written; any
+  other change, and every change after the push, is a follow-up
+  plan.** (Javi, 18 December) He took back a plan 19 turns into its
+  build. The one rule sent the change to a follow-up, so the build
+  would have pushed what he had taken back; `plans end --now`, used
+  in its place, started the next executor on the old text 12 seconds
+  before the new one was saved. One command decides by the plan's
+  state, so the order cannot be got wrong. Scrum cancels a sprint
+  only when its goal is obsolete and renegotiates scope otherwise;
+  GitHub Actions' `cancel-in-progress` cancels the run on the old
+  commit and starts one on the new, never resuming. The work left is
+  put aside by the next executor's clean start. The stopped build's
+  hand-overs and draft of "Built" leave the plan, kept as it stood in
+  `plans/<topic>/stopped.md`, since a draft left there is read as the
+  next build's record. A commit on a remote branch that names the plan
+  counts as pushed, since a draft names it only some turns later.
+  scrum.org/resources/blog/when-cancel-sprint,
+  docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency.
+  plans/changed-plan-under-build-costs-less.md.
 - `hiccups-fixed` **A hiccup of the queue is fixed by whatever works,
   never asked about or reported.** (Javi, 25 November) He was asked
   whether to close an idle executor holding a lease; such faults change
@@ -1504,12 +1527,20 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   eleven limits rests on a trial yet: each is marked not yet tested
   (`worth-by-trial`), and idle chats and context paid for again are
   spend no build uses. `plans numbers` shows each limit against every
-  project's weeks (`numbers-compared`).
+  project's weeks (`numbers-compared`). The signal for executors' spend
+  with no build to show (`unbuilt`, `idle` until 18 December, whose kept
+  weeks are not compared with it) counts a chat that built nothing, the
+  turns a chat needed to pick up a handed-over build and a build stopped
+  for a change; it had counted the whole of any chat that resumed a
+  build, $7.34 of a pushed build in a week of $350, and nothing of the
+  $1.12 chat whose work was put aside. Its limit, 1 percent, is twice
+  the highest week recounted: 0.5 percent with 19 hand-overs.
   plans/token-efficiency-review.md, plans/connectors-by-agent.md,
   plans/executor-fuller-turns.md, plans/executor-turns-fuller-still.md,
   plans/token-limits-tested.md, plans/commands-limit-recounted.md,
   plans/workflow-tuned-from-all-projects.md,
-  plans/token-costs-back-under-limits.md.
+  plans/token-costs-back-under-limits.md,
+  plans/changed-plan-under-build-costs-less.md.
 - `listing-given-once` **The prompt hook gives the queue's listing
   whole once a session, then only the lines that changed.** (Javi, 3
   December) The listing, about 1,900 tokens, was 2.6 percent of the

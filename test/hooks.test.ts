@@ -24,7 +24,7 @@ import {
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   QUEUE_IGNORES,
   REUSE_DEFAULT,
@@ -40,6 +40,7 @@ import {
   poolFile,
   poolOf,
   readPool,
+  weeksAdded,
 } from "../plugins/workflow/scripts/pool.mjs";
 import {
   listToJudge,
@@ -64,6 +65,7 @@ import {
   commandsIn,
   lastRunLine,
   nextReview,
+  readTranscript,
   tokensOf,
   tokensWords,
 } from "../plugins/workflow/scripts/tokens.mjs";
@@ -181,6 +183,7 @@ import {
   fallbackWords,
   limitWait,
   stateOf,
+  stoppedEdit,
   draftBuilt,
   retiredEdit,
   today,
@@ -10839,6 +10842,50 @@ describe("a finished chat ends", () => {
     ).toMatchObject({ end: false });
   });
 
+  // plans/changed-plan-under-build-costs-less.md
+  it("stoppedEdit puts a Stopped section in place of the build's lines and keeps the plan's head", () => {
+    const head = "Short plan, 18 December 2026, by the assistant.\n\nLands: topic one.\n";
+    const at = { path: "plans/a.md", day: "18 December 2026" };
+    const words =
+      "No executor takes the plan while this section stands. Whoever writes the change takes this section out and runs plans start plans/a.md. The next executor stashes what the ended chat left in that worktree (git stash, which deletes nothing, and which nobody else needs to run), then builds the plan from the plan's first step.";
+    const out = stoppedEdit(
+      `# A\n\n## Building, 18 December 2026, session abc\n\n${head}\n## The change\n\nIt.\n\n## Built, 18 December 2026\n\nCommit @@sha@@.\n`,
+      { ...at, sessionId: "abc", branch: "a", tree: "executor-1", copy: "plans/a/stopped.md" },
+    );
+    expect(out).toBe(
+      `# A\n\n${head}\n## Stopped, 18 December 2026, for a change to the plan\n\nThe executor's chat, session abc, was building this plan on branch \`a\` in worktree \`executor-1\`, and plans change ended that chat before the plan's work was pushed. ${words} The plan as it stood, with what that build wrote in it, is in plans/a/stopped.md.\n\n## The change\n\nIt.\n`,
+    );
+    expect(stateOf(out)).toMatchObject({
+      state: "ready",
+      stopped: { day: "18 December 2026" },
+      lands: { kind: "topic", name: "one" },
+    });
+    // The chat gone before the command: said so, and with nothing else taken out no copy.
+    expect(
+      stoppedEdit(`# A\n\n## Building, 18 December 2026, session abc\n\n${head}\n## The change\n`, {
+        ...at,
+        sessionId: "abc",
+        ended: false,
+        copy: "plans/a/stopped.md",
+      }),
+    ).toBe(
+      `# A\n\n${head}\n## Stopped, 18 December 2026, for a change to the plan\n\nThe executor's chat, session abc, was building this plan and had ended, and plans change stopped the plan before its work was pushed. ${words}\n\n## The change\n`,
+    );
+    // Handed over after a first hand-over: neither section names a step of the
+    // build to come, and a head line under one is the plan's own.
+    const handed = stoppedEdit(
+      "# A\n\nShort plan, 18 December 2026, by the assistant.\n\n## Handing over, 18 December 2026\n\nStep in hand: 3.\n\n## Resumed, 18 December 2026, session old, at step 2\n\nStep in hand: 2.\n\nLands: topic one.\n\n## The change\n",
+      { ...at, branch: "(unknown)" },
+    );
+    expect(handed).toBe(
+      `# A\n\n${head}\n## Stopped, 18 December 2026, for a change to the plan\n\nThis plan was handed over, and plans change stopped it before the plan's work was pushed. ${words}\n\n## The change\n`,
+    );
+    // An example in a fenced block stops nothing.
+    expect(
+      stateOf(`# A\n\n${head}\n\`\`\`\n## Stopped, 1 December 2026\n\`\`\`\n`),
+    ).not.toHaveProperty("stopped");
+  });
+
   it("endedEdit hands a plan over, and puts a brief back in the queue", () => {
     const plan =
       "# A plan\n\n## Building, 28 October 2026, session abc\n\nShort plan, 28 October 2026, by the assistant.\n\n## The change\n";
@@ -11389,6 +11436,301 @@ describe("a finished chat ends", () => {
         expect(readFileSync(taken, "utf8")).toBe(before);
       },
     );
+
+    // plans/changed-plan-under-build-costs-less.md
+    describe("plans change", () => {
+      const path = "plans/changed.md";
+      const other = "e8000000-0000-0000-0000-000000000000";
+      const text = (line: string, rest = "") =>
+        `# Changed\n${line ? `\n${line}\n` : ""}\nPlan only, 18 December 2026, for Javi.\n\nFrom: Ends, /x.\n\n## The change\n${rest}`;
+      const building = text(`## Building, 18 December 2026, session ${exec}`);
+      const file = () => join(dir, path);
+      const claimsFile = () => join(dir, ".claude", "executor.claims.json");
+      const changedFile = () => join(dir, ".claude", "executor.changed.json");
+      const startsLog = () => join(dir, ".claude", "starts.log");
+      const starts = () => (existsSync(startsLog()) ? readFileSync(startsLog(), "utf8") : "");
+      /** A command's status and its output, `claude` a stand-in that starts nothing. */
+      const run = (args: string[], extra: Record<string, string> = {}, input: object = {}) => {
+        const done = spawnSync("node", [join(here, "plan-queue.mjs"), ...args], {
+          input: JSON.stringify(input),
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            ...env(),
+            WORKFLOW_CLAUDE: "/bin/true",
+            WORKFLOW_LIVE: JSON.stringify([
+              { ...rows[0], cwd: join(dir, ".claude", "worktrees", "executor-1") },
+              // The planner whose plan it is, and another executor's row for the hook.
+              { ...rows[2], cwd: dir },
+            ]),
+            ...extra,
+          },
+        });
+        return { status: done.status, out: done.stdout };
+      };
+      beforeEach(() => {
+        for (const one of [log, startsLog(), claimsFile(), changedFile()])
+          rmSync(one, { force: true });
+        writeFileSync(
+          join(dir, "plans", "taken.md"),
+          "# Taken\n\nPlan only, 27 October 2026, for Javi.\n\n## Built, 27 October 2026\n\nCommit 1234abcd.\n",
+        );
+        writeFileSync(stateFile(exec), JSON.stringify({ agent: "executor" }));
+        writeFileSync(file(), building);
+      });
+      afterEach(() => {
+        for (const one of [
+          file(),
+          startsLog(),
+          claimsFile(),
+          changedFile(),
+          stateFile(exec),
+          stateFile(other),
+        ])
+          rmSync(one, { force: true });
+        rmSync(join(dir, "plans", "changed"), { recursive: true, force: true });
+      });
+
+      it("plans change stops a plan's build and starts nothing on it", { timeout: 60_000 }, () => {
+        // The claim its start made a minute ago would hold the next start off.
+        writeFileSync(
+          claimsFile(),
+          JSON.stringify({
+            [path]: {
+              holder: exec,
+              name: "Ends Executor 1",
+              at: Date.now() - MIN,
+              started: Date.now() - MIN,
+              until: Date.now() + 20 * MIN,
+              number: 1,
+            },
+          }),
+        );
+        // Its own start, a moment old: ended on his word, it is no quick death.
+        const started = `${JSON.stringify({ at: Date.now() - 2 * MIN, name: "Ends Executor 1", paths: [path] })}\n`;
+        writeFileSync(startsLog(), started);
+        // A stop that fails writes nothing, and gives the claim back.
+        expect(
+          run(["change", path], { WORKFLOW_STOP_LOG: "", WORKFLOW_CLAUDE: "/bin/false" }),
+        ).toEqual({
+          status: 1,
+          out: `Not stopped: Ends Executor 1 [e2000000], claude stop failed. The chat may still be building the plan: run plans change ${path} again.\n`,
+        });
+        expect(readFileSync(file(), "utf8")).toBe(building);
+        expect(JSON.parse(readFileSync(claimsFile(), "utf8"))[path].holder).toBe(exec);
+        expect(run(["change", path])).toEqual({
+          status: 0,
+          out: `Stopped ${path}: Ends Executor 1 [e2000000] is ended. No executor will take the plan until you run plans start on it. First write the change into the plan's file and take out the "Stopped" section this command has just written into that file, then run: plans start ${path}\n`,
+        });
+        expect(logged()).toEqual(["bg-e"]);
+        expect(JSON.parse(readFileSync(claimsFile(), "utf8"))).toEqual({});
+        expect(JSON.parse(readFileSync(stateFile(exec), "utf8")).retired).toBe(true);
+        const stopped = readFileSync(file(), "utf8");
+        expect(stopped).not.toContain("## Building");
+        expect(stopped).toMatch(
+          new RegExp(
+            `^## Stopped, [^,\\n]+, for a change to the plan\\n\\nThe executor's chat, session ${exec}, was building this plan(?: on branch \`[^\`]+\`)? in worktree \`executor-1\`, and plans change ended that chat`,
+            "m",
+          ),
+        );
+        const day = stateOf(stopped)?.stopped?.day;
+        expect(run(["change", path])).toEqual({
+          status: 0,
+          out: `${path} is stopped already, since ${day}. Write the change into the plan's file and take the plan's "Stopped" section out, then run: plans start ${path}\n`,
+        });
+        // Nothing starts on it: by no path, by its path, by a timer's sweep or at a stop.
+        expect(run(["start"]).out).toMatch(/Nothing is waiting in the queue\.\n$/);
+        expect(run(["start", path]).out).toContain(
+          `${path} is stopped for a change since ${day}. It waits for whoever is writing the change: once the change is in the plan's file, take the plan's "Stopped" section out and run plans start on it again.\n`,
+        );
+        run(["end", "--timer", String(Date.now() - 1), other]);
+        expect(run(["stop"], {}, { session_id: planner, agent_type: "planner" }).out).not.toContain(
+          "was started",
+        );
+        writeFileSync(stateFile(other), JSON.stringify({ agent: "executor" }));
+        expect(run(["stop"], {}, { session_id: other, agent_type: "executor" }).out).not.toContain(
+          path,
+        );
+        expect(starts()).toBe(started);
+        expect(run(["list"]).out).toMatch(
+          /Ready, oldest first\n {2}plans\/changed\.md +Plan only, 18 December, stopped for a change\n/,
+        );
+        // No Building line goes on it, beside the section, in its place or by a shell command.
+        const refusal = `${path} is stopped for a change: build the other plans first, and come back to it once the queue names it again.`;
+        const line = `## Building, 18 December 2026, session ${other}`;
+        for (const [from, to] of [
+          ["# Changed\n", `# Changed\n\n${line}\n`],
+          [/^## Stopped, .*$/m.exec(stopped)![0], line],
+          [
+            /^## Stopped, .*$/m.exec(stopped)![0],
+            `## Resumed, 18 December 2026, session ${other}, at step 2`,
+          ],
+        ]) {
+          const said = run(
+            ["tool"],
+            {},
+            {
+              session_id: other,
+              agent_type: "workflow:executor",
+              tool_name: "Edit",
+              tool_input: { file_path: file(), old_string: from, new_string: to },
+            },
+          ).out;
+          expect(JSON.parse(said).hookSpecificOutput.permissionDecisionReason).toBe(refusal);
+        }
+        writeFileSync(file(), stopped.replace("# Changed\n", `# Changed\n\n${line}\n`));
+        const wrote = run(
+          ["wrote"],
+          {},
+          {
+            session_id: other,
+            agent_type: "workflow:executor",
+            tool_name: "Bash",
+            tool_input: { command: "cat >> plans/changed.md" },
+          },
+        ).out;
+        expect(JSON.parse(wrote).reason).toBe(`${refusal} Its Building line was taken out.`);
+        // The section out, it is built from its first step, not resumed.
+        writeFileSync(
+          file(),
+          stopped.replace(/^## Stopped, [\s\S]*?(?=^## )/m, "").replace("# Changed", "# New"),
+        );
+        const dry = run(["start", "--dry", path]).out;
+        expect(dry).toContain(`Build ${path}.`);
+        expect(dry).not.toContain("Resume");
+      });
+
+      it("plans change refuses a pushed plan and one nobody builds", { timeout: 60_000 }, () => {
+        const follow = `Write the change as a follow-up plan: a new plan with this line under its title, copied as it is, the word owner included: Follows: ${path}, owner`;
+        const cases = [
+          [
+            text(
+              `## Building, 18 December 2026, session ${exec}`,
+              '\n## Draft of "Built", 18 December 2026\n\nPushed to test as commit 1a2b3c4d5e.\n',
+            ),
+            `Not stopped: ${path} is too far on. Its draft of "Built" names commit 1a2b3c4d, which means its work is pushed or is being pushed. ${follow}`,
+          ],
+          [
+            text("", "\n## Built, 18 December 2026\n\nCommit 1a2b3c4d.\n"),
+            `Not stopped: ${path} is built. ${follow}`,
+          ],
+          [
+            text(""),
+            `Not stopped: nobody is building ${path}. If the command "plans" lists a planner chat as holding it, send the change to that chat; if not, edit the plan's file.`,
+          ],
+          [
+            text("", "\n## Dropped, 18 December 2026\n\nOn Javi's word.\n"),
+            `${path} is dropped (18 December 2026): nothing to build.`,
+          ],
+          [
+            "# Changed\n\nBrief for the planner, 18 December 2026.\n",
+            `${path} is not a plan in the queue; plans shows them.`,
+          ],
+        ];
+        for (const [was, said] of cases) {
+          writeFileSync(file(), was);
+          expect(run(["change", path])).toEqual({ status: 1, out: `${said}\n` });
+          expect(readFileSync(file(), "utf8")).toBe(was);
+        }
+        expect(run(["change"]).out).toBe(
+          "plans change takes one path: plans change plans/<x>.md.\n",
+        );
+        expect(logged()).toEqual([]);
+        expect(starts()).toBe("");
+      });
+
+      // The reviews' findings: an executor started on a plan and not yet on its line,
+      // a chat gone, a push with no draft yet, a line that names another agent's chat.
+      it(
+        "plans change ends an executor still reading the plan it was started on",
+        { timeout: 60_000 },
+        () => {
+          const claim = {
+            holder: exec,
+            name: "Ends Executor 1",
+            at: Date.now(),
+            until: Date.now() + MIN,
+          };
+          for (const was of [
+            text(""),
+            text("## Handing over, 18 December 2026\n\nStep in hand: 3, on branch `fix`."),
+          ]) {
+            rmSync(log, { force: true });
+            writeFileSync(file(), was);
+            writeFileSync(claimsFile(), JSON.stringify({ [path]: claim }));
+            expect(run(["change", path]).out).toMatch(
+              /^Stopped plans\/changed\.md: Ends Executor 1 \[e2000000\] is ended\./,
+            );
+            expect(logged()).toEqual(["bg-e"]);
+            expect(stateOf(readFileSync(file(), "utf8"))).toHaveProperty("stopped");
+          }
+          expect(readFileSync(join(dir, "plans", "changed", "stopped.md"), "utf8")).toContain(
+            "Step in hand: 3",
+          );
+        },
+      );
+
+      it("plans change holds a plan whose executor is gone", { timeout: 60_000 }, () => {
+        writeFileSync(file(), text(`## Building, 18 December 2026, session ${other}`));
+        expect(run(["change", path]).out).toMatch(/^Stopped plans\/changed\.md\. No executor/);
+        expect(logged()).toEqual([]);
+        expect(readFileSync(file(), "utf8")).toContain(
+          `session ${other}, was building this plan and had ended`,
+        );
+      });
+
+      it(
+        "plans change ends no chat for a pushed plan, or one that is no executor's",
+        { timeout: 60_000 },
+        () => {
+          writeFileSync(file(), text(`## Building, 18 December 2026, session ${planner}`));
+          expect(run(["change", path])).toEqual({
+            status: 1,
+            out: "Not stopped: Ends Planner 2 [p3000000], it is no executor's chat.\n",
+          });
+          // The commit on a remote branch, the draft of "Built" not written yet.
+          writeFileSync(file(), building);
+          const git = (...args: string[]) =>
+            execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+              cwd: dir,
+              encoding: "utf8",
+            }).trim();
+          const tree = git("rev-parse", "HEAD^{tree}");
+          const sha = git("commit-tree", tree, "-m", `A change\n\nPlan: ${path}`);
+          git("update-ref", "refs/remotes/origin/changed", sha);
+          try {
+            expect(run(["change", path])).toEqual({
+              status: 1,
+              out: `Not stopped: ${path} is too far on. Its work is pushed, as commit ${sha.slice(0, 8)}. Write the change as a follow-up plan: a new plan with this line under its title, copied as it is, the word owner included: Follows: ${path}, owner\n`,
+            });
+          } finally {
+            git("update-ref", "-d", "refs/remotes/origin/changed");
+          }
+          expect(logged()).toEqual([]);
+          expect(readFileSync(file(), "utf8")).toBe(building);
+        },
+      );
+
+      it("plans change stops a plan handed over, with no chat to end", { timeout: 60_000 }, () => {
+        writeFileSync(
+          file(),
+          text(
+            "## Handing over, 18 December 2026\n\nStep in hand: 3, on branch `fix` in worktree `executor-1`.",
+          ),
+        );
+        expect(run(["change", path]).out).toMatch(
+          /^Stopped plans\/changed\.md\. No executor will take the plan until/,
+        );
+        expect(logged()).toEqual([]);
+        expect(readFileSync(file(), "utf8")).toMatch(
+          /^This plan was handed over on branch `fix` in worktree `executor-1`, and plans change stopped it/m,
+        );
+        expect(stateOf(readFileSync(file(), "utf8"))).toMatchObject({
+          state: "ready",
+          stopped: {},
+        });
+      });
+    });
 
     // plans/put-first-review-fixes.md, part 6.
     it("plans start hands a plan over from an executor with no process, and starts a fresh one on it", () => {
@@ -23565,7 +23907,7 @@ describe("several executors build at once", () => {
         long: 0.5,
         listing: 0.5,
         coldReaders: 2,
-        idle: 1,
+        unbuilt: 0.5,
         rewrites: 1,
         firstTurn: { executor: 30_000, planner: 30_000 },
         ...signals,
@@ -24063,6 +24405,93 @@ describe("several executors build at once", () => {
     expect(tokens("--since", "2026-12-02", "--until", "2026-11-26").status).toBe(2);
   });
 
+  it("plans tokens counts a stopped build and a pick-up, not the builds finished after", () => {
+    const folder = temp("tokens-unbuilt-");
+    // Each turn writes 100,000 tokens of new context, so each costs the same.
+    const turn = (id: string, at: string, uses: object[] = []) =>
+      turnAt(id, `2026-12-01T${at}:00Z`, { cache_creation_input_tokens: 100_000 }, uses);
+    const line = (id: string, plan: string, head: string) => ({
+      type: "tool_use",
+      id,
+      name: "Edit",
+      input: {
+        file_path: `/x/plans/${plan}.md`,
+        old_string: "# A\n",
+        new_string: `# A\n\n## ${head}, 1 December 2026, session x\n`,
+      },
+    });
+    const shell = (id: string, command: string) => ({
+      type: "tool_use",
+      id,
+      name: "Bash",
+      input: { command },
+    });
+    const ok = (id: string, at: string, text = "ok") => resultAt(`2026-12-01T${at}:30Z`, id, text);
+    const prompt = (text: string) => ({ type: "user", message: { content: text } });
+    const executor = { type: "agent-setting", agentSetting: "workflow:executor" };
+    // A: its build is stopped for a change. Four turns, all counted.
+    tokensLog(join(folder, "a.jsonl"), [
+      executor,
+      prompt("Build plans/p.md."),
+      turn("a1", "10:00"),
+      turn("a2", "10:01", [line("ta", "p", "Building")]),
+      ok("ta", "10:01"),
+      turn("a3", "10:02"),
+      turn("a4", "10:03"),
+    ]);
+    // The assistant's chat that stopped it.
+    const assistant = join(folder, "assistant.jsonl");
+    tokensLog(assistant, [
+      { type: "agent-setting", agentSetting: "workflow:assistant" },
+      turn("s1", "10:05", [shell("ts", "plans change ./plans/p.md")]),
+      ok("ts", "10:05", "Stopped plans/p.md: Workflow Executor 1 [aaaaaaaa] is ended."),
+    ]);
+    // B: the changed plan built and pushed. Nothing counted.
+    tokensLog(join(folder, "b.jsonl"), [
+      executor,
+      prompt("Build plans/p.md."),
+      turn("b1", "10:10"),
+      turn("b2", "10:11", [line("tb", "p", "Building")]),
+      ok("tb", "10:11"),
+      turn("b3", "10:12", [shell("tp", "git push origin p:test")]),
+      ok("tp", "10:12"),
+      turn("b4", "10:13"),
+    ]);
+    // C: a build handed over, resumed at its third turn and pushed. Three turns counted.
+    tokensLog(join(folder, "c.jsonl"), [
+      executor,
+      prompt('Resume plans/q.md from its "Handing over" section.'),
+      turn("c1", "11:00"),
+      turn("c2", "11:01"),
+      turn("c3", "11:02", [line("tc", "q", "Resumed")]),
+      ok("tc", "11:02"),
+      turn("c4", "11:03", [shell("tq", "git push origin q:test")]),
+      ok("tq", "11:03"),
+      turn("c5", "11:04"),
+    ]);
+    const week = { since: "2026-12-01", until: "2026-12-01" };
+    // 4 and 3 of the 14 turns.
+    expect(tokensOf([folder], week).signals.unbuilt).toBeCloseTo(50, 5);
+    const c = readTranscript(join(folder, "c.jsonl"));
+    expect(c?.segments).toEqual([{ plan: "plans/q.md", start: 3, resumed: true, pushTurn: 3 }]);
+    // With no chat that stopped it, A is a build like another: 3 of 13.
+    rmSync(assistant);
+    expect(tokensOf([folder], week).signals.unbuilt).toBeCloseTo(300 / 13, 5);
+    // A chat that resumed a build and pushed it, its line not read: none counted.
+    tokensLog(join(folder, "d.jsonl"), [
+      executor,
+      prompt('Resume plans/r.md from its "Handing over" section.'),
+      turn("d1", "12:00"),
+      turn("d2", "12:01", [shell("td", "git push origin r:test")]),
+      ok("td", "12:01"),
+    ]);
+    expect(tokensOf([folder], week).signals.unbuilt).toBeCloseTo(300 / 15, 5);
+    // A share is averaged over the weeks that hold it.
+    const numbers = (signals: object) => ({ numbers: { total: 300, signals } });
+    expect(weeksAdded([numbers({ idle: 4 }), numbers({ unbuilt: 2 })]).signals.unbuilt).toBe(2);
+    expect(weeksAdded([numbers({ idle: 4 })]).signals.unbuilt).toBeNull();
+  });
+
   it("plans tokens counts a turn once and a picture as 1,500 tokens", () => {
     const folder = temp("tokens-count-");
     const picture = { type: "image", source: { type: "base64", data: "x" } };
@@ -24325,7 +24754,7 @@ describe("several executors build at once", () => {
         long: 2,
         listing: 2.9,
         coldReaders: 3.5,
-        idle: 2.5,
+        unbuilt: 1.5,
         rewrites: 3.8,
       },
       pauses: {
@@ -24359,7 +24788,7 @@ describe("several executors build at once", () => {
       "commands",
       "long",
       "listing",
-      "idle",
+      "unbuilt",
       "rewrites",
     ]);
     // What the review before had is no new flag.
@@ -25018,8 +25447,8 @@ else if (args[0] === "-p") {
           at: at(29, 9),
           since: "2026-11-22",
           until: "2026-11-28",
-          flags: ["commands", "idle"],
-          fresh: ["commands", "idle"],
+          flags: ["commands", "unbuilt"],
+          fresh: ["commands", "unbuilt"],
           told: true,
         });
         expect(sent(dir)).toHaveLength(1);
@@ -25039,7 +25468,7 @@ else if (args[0] === "-p") {
         queue(dir, ["cost", "--summary"], later);
         expect(review()).toMatchObject({
           at: later,
-          flags: ["commands", "idle"],
+          flags: ["commands", "unbuilt"],
           fresh: [],
           told: true,
         });

@@ -216,6 +216,8 @@ const files = {
   lock: (n = 1) => join(root, ".claude", `executor.${n}.lock`),
   // The plans named to an executor and not yet taken.
   claims: () => join(root, ".claude", "executor.claims.json"),
+  // The names of the chats `plans change` ended, the last twenty (`noteChanged`).
+  changed: () => join(root, ".claude", "executor.changed.json"),
   pause: () => join(root, ".claude", "executor.pause"),
   // A hook starting an executor on ready plans (`startOnReady`), so two at one
   // moment start one.
@@ -353,7 +355,7 @@ const ASKS_STATES = ["ready", "planned"];
 const WAITING_STATES = ["brief", "planning", "ready", "planned", "handed"];
 
 /** The queue's own status lines, dated, never a plan's "## Building it" section. */
-const STATUS_HEADING = /^## (?:Planning, |Building, |Resumed, |Handing over\b)/;
+const STATUS_HEADING = /^## (?:Planning, |Building, |Resumed, |Stopped, |Handing over\b)/;
 /** A plan's dated header line, as `stateOf` reads it: its kind and its day. */
 const PLAN_HEADER = new RegExp(`^(Plan only|Short plan), (${DAY})`, "m");
 /** A brief's line, and its day when it has one. */
@@ -366,8 +368,8 @@ const HEADER_LINE = new RegExp(`${PLAN_HEADER.source}|${BRIEF_HEADER.source}`);
 
 /**
  * **A plan's text without the queue's status sections**
- * (decisions.md#plan-state-in-file): each Planning, Building, Resumed or
- * Handing over line with its body, up to the next `## ` or the header line. A
+ * (decisions.md#plan-state-in-file): each Planning, Building, Resumed,
+ * Stopped or Handing over line with its body, up to the next `## ` or the header line. A
  * hand-over written between the title and the header pushed the header past
  * the lines `stateOf` reads, and the plan fell out of every list.
  */
@@ -917,6 +919,10 @@ export function stateOf(text, { mtime = 0, live = null } = {}) {
   const taking = takingLine(text, live);
   const id = taking?.id;
   if (id) return { ...plan, state: "building", session: id, since: taking.since, resumed, stuck };
+  // **A plan stopped for a change is nobody's until its section is out**
+  // (decisions.md#changed-under-build): ready, and passed over by every pick.
+  const stopped = stoppedOf(text);
+  if (stopped) return { ...plan, state: "ready", stopped, first: firstOf(text) };
   const stale = /^## Building, [^,\n]+, session [^\s,]+/m.test(text);
   const handed = /^## Handing over/m.test(text);
   if (handed) {
@@ -958,7 +964,7 @@ export function stateOf(text, { mtime = 0, live = null } = {}) {
 
 /**
  * **The lines that may take a plan for a session**, `{ since, id }` each, as
- * written: its Building line, then, with no Handing over section standing,
+ * written: its Building line, then, with no Handing over or Stopped section standing,
  * every `## Resumed, <date>, session <id>, at step <n>` heading, which the
  * executor resuming a plan writes in place of its hand-over's heading. Old
  * Resumed headings stay in the file and a hand-over may be written above or
@@ -970,7 +976,7 @@ function takingLines(text = "") {
   const building = /^## Building, ([^,\n]+), session ([^\s,]+)/m.exec(text);
   if (building) lines.push({ since: building[1], id: building[2] });
   const bare = withoutFences(text);
-  if (/^## Handing over/m.test(bare)) return lines;
+  if (/^## (?:Handing over|Stopped, )/m.test(bare)) return lines;
   for (const m of bare.matchAll(/^## Resumed, ([^,\n]+), session ([^\s,]+), at step /gm))
     lines.push({ since: m[1], id: m[2] });
   return lines;
@@ -988,6 +994,21 @@ function takingLine(text = "", live = null) {
   }
   return null;
 }
+
+/**
+ * **A plan's `## Stopped, <date>` section** (decisions.md#changed-under-build),
+ * written by `plans change`, outside a fenced block: `{ day }`; null with none.
+ */
+export function stoppedOf(text = "") {
+  const m = /^## Stopped, ([^,\n]+)/m.exec(withoutFences(text));
+  return m ? { day: m[1].trim() } : null;
+}
+
+/** A text with its Stopped heading out, so the Resumed lines it makes nobody's are read. */
+const withoutStopped = (text) => text.replace(/^## Stopped, [^\n]*\n?/gm, "");
+
+/** Whether no executor takes a plan yet, asking aside: a twin held, or stopped for a change. */
+const onHold = (plan) => Boolean(plan.twin?.held || plan.stopped);
 
 /** The repository paths a plan names, once each. */
 export function pathsIn(text) {
@@ -1542,7 +1563,7 @@ export function sessionsOf(
  */
 export function withShare(rows, kind, plans, live, { checkout = root } = {}) {
   const first = plans.find(
-    (p) => (p.state === "handed" || p.state === "ready") && !p.askingIn && !p.twin?.held,
+    (p) => (p.state === "handed" || p.state === "ready") && !p.askingIn && !onHold(p),
   );
   return rows.map((one) => {
     // A brief leased to this planner is free for it, so each planner's is its own.
@@ -1572,6 +1593,7 @@ function standingOf(plan, live, { self = "", path = "", checkout = root, ...opti
     return doneWith(text) ? "built" : "not read by the queue";
   }
   if (plan.twin?.held) return `held, one of two plans of one brief, beside ${plan.twin.path}`;
+  if (plan.stopped) return STOPPED;
   if (ASKS_STATES.includes(plan.state) && plan.asks) {
     // "Asked once": the planner's own while its question is under thirty minutes old.
     const asking = "askingIn" in plan ? plan.askingIn : askingIn(plan, live, options);
@@ -1922,11 +1944,15 @@ function blockReason(lock) {
   return `Another executor is building in this worktree: ${lock.name || "an executor"} [${String(lock.sessionId).slice(0, 8)}], since ${since}. Each worktree holds one executor (the plugin's docs/workflow.md, "The queue"). Do not build; say so, and stop.`;
 }
 
+/** What the queue's lists say of a plan `plans change` stopped. */
+const STOPPED = "stopped for a change";
+
 function annotate(plan) {
   // A plan put first says so, with its other words in the one parenthesis
   // (decisions.md#plan-put-first).
   const words = [
     plan.state === "handed" ? "handed over, resume" : "",
+    plan.stopped ? STOPPED : "",
     firstWords(plan),
     plan.asks ? 'decisions unanswered: the recommended options, "Asked once"' : "",
   ].filter(Boolean);
@@ -2759,6 +2785,8 @@ function heldFromBuilding(path, text, live, { mtime = 0, ...options } = {}) {
   // (decisions.md#twins), whichever side holds the line.
   const twin = state && twinHeld(path, bare);
   if (twin) return { twin };
+  // **A plan stopped for a change waits for it** (decisions.md#changed-under-build).
+  if (state?.stopped) return { stopped: true };
   // **A planned plan waits for Ready**.
   if (state?.state === "planned") return { planned: true, issue: state.issue };
   return state ? askingIn({ path, ...state }, live, options) : null;
@@ -2767,6 +2795,8 @@ function heldFromBuilding(path, text, live, { mtime = 0, ...options } = {}) {
 /** The refusal of a Building line on a plan `heldFromBuilding` holds, in the start's words. */
 function holdWords(path, held) {
   if (held.twin) return twinWords(path);
+  if (held.stopped)
+    return `${path} is stopped for a change: build the other plans first, and come back to it once the queue names it again.`;
   return held.planned ? plannedWords({ path, issue: held.issue }) : stillAskingWords(path, held);
 }
 
@@ -3606,15 +3636,15 @@ export function canStart({
   const findings = [];
   // Nor an executor at work in another number.
   const going = new Set([...beside.map((one) => one.name), ...elsewhere]);
-  const last = log.filter((line) => !going.has(line.name)).at(-1);
+  // Nor one `plans change` ended (decisions.md#changed-under-build).
+  const counted = log.filter((line) => !going.has(line.name) && !line.changed);
+  const last = counted.at(-1);
   // A session its model's own limit cut off ended by usage (`limited`).
   if (last && now - last.at < QUICK_DEATH && progressAt <= last.at && !limited)
     findings.push(
       `The last ${kind} (${last.name}) ended within ten minutes with nothing ${done}, and usage was not the cause; starting another would repeat it.`,
     );
-  const since = log.filter(
-    (line) => now - line.at < 24 * 60 * MINUTE && progressAt <= line.at && !going.has(line.name),
-  );
+  const since = counted.filter((line) => now - line.at < 24 * 60 * MINUTE && progressAt <= line.at);
   // The assistant is bounded by usage and a quick death alone: it is his one chat.
   if (since.length >= LOOP_RUN && kind !== "assistant")
     findings.push(`The last five ${kind}s ended with nothing ${done}; something is looping.`);
@@ -3734,6 +3764,61 @@ export function retiredEdit(
     text,
     `## Handing over, ${day}, retired by the Stop hook\n\nStep in hand: unknown, session ${sessionId} was retired at a stop${why ? ` (${why})` : ""}${where} in the middle of its work. Read the branch's commits for what it did; a "Built" section written before the commit is kept as \`${DRAFT_BUILT}\`, to write the record from.\n\n${unpushed}\n\n${left}\n`,
   );
+}
+
+/** The lines of a plan's head the queue or an agent reads, which a status section above them does not own. */
+const HEAD_KEY = /^(?:(?:From|Lands|Issue|First|Twin|Related|Follows|Result review):|Read with\b)/;
+
+/**
+ * What `plans change` writes into the plan whose build it stopped
+ * (decisions.md#changed-under-build), so no executor takes it until the
+ * section is out: a Stopped section above the plan's first own `## ` heading,
+ * in place of its Building line. It is built again from its first step, so
+ * every Handing over and Resumed section goes too, and the stopped build's
+ * draft of "Built", which `plans add` would read as the next build's. `copy`,
+ * the path the plan as it stood is kept at, is named when a section went.
+ * `sessionId` is the ended chat's, "" for a plan handed over; `ended` false
+ * when that chat was gone already.
+ */
+export function stoppedEdit(
+  text,
+  { path, sessionId = "", ended = true, branch = "", tree = "", copy = "", day = today() } = {},
+) {
+  const draft = draftBuilt(text);
+  const lines = [];
+  let fence = null;
+  // The section being left out: "head", a hand-over's, or "draft".
+  let skipping = "";
+  let left = false;
+  for (const line of text.replace(BUILDING_OUT, "").split("\n")) {
+    const inside = fence;
+    fence = fenceAfter(fence, line);
+    if (!inside && !fence) {
+      if (/^## (?:Resumed, |Handing over\b)/.test(line)) skipping = "head";
+      else if (DRAFT_HEADING.test(line) || (draft && /^## Built\b/.test(line))) skipping = "draft";
+      else if (
+        /^## /.test(line) ||
+        (skipping === "head" && (HEADER_LINE.test(line) || HEAD_KEY.test(line)))
+      )
+        skipping = "";
+    }
+    if (skipping) left = true;
+    else lines.push(line);
+  }
+  const on = branch && branch !== "(unknown)" ? ` on branch \`${branch}\`` : "";
+  const known = `${on}${treeWords(tree)}`;
+  const first = !sessionId
+    ? `This plan was handed over${known}, and plans change stopped it before the plan's work was pushed.`
+    : ended
+      ? `The executor's chat, session ${sessionId}, was building this plan${known}, and plans change ended that chat before the plan's work was pushed.`
+      : `The executor's chat, session ${sessionId}, was building this plan${known} and had ended, and plans change stopped the plan before its work was pushed.`;
+  const kept =
+    left && copy ? ` The plan as it stood, with what that build wrote in it, is in ${copy}.` : "";
+  const section = `## Stopped, ${day}, for a change to the plan\n\n${first} No executor takes the plan while this section stands. Whoever writes the change takes this section out and runs plans start ${path}. The next executor stashes what the ended chat left in that worktree (git stash, which deletes nothing, and which nobody else needs to run), then builds the plan from the plan's first step.${kept}\n`;
+  const at = headEndAt(lines);
+  if (at < 0) return `${lines.join("\n").replace(/\n*$/, "\n\n")}${section}`;
+  lines.splice(at, 0, section);
+  return lines.join("\n");
 }
 
 /** **A hand-over names its worktree**, after the branch. */
@@ -4115,13 +4200,26 @@ export function resetTime(usage, transcriptText = "") {
 
 function readLog() {
   try {
+    const changed = readJson(files.changed()) || [];
     return readFileSync(files.starts(), "utf8")
       .split("\n")
       .filter(Boolean)
-      .map((line) => JSON.parse(line));
+      .map((line) => JSON.parse(line))
+      .map((line) => (changed.includes(line.name) ? { ...line, changed: true } : line));
   } catch {
     return [];
   }
+}
+
+/**
+ * Notes that `plans change` ended the chat named `name`, so its start counts
+ * as no quick death and as none of a loop's (`canStart`): it built nothing on
+ * the owner's word. The last twenty names are kept.
+ */
+function noteChanged(name) {
+  if (!name) return;
+  const names = readJson(files.changed()) || [];
+  writeJson(files.changed(), [...names.filter((one) => one !== name), name].slice(-20));
 }
 
 /**
@@ -4977,6 +5075,32 @@ function endSwarm(pid) {
 }
 
 /**
+ * **Stops a chat and lets go of what it holds**, for `endSession` and
+ * `plans change`: `claude stop` (not for a row with no process, `gone`), its
+ * subagents' tmux server and its end timer. An ended executor holds nothing
+ * (decisions.md#plans-reach-an-executor): its lock released and its state
+ * retired, so the start the end timer makes on ready plans does not count it
+ * as alive while its process winds down. False, with nothing changed, when
+ * the stop failed.
+ */
+function stopChat(row, { gone = false } = {}) {
+  const { sessionId } = row;
+  // A failed stop keeps the timer, and its caller says so.
+  if (!gone && !stopNow(row.id || sessionId)) return false;
+  endSwarm(row.pid);
+  killTimer(readState(sessionId).end?.pid, endTimer(sessionId));
+  clearEnd(sessionId, null);
+  if (
+    parseName(row.name || "")?.kind === "executor" ||
+    readLocks().some((lock) => lock.sessionId === sessionId)
+  ) {
+    release(sessionId);
+    writeJson(files.state(sessionId), { ...readState(sessionId), retired: true });
+  }
+  return true;
+}
+
+/**
  * **Ends one session by the rule** (`decideEnd`), from the live rows, its
  * state, the plans and its transcript: `claude stop` on an end, its subagents'
  * tmux server ended, the state's timer cleared. `immediate` ends it whatever
@@ -5169,12 +5293,7 @@ function endSession(
   const usage = sessionUsage(transcriptOf(row));
   const verdict = decideEnd({ row, usage, on, force, immediate });
   if (!verdict.end) return { ended: false, line: `Not ended: ${who}, ${verdict.why}.` };
-  // A failed stop keeps the timer, and says so.
-  if (!stopNow(row.id || sessionId))
-    return { ended: false, line: `Not ended: ${who}, claude stop failed.` };
-  endSwarm(row.pid);
-  killTimer(state.end?.pid, endTimer(sessionId));
-  clearEnd(sessionId, null);
+  if (!stopChat(row)) return { ended: false, line: `Not ended: ${who}, claude stop failed.` };
   const kind = state.agent === "planner" ? "planner" : "executor";
   const words = [
     // A blocked chat ended as finished says what its process said.
@@ -5182,17 +5301,6 @@ function endSession(
     usageWords({ kind, usage, fallback: proj().reuse[kind], inputs: reuseNow() }),
   ].filter(Boolean);
   const line = `Ended ${who}: ${words.join(", ")}.`;
-  // **An ended executor holds nothing**
-  // (decisions.md#plans-reach-an-executor): its lock released and its state
-  // retired, so the start the end timer makes on ready plans does not count
-  // it as alive while its process winds down.
-  if (
-    parseName(row.name || "")?.kind === "executor" ||
-    readLocks().some((lock) => lock.sessionId === sessionId)
-  ) {
-    release(sessionId);
-    writeJson(files.state(sessionId), { ...readState(sessionId), retired: true });
-  }
   if (!verdict.on || !plan) return { ended: true, line };
   // **The plan under way is handed over once its session is stopped**, read
   // again so nothing it wrote while stopping is lost, and the queue resumes it
@@ -5270,6 +5378,173 @@ function endCommand(ids = [], { immediate = false } = {}) {
   const net = handed ? "" : startOnReady();
   if (net) lines.push(net);
   return lines.join("\n");
+}
+
+/** What `plans change` says of a plan whose draft of "Built" names its commit. */
+function tooFarWords(path, sha) {
+  return `Not stopped: ${path} is too far on. Its draft of "Built" names commit ${sha}, which means its work is pushed or is being pushed. ${followWords(path)}`;
+}
+
+/** What it says of a plan whose commit a remote branch holds, its draft not written yet. */
+function pushedAlready(path, sha) {
+  return `Not stopped: ${path} is too far on. Its work is pushed, as commit ${sha}. ${followWords(path)}`;
+}
+
+/**
+ * The commit a remote branch holds that names `plan` on its `Plan:` line, as
+ * every commit of the queue does, made since the plan's day; "" with none. An
+ * executor writes its draft of "Built" some turns after its push, so the draft
+ * alone says too late that the work is out.
+ */
+function pushedCommit(plan) {
+  try {
+    const since = plan.date
+      ? [`--since=${new Date(plan.date - 24 * 60 * MINUTE).toISOString()}`]
+      : [];
+    const path = plan.path.replace(/[.]/g, "[.]");
+    return execFileSync(
+      "git",
+      ["log", "--remotes", "-1", "--format=%h", "--abbrev=8", ...since, `--grep=^Plan: ${path}$`],
+      { cwd: root, encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] },
+    ).trim();
+  } catch {
+    return "";
+  }
+}
+
+/** How a change to a pushed plan is written, as `plans change` says it. */
+function followWords(path) {
+  return `Write the change as a follow-up plan: a new plan with this line under its title, copied as it is, the word owner included: Follows: ${path}, owner`;
+}
+
+/**
+ * **`plans change <path>`** (decisions.md#changed-under-build): before the
+ * owner's change to a plan an executor is building, run by the assistant. It
+ * decides by the plan's state. One whose build is under way, its work not
+ * pushed, has its chat ended, if one lives, and gets a Stopped section
+ * (`stoppedEdit`), and nothing is started on it: a plan with a Building or
+ * Resumed line, its session live or gone, one handed over, and one a live
+ * executor has claimed and not written its line on yet. A pushed or built
+ * plan, one nobody builds and one stopped already are answered with what to do
+ * instead, nothing ended. The plan is claimed for the command from before the
+ * stop to the write, so no start takes the old text between the two. Ready
+ * plans other than it still reach an executor (`startOnReady`). `{ said,
+ * status }`.
+ */
+function changeCommand(args = []) {
+  if (!proj().found) return { said: NO_PROJECT, status: 1 };
+  if (proj().form === "compact") return { said: COMPACT, status: 1 };
+  if (args.length !== 1 || args[0].startsWith("--"))
+    return { said: "plans change takes one path: plans change plans/<x>.md.", status: 1 };
+  const path = queuePath(args[0]);
+  const live = liveSessions({ fresh: true });
+  if (!live) return { said: "claude agents could not be read, so nothing is ended.", status: 1 };
+  const plans = readPlans(join(root, "plans"), liveIds(live));
+  const plan = plans.find((p) => p.path === path);
+  if (!plan || plan.kind === "Brief" || plan.state === "old")
+    return { said: `${path} is not a plan in the queue; plans shows them.`, status: 1 };
+  if (plan.state === "dropped") return { said: droppedWords(plan), status: 1 };
+  const built = { said: `Not stopped: ${path} is built. ${followWords(path)}`, status: 1 };
+  if (plan.state === "built") return built;
+  const drafted = draftCommit(plan.text);
+  if (drafted) return { said: tooFarWords(path, drafted), status: 1 };
+  if (plan.stopped)
+    return {
+      said: `${path} is stopped already, since ${plan.stopped.day}. Write the change into the plan's file and take the plan's "Stopped" section out, then run: plans start ${path}`,
+      status: 0,
+    };
+  // Its chat: the one its line names, or the executor started on it that has
+  // not written one yet, which holds its claim and builds nothing else.
+  const taken = readClaims(plans, live)[path];
+  const elsewhere = (id) =>
+    plans.some((p) => p.path !== path && p.state === "building" && sameSession(p.session, id));
+  const row =
+    live.find((one) =>
+      plan.state === "building"
+        ? one.sessionId === plan.session
+        : taken &&
+          statusOf(one) !== "not running" &&
+          holdsClaim(taken, one.sessionId, live) &&
+          !elsewhere(one.sessionId),
+    ) || null;
+  // A line whose session is gone: the next start would build the old text.
+  const gone = row || plan.state === "handed" ? "" : buildingIds(plan.text).at(-1) || "";
+  if (!row && !gone && plan.state !== "handed")
+    return {
+      said: `Not stopped: nobody is building ${path}. If the command "plans" lists a planner chat as holding it, send the change to that chat; if not, edit the plan's file.`,
+      status: 1,
+    };
+  const pushed = pushedCommit(plan);
+  if (pushed) return { said: pushedAlready(path, pushed), status: 1 };
+  const who = row ? `${row.name || row.sessionId.slice(0, 8)} [${row.sessionId.slice(0, 8)}]` : "";
+  if (row) {
+    // Only an executor's background chat: a line that names another by mistake ends nothing.
+    const other =
+      isSession("assistant", row) || isSession("planner", row, readState(row.sessionId));
+    const verdict = other
+      ? { end: false, why: "it is no executor's chat" }
+      : decideEnd({ row, immediate: true });
+    if (!verdict.end) return { said: `Not stopped: ${who}, ${verdict.why}.`, status: 1 };
+  }
+  const where =
+    row && plan.state !== "handed"
+      ? { branch: branchOf(row.cwd), tree: treeNameOf(row.cwd) }
+      : { branch: plan.branch, tree: plan.tree };
+  // Held for this command, over the chat's own claim, which goes back when the stop fails.
+  const mine = `start:${process.pid}`;
+  const before = (readJson(files.claims()) || {})[path];
+  claim(path, { holder: mine, name: "plans change", live, from: before?.holder || "" });
+  // A row with no process has nothing to stop.
+  if (row && !stopChat(row, { gone: statusOf(row) === "not running" })) {
+    unclaim(path, mine, { back: before });
+    return {
+      said: `Not stopped: ${who}, claude stop failed. The chat may still be building the plan: run plans change ${path} again.`,
+      status: 1,
+    };
+  }
+  if (row) noteChanged(row.name);
+  const net = () => {
+    unclaim(path, mine);
+    const started = startOnReady();
+    return started ? `\n${started}` : "";
+  };
+  try {
+    // Read again, so nothing the chat wrote while stopping is lost.
+    const text = readFileSync(plan.file, "utf8");
+    // Closed, committed or pushed while the chat was stopping: the plan is past
+    // a change, and its record is left to finish, by the executor that resumes it.
+    if (stateOf(text)?.state === "built") return { ...built, said: `${built.said}${net()}` };
+    const since = draftCommit(text);
+    const out = since ? "" : pushedCommit(plan);
+    if (since || out) {
+      if (row) replaceFile(plan.file, goneEdit(text, { sessionId: row.sessionId, ...where }));
+      const words = since ? tooFarWords(path, since) : pushedAlready(path, out);
+      return { said: `${words}${net()}`, status: 1 };
+    }
+    const copy = path.replace(/\.md$/, "/stopped.md");
+    const after = stoppedEdit(text, {
+      path,
+      sessionId: plan.state === "handed" && !row ? "" : row?.sessionId || gone,
+      ended: Boolean(row),
+      copy,
+      ...where,
+    });
+    if (after.includes(copy)) {
+      mkdirSync(dirname(join(root, copy)), { recursive: true });
+      replaceFile(join(root, copy), text);
+    }
+    replaceFile(plan.file, after);
+  } catch (error) {
+    unclaim(path, mine);
+    return {
+      said: `${who ? `${who} is ended, but ` : ""}${path} could not be written (${firstLine(error)}), so an executor may take it as it stands. Run plans change ${path} again now.`,
+      status: 1,
+    };
+  }
+  return {
+    said: `Stopped ${path}${who ? `: ${who} is ended` : ""}. No executor will take the plan until you run plans start on it. First write the change into the plan's file and take out the "Stopped" section this command has just written into that file, then run: plans start ${path}${net()}`,
+    status: 0,
+  };
 }
 
 /**
@@ -6199,10 +6474,10 @@ export function takerFor(
   return null;
 }
 
-/** The plans an executor's default pick takes: ready or handed, not asking. */
+/** The plans an executor's default pick takes: ready or handed, not asking, not on hold. */
 function readyForExecutor(plans) {
   return plans.filter(
-    (p) => (p.state === "ready" || p.state === "handed") && !p.askingIn && !p.twin?.held,
+    (p) => (p.state === "ready" || p.state === "handed") && !p.askingIn && !onHold(p),
   );
 }
 
@@ -6232,9 +6507,7 @@ function startOnReady({ now = Date.now(), alive = pidAlive } = {}) {
   if (
     !plans.some(
       (p) =>
-        ["ready", "handed", "building"].includes(p.state) &&
-        !held.includes(p.path) &&
-        !p.twin?.held,
+        ["ready", "handed", "building"].includes(p.state) && !held.includes(p.path) && !onHold(p),
     )
   )
     return "";
@@ -6425,6 +6698,11 @@ function droppedWords(plan) {
   return `${plan.path} is dropped${plan.droppedDay ? ` (${plan.droppedDay})` : ""}: nothing to build.`;
 }
 
+/** `plans start`'s refusal of the path of a plan stopped for a change. */
+function stoppedWords(plan) {
+  return `${plan.path} is stopped for a change since ${plan.stopped.day}. It waits for whoever is writing the change: once the change is in the plan's file, take the plan's "Stopped" section out and run plans start on it again.`;
+}
+
 /**
  * A path as the queue writes it, so `./plans/x.md` or an absolute one is
  * judged as `plans/x.md`.
@@ -6539,7 +6817,7 @@ function firstCommand(args = [], { now = Date.now(), live } = {}) {
  * **What a topic's pull request waits for** (decisions.md#topic-landing): the
  * plans other than `but` that land on `topic` and are queued, ready (asking
  * included), handed over or being built, in the queue's order. A plan held
- * for the owner's word, a brief and a dropped plan hold nothing back; a fix
+ * for the owner's word, one stopped for a change, a brief and a dropped plan hold nothing back; a fix
  * or a refresh is no topic's, whatever its file is named (Codex C5).
  */
 export function topicQueued(plans, topic, but = "") {
@@ -6547,7 +6825,7 @@ export function topicQueued(plans, topic, but = "") {
     (plan) =>
       plan.path !== but &&
       ["ready", "handed", "building"].includes(plan.state) &&
-      !plan.twin?.held &&
+      !onHold(plan) &&
       !["fix", "refresh"].includes(plan.lands?.kind) &&
       topicOf(plan) === topic,
   );
@@ -7196,7 +7474,11 @@ function startHere(
     // refused by path the same way; a timer leaves it out.
     const twins = plans.filter((p) => p.twin?.held && paths.includes(p.path));
     if (twins.length && !timer) return twins.map((p) => twinWords(p.path)).join("\n");
-    paths = paths.filter((path) => !twins.some((p) => p.path === path));
+    // **A plan stopped for a change waits for it**
+    // (decisions.md#changed-under-build), refused the same way.
+    const stopped = plans.filter((p) => p.stopped && paths.includes(p.path));
+    if (stopped.length && !timer) return stopped.map(stoppedWords).join("\n");
+    paths = paths.filter((path) => ![...twins, ...stopped].some((p) => p.path === path));
     if (!paths.length) return "Nothing is waiting in the queue.";
     // **A planned plan waits for Ready**, refused by path the same way; the
     // default pick and a timer take only ready and handed plans.
@@ -7833,6 +8115,7 @@ function startHere(
         if (still) return waitsWords(still);
         if (fresh?.state === "dropped") return droppedWords(fresh);
         if (fresh?.twin?.held) return twinWords(fresh.path);
+        if (fresh?.stopped) return stoppedWords(fresh);
         if (fresh?.state === "planned") return plannedWords(fresh);
         if (fresh?.askingIn) return askingWords(fresh);
         return `${paths[0]} or executor-${number} was taken by another start at this moment; plans shows the queue.`;
@@ -9262,12 +9545,13 @@ export function list({ all = false, live, related = true, readers = null } = {})
         byPull ? landsWords(p.lands || { kind: "topic", name: basename(p.path, ".md") }) : "",
         byPull && p.relatedTo ? `related: ${relatedWords(p.relatedTo)}` : "",
         p.state === "handed" ? "handed over, resume" : "",
+        p.stopped ? STOPPED : "",
         p.waitsOn ? `waits on ${p.waitsOn.path} (${p.waitsOn.why})` : "",
         p.waitsTree ? `waits on executor-${p.waitsTree}, where it was built` : "",
         p.claim
           ? `${p.claim.name || String(p.claim.holder).slice(0, 8)} takes it, since ${hhmm(p.claim.at)}`
           : "",
-        p.asks ? "unanswered, the executor decides" : "",
+        p.asks && !p.stopped ? "unanswered, the executor decides" : "",
         p.stuck ? "stuck, the assistant takes it" : "",
         p.stale ? "(a Building line from a session that is gone)" : "",
       ]
@@ -10951,6 +11235,11 @@ function buildingRefusal(input, statePath) {
   if (!path) return "";
   const before = planText(path);
   const after = editedText(input.tool_name, input.tool_input, before);
+  // A plan stopped for a change takes no line of either kind, so neither goes in
+  // the section's place (decisions.md#changed-under-build).
+  const ids = buildingIds(withoutStopped(before));
+  if (stoppedOf(before) && buildingIds(withoutStopped(after)).some((id) => !ids.includes(id)))
+    return holdWords(path, { stopped: true });
   if (!buildingAdded(before, after).length) return "";
   // **A dropped plan is nobody's to build** (decisions.md#plan-state-in-file),
   // whoever named it.
@@ -10959,7 +11248,7 @@ function buildingRefusal(input, statePath) {
   // A planned plan is refused from its text alone, before the sessions are
   // read.
   const planned = heldFromBuilding(path, after, null, { mtime: mtimeOf(path) });
-  if (planned?.planned || planned?.twin) return holdWords(path, planned);
+  if (planned?.planned || planned?.twin || planned?.stopped) return holdWords(path, planned);
   const live = liveSessions({ timeout: 4000, tries: 1 });
   const asking = heldFromBuilding(path, after, live, { mtime: mtimeOf(path) });
   if (asking) return holdWords(path, asking);
@@ -11181,8 +11470,7 @@ function workState({ plans = null, live = liveSessions(), deferred = null } = {}
   const building = read.filter((p) => p.state === "building");
   const asking = read.filter((p) => p.askingIn);
   const waiting = read.filter(
-    (p) =>
-      !p.askingIn && !p.twin?.held && ["ready", "handed", "brief", "planning"].includes(p.state),
+    (p) => !p.askingIn && !onHold(p) && ["ready", "handed", "brief", "planning"].includes(p.state),
   );
   // **A note nobody handled is a fault he is told**
   // (decisions.md#note-sent-to-open-chat): one waiting more than ten minutes
@@ -15519,6 +15807,7 @@ plans fixes           say three things: the branch today's small fixes go to; th
 plans full <n> [<path>]   say how many plans a pull request holds, and the Lands line of a plan that lands in it
 plans pause | resume  stop and restart starting sessions
 plans end [id...] [--now]  end this queue's finished chats, or these; --now ends a named one, or an assistant chat, whatever it is doing
+plans change <path>   before a change to a plan an executor is building: end that chat and hold the plan, or say what to do when its work is pushed or nobody builds it
 plans sync            move the checkout with no commit of its own to the branch, detached
 plans add <path...>   close a plan's record and stage its files from the checkout, in an executor's worktree
 plans init            write .claude/workflow.md for this project
@@ -15802,6 +16091,13 @@ export function main(args = process.argv.slice(2)) {
         { immediate: rest.includes("--now") },
       )}\n`,
     );
+    return;
+  }
+  // **`plans change`** (decisions.md#changed-under-build).
+  if (mode === "change") {
+    const { said, status } = changeCommand(rest);
+    process.stdout.write(`${said}\n`);
+    if (status) process.exitCode = status;
     return;
   }
   // **The keep-warm timer** (decisions.md#kept-warm): its wait, then

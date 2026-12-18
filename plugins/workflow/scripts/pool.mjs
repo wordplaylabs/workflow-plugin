@@ -238,7 +238,8 @@ const sum = (list, f) => list.reduce((a, one) => a + (Number(f(one)) || 0), 0);
 
 /**
  * A set of weeks' numbers added (decisions.md#numbers-compared): dollars and
- * plans summed; a share weighted by each week's dollars; `long` by its plans
+ * plans summed; a share weighted by each week's dollars, over the weeks that
+ * hold it (a signal renamed or new is in no older week); `long` by its plans
  * built; `commands` from its two sums; the first turn and a chat's turns the
  * median of the weeks' medians, by agent; a build's minutes the median of
  * them all; the wait on a shell command its milliseconds over the builds'.
@@ -251,11 +252,11 @@ export function weeksAdded(weeks) {
   for (const signal of SIGNALS) {
     const key = signal.key;
     if (key === "buildChange") continue;
-    if (signal.unit === "share")
-      signals[key] = total
-        ? sum(weeks, (w) => (w.numbers?.signals?.[key] ?? 0) * w.numbers.total) / total
-        : null;
-    else if (key === "long")
+    if (signal.unit === "share") {
+      const held = weeks.filter((w) => typeof w.numbers?.signals?.[key] === "number");
+      const of = sum(held, (w) => w.numbers.total);
+      signals[key] = of ? sum(held, (w) => w.numbers.signals[key] * w.numbers.total) / of : null;
+    } else if (key === "long")
       signals[key] = pushed
         ? sum(weeks, (w) => (w.numbers?.signals?.long ?? 0) * w.numbers.pushed) / pushed
         : null;

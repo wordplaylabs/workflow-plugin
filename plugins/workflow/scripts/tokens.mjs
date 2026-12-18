@@ -128,12 +128,15 @@ export const SIGNALS = [
     tested: null,
     setup: "which docs its .claude/workflow.md asks to have read by agents that know nothing else",
   },
-  // 2.5%, 0.1%.
+  // 0.5%, 0.0%, recounted on 18 December for the week of 26 November as this
+  // count; 0.4% in the first project's week of 11 December, one build stopped
+  // for a change. The limit is twice the higher
+  // (plans/changed-plan-under-build-costs-less.md).
   {
-    key: "idle",
-    name: "executor chats that built nothing, and chats that picked up a build handed over",
+    key: "unbuilt",
+    name: "what executors spent with no build to show for it: chats that built nothing, the turns a chat needed to pick up a build another chat left unfinished, and the whole cost of builds stopped for a change to their plan",
     unit: "share",
-    limit: 2,
+    limit: 1,
     where: "plugin",
     tested: null,
     setup:
@@ -356,9 +359,11 @@ function written(name, input) {
  * `.meta.json`): its turns, one per assistant message id with its last
  * entry's usage (`<synthetic>` passed over), the start parts and the queue's
  * listing it was given, its tool results, and its builds (`segments`): a
- * plan from the call that wrote its Building or Planning line, or, with none,
- * from the plan its first prompt names (`Build plans/<x>.md.`, `Resume
- * plans/<x>.md`), each with the turn of its first push that went through.
+ * plan from the call that wrote its Building, Planning or Resumed line (a
+ * Resumed line's with `resumed`), or, with none, from the plan its first
+ * prompt names (`Build plans/<x>.md.`, `Resume plans/<x>.md`), each with the
+ * turn of its first push that went through; and the builds it stopped for a
+ * change with `plans change` (`stopped`, each `{ plan, at }`).
  */
 export function readTranscript(path, meta = null) {
   let text;
@@ -374,6 +379,7 @@ export function readTranscript(path, meta = null) {
     attach: {},
     results: [],
     segments: [],
+    stopped: [],
     firstPrompt: "",
     held: [],
   };
@@ -450,12 +456,16 @@ export function readTranscript(path, meta = null) {
         const plan = /plans\/([a-z0-9-]+\.md)/.exec(
           `${input.file_path || ""} ${part.name === "Bash" ? text : ""}`,
         )?.[1];
-        const marks =
-          plan && /## (Building|Planning), \d/.test(text) && !text.includes("## Built,")
-            ? `plans/${plan}`
-            : "";
+        const line = /## (Building|Planning|Resumed), \d/.exec(text)?.[1];
+        const marks = plan && line && !text.includes("## Built,") ? `plans/${plan}` : "";
         const command = part.name === "Bash" ? text : "";
-        calls.set(part.id, { name: part.name, command, marks, turn: one.turns.length - 1 });
+        calls.set(part.id, {
+          name: part.name,
+          command,
+          marks,
+          resumed: line === "Resumed",
+          turn: one.turns.length - 1,
+        });
         turn.commands += part.name === "Bash" ? commandsIn(command) : 1;
       }
     } else if (entry.type === "user") {
@@ -481,12 +491,22 @@ export function readTranscript(path, meta = null) {
         calls.delete(part.tool_use_id);
         one.results.push({ at: Date.parse(entry.timestamp) || 0, chars: resultSize(part.content) });
         if (call.marks && !part.is_error && segment?.plan !== call.marks) {
-          segment = { plan: call.marks, start: one.turns.length };
+          segment = {
+            plan: call.marks,
+            start: one.turns.length,
+            ...(call.resumed ? { resumed: true } : {}),
+          };
           one.segments.push(segment);
         }
         const out =
           typeof part.content === "string" ? part.content : JSON.stringify(part.content || "");
         if (PUSH.test(call.command) && !part.is_error && !REFUSED.test(out)) pushes.push(call.turn);
+        // The path as the command prints it, however it was given.
+        const changed =
+          /\bplans["']? change\b/.test(call.command) &&
+          /\bStopped (plans\/[a-z0-9-]+\.md)/.exec(out)?.[1];
+        if (changed && !part.is_error)
+          one.stopped.push({ plan: changed, at: Date.parse(entry.timestamp) || 0 });
       }
     }
   }
@@ -615,6 +635,43 @@ export function priced(one, from, end) {
   return row;
 }
 
+/**
+ * What an executor's chat spent with no build to show for it, `row` its
+ * `priced` row with `one` its transcript, each turn counted once: every turn
+ * of a chat of `SHORT` turns or fewer that took no plan; the turns a chat
+ * started to resume a plan needed to pick it up, to the one that wrote its
+ * line; and the builds `stops` (the week's `stopped` entries) ended for a
+ * change before a push, with the turns before a chat's first one
+ * (decisions.md#token-review).
+ *
+ * Known limits: a reused session's pick-up is not counted, since its prompt is
+ * not the chat's first; and a chat `plans end --now` ended counts by its
+ * successor's pick-up alone, since its commits are kept.
+ */
+export function unbuiltOf(row, stops = []) {
+  const { turns, segments, firstPrompt } = row.one;
+  const spent = new Set();
+  const add = (from, to) => {
+    for (let i = from; i < to; i++) spent.add(i);
+  };
+  if (!segments.length && row.turns <= SHORT) add(0, turns.length);
+  const resumed = /^\s*Resume (plans\/[a-z0-9-]+\.md)/.exec(firstPrompt)?.[1];
+  if (resumed) {
+    const taken = segments.find((s) => !s.fromPrompt && s.plan === resumed);
+    // A chat whose line was not read but that pushed, or went on to another
+    // plan, picked the build up at a turn not known: none is counted.
+    if (taken) add(0, taken.start);
+    else if (segments.every((s) => s.fromPrompt && s.pushTurn < 0)) add(0, turns.length);
+  }
+  segments.forEach((segment, i) => {
+    // A line written in a chat's last turn starts a segment with no turn yet.
+    const at = (turns[segment.start] || turns.at(-1))?.at;
+    if (segment.pushTurn >= 0 || !stops.some((s) => s.plan === segment.plan && at < s.at)) return;
+    add(i ? segment.start : 0, segments[i + 1]?.start ?? turns.length);
+  });
+  return [...spent].reduce((sum, i) => sum + (row.turnCost[i] || 0), 0);
+}
+
 /** Which of the queue's own subagents a subagent's file is, by its meta. */
 export function subKind(meta) {
   const what = `${meta?.description || ""} ${meta?.name || ""}`;
@@ -718,10 +775,7 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
   const share = (n) => (total ? (100 * n) / total : 0);
   const executors = mains("executor");
   const withCalls = sum(executors, (r) => r.withCalls);
-  const idle = executors.filter(
-    (r) =>
-      /^\s*Resume plans\//.test(r.one.firstPrompt) || (!r.one.segments.length && r.turns <= SHORT),
-  );
+  const stops = rows.flatMap((r) => r.one.stopped).filter((s) => inWeek(s.at));
   const signals = {
     reviews: share(
       sum(
@@ -745,7 +799,7 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
         (r) => r.cost,
       ),
     ),
-    idle: share(sum(idle, (r) => r.cost)),
+    unbuilt: share(sum(executors, (r) => unbuiltOf(r, stops))),
     rewrites: share(kinds.rewrite + kinds.compaction),
     firstTurn: {
       executor: median(mains("executor").map((r) => r.firstTurn)),

@@ -86,7 +86,7 @@ what the line says and nothing else here.
    produced it"), and draft the catalogue entries the executor adds.
 5. **Ask only what research cannot settle**, by "Asked in plain words",
    up to four decisions, the most consequential first, the recommended
-   option first, each option with its cost; a layout choice with
+   option first, each with its cost; a layout choice with
    sketches, phone and desktop, in `plans/<topic>/`. Write the file
    first, the recommended option marked on every decision, since it is
    built if he does not answer ("Asked once"): the plan is yours for
@@ -103,7 +103,7 @@ what the line says and nothing else here.
    each answer with its reason, once every decision is answered, and hand
    the plan over; an earlier round's answer meanwhile marks his option
    recommended, with his name and date. Ask about order only when
-   another plan already waits (decisions.md#built-once-written); a
+   another plan waits (decisions.md#built-once-written); a
    dependency goes in the plan. End no message with a promise to ask
    later.
 6. **Have the plan read cold** by the `cold-read` skill, as the
@@ -237,9 +237,10 @@ passed on by the assistant (${user_config.owner} in its chat, or anyone
 commenting on the plan's issue): take it into the plan as a decided line,
 `<The decision> (<name>, <d Month>, <said in <Project> Assistant | comment on #<n>>).`,
 with no second question; a plan with a Building line is the
-assistant's to follow up.
+assistant's to follow up; into one with a "Stopped" section write the
+change, take that section out and run `plans start`.
 `Decision to check: plans/<x>.md.` is an executor's, on a plan you
-wrote, taking a decision rather than ask ${user_config.owner} ("An
+wrote, deciding rather than asking ${user_config.owner} ("An
 executor never waits on the owner"): judge its options by the plan's
 research, the catalogue and the docs, and answer at once with one
 `SendMessage` to that executor, `Checked: plans/<x>.md.`, then the

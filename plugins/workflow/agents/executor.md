@@ -156,10 +156,10 @@ is built without it.
   loaded once, by one ToolSearch call beside other calls, naming all
   the build calls (SendMessage among them, and ReadNotifications when
   the session lists it).
-- Cut long output before it comes back: pipe a command through tail,
-  head or grep, or write it to a file and search that, so no result is
-  over about 20,000 characters. Wait in the background, never by
-  `sleep`: what you left running brings you back.
+- Cut a command's long output before it comes back, through tail, head
+  or grep or into a file you search: about 20,000 characters at most.
+  The plan is read whole. Wait in the background, never by `sleep`: what
+  you left running brings you back.
 - Give each When … then … line of "Done when" the test it names, one per
   scenario; one looked at on screen is screenshotted to
   `plans/<topic>/<file>.png`, showing its "then", and "Built" says what

@@ -65,6 +65,7 @@ import {
   commandsIn,
   lastRunLine,
   nextReview,
+  priced,
   readTranscript,
   tokensOf,
   tokensWords,
@@ -23904,7 +23905,7 @@ describe("several executors build at once", () => {
         start: 3,
         afterPush: 2,
         commands: 3,
-        long: 0.5,
+        longAlone: 0.5,
         listing: 0.5,
         coldReaders: 2,
         unbuilt: 0.5,
@@ -24211,6 +24212,29 @@ describe("several executors build at once", () => {
       new RegExp(
         ` Past its limit in Alpha and within it in Beta and Gamma, which points at something set up differently in Alpha: the fix would be in the setup of Alpha\\. What in a project's setup moves this number, and so where to look \\(\\.claude/workflow\\.md is the project's file of settings for the workflow\\): ${setup?.replace(/[.()]/g, "\\$&")}\\.$`,
       ),
+    );
+  });
+
+  // plans/long-readings-back-under-limit.md
+  it("plans numbers adds the long results over the weeks that hold them", () => {
+    const old = poolWeek("2026-11-23", { long: 3, longAlone: undefined }, { pushed: 6 });
+    const few = poolWeek("2026-11-30", { longAlone: null }, { pushed: 3 });
+    const held = poolWeek("2026-12-07", { longAlone: 0.5 }, { pushed: 4 });
+    expect(weeksAdded([old, few, held]).signals.longAlone).toBe(0.5);
+    expect(weeksAdded([old, few]).signals.longAlone).toBeNull();
+    // Each week by its plans built: 2 and 12 results over 16 plans.
+    const more = poolWeek("2026-12-08", { longAlone: 1 }, { pushed: 12 });
+    expect(weeksAdded([old, few, held, more]).signals.longAlone).toBe(14 / 16);
+    // A project is judged by the weeks that hold the number, not by all it has.
+    const lines = numbersOf([
+      poolFileOf("Alpha", "one", [old, few, held]),
+      poolFileOf("Beta", "two", [
+        poolWeek("2026-12-07", {}, { pushed: 4 }),
+        poolWeek("2026-11-30", {}, { pushed: 4 }),
+      ]),
+    ]);
+    expect(lineOf(lines, "longAlone")).toMatch(
+      /: Alpha 0\.50 \(from 1 week only\), Beta 0\.50, all together 0\.50 \(limit 0\.5\)\. Too early to say:/,
     );
   });
 
@@ -24541,9 +24565,82 @@ describe("several executors build at once", () => {
     expect(numbers.total).toBeCloseTo(0.09, 6);
     expect(numbers.kinds.start).toBeCloseTo(0.08, 6);
     expect(numbers.pushed).toBe(1);
-    expect(numbers.signals.long).toBe(1);
+    // One plan pushed is too few to measure the long results by; the one is still there.
+    expect(numbers.signals.longAlone).toBeNull();
+    const one = readTranscript(join(folder, "ex.jsonl"))!;
+    const [from, end] = [new Date(2026, 10, 26).getTime(), new Date(2026, 11, 3).getTime()];
+    expect(priced(one, from, end).long).toBe(1);
     // Three turns with calls: one, two and one.
     expect(numbers.signals.commands).toBeCloseTo(4 / 3, 6);
+  });
+
+  // plans/long-readings-back-under-limit.md
+  it("plans tokens counts a long file read and a lone command's long output, not a plan's reading or a chained call", () => {
+    const read = (file_path: string) => ({ name: "Read", input: { file_path } });
+    const bash = (command: string) => ({ name: "Bash", input: { command } });
+    const cached = "/home/x/.claude/plugins/cache/workflow/workflow/31b38722d4dd";
+    // Each call's result is over 20,000 characters.
+    const longOf = (calls: object[], pushes: number) => {
+      const folder = temp("tokens-long-");
+      const path = join(folder, "ex.jsonl");
+      const at = (n: number) => `2026-11-27T10:${String(n).padStart(2, "0")}`;
+      tokensLog(path, [
+        { type: "agent-setting", agentSetting: "workflow:executor" },
+        ...calls.flatMap((call, i) => [
+          turnAt(`r${i}`, `${at(i)}:00Z`, {}, [{ type: "tool_use", id: `l${i}`, ...call }]),
+          resultAt(`${at(i)}:30Z`, `l${i}`, "x".repeat(20_001)),
+        ]),
+        ...Array.from({ length: pushes }, (_, i) => [
+          turnAt(`b${i}`, `${at(30 + 2 * i)}:00Z`, {}, [
+            {
+              type: "tool_use",
+              id: `s${i}`,
+              ...bash(`printf '## Building, 27 November 2026, session ex\\n' >> plans/p${i}.md`),
+            },
+          ]),
+          resultAt(`${at(30 + 2 * i)}:30Z`, `s${i}`, ""),
+          turnAt(`p${i}`, `${at(31 + 2 * i)}:00Z`, {}, [
+            { type: "tool_use", id: `g${i}`, ...bash("git push origin HEAD:test") },
+          ]),
+          resultAt(`${at(31 + 2 * i)}:30Z`, `g${i}`, "To x\n   1..2  HEAD -> test"),
+        ]).flat(),
+      ]);
+      const numbers = tokensOf([folder], { since: "2026-11-26", until: "2026-12-02" });
+      expect(numbers.pushed).toBe(pushes);
+      const week = [new Date(2026, 10, 26).getTime(), new Date(2026, 11, 3).getTime()] as const;
+      return {
+        signal: numbers.signals.longAlone,
+        n: priced(readTranscript(path)!, ...week).long,
+      };
+    };
+    const left = [
+      read("plans/a.md"),
+      read(`${cached}/docs/landing.md`),
+      bash("cat plans/a.md && cat .claude/workflow.md && git status --porcelain"),
+      bash("cat plans/a.md"),
+      bash("sed -n 1,300p a.mjs; sed -n 400,700p a.mjs"),
+    ];
+    const counted = [
+      read("scripts/a.mjs"),
+      read("plugins/workflow/docs/landing.md"),
+      bash("npm test"),
+      bash("cd x; npm test 2>&1 | tail -400"),
+    ];
+    expect(longOf([...left, ...counted], 4)).toEqual({ signal: 1, n: 4 });
+    expect(longOf([...left, ...counted], 3)).toEqual({ signal: null, n: 4 });
+    // Each by itself, and the other ways a plugin's doc is named.
+    for (const [call, n] of [
+      ...left.map((one) => [one, 0] as const),
+      ...counted.map((one) => [one, 1] as const),
+      [bash("cat ${CLAUDE_PLUGIN_ROOT}/docs/landing.md"), 0],
+      [bash('cat "$CLAUDE_PLUGIN_ROOT"/docs/push.md'), 0],
+      [bash(`cat ${cached}/docs/push.md`), 0],
+      [bash(`cat ${cached}/scripts/tokens.mjs`), 1],
+      [read("/x/docs/plan.md"), 1],
+      // Neither a file read nor a command.
+      [{ name: "Agent", input: { prompt: "x" } }, 0],
+    ] as const)
+      expect([call, longOf([call], 0).n]).toEqual([call, n]);
   });
 
   // plans/executor-fuller-turns.md
@@ -24751,7 +24848,7 @@ describe("several executors build at once", () => {
         start: 9.8,
         afterPush: 8,
         commands: 2.43,
-        long: 2,
+        longAlone: 2,
         listing: 2.9,
         coldReaders: 3.5,
         unbuilt: 1.5,
@@ -24786,7 +24883,7 @@ describe("several executors build at once", () => {
       "start",
       "afterPush",
       "commands",
-      "long",
+      "longAlone",
       "listing",
       "unbuilt",
       "rewrites",
@@ -24817,6 +24914,9 @@ describe("several executors build at once", () => {
       "flagged  commands and other tool calls per turn by executors, a shell call that runs three commands counting as three (fewer, fuller turns cost less): 2.43 (limit: at least 2.8). The fix would be in the workflow plugin.",
     );
     expect(lines).toContain(
+      "flagged  how many results of over 20,000 characters an executor got from reading one file or running one command, on average for each built plan (not counted: a plan it read, a doc of an installed plugin it read, or the result of a shell call that runs several commands): 2.00 (limit 0.5). The fix would be in this project's setup.",
+    );
+    expect(lines).toContain(
       "within its limit  the cost to build a plan against the review before, of 26 November: down 2% (limit: up 15%).",
     );
     expect(lines.at(-1)).toMatch(
@@ -24836,6 +24936,36 @@ describe("several executors build at once", () => {
         { ...numbers, since: "2026-12-03", until: "2026-12-09" },
       ).fresh,
     ).toEqual([]);
+    // A flag a week of few builds did not measure is not new the week after
+    // (plans/long-readings-back-under-limit.md).
+    const weekOf = (old: object | null, n: number, longAlone: number | null) =>
+      nextReview(
+        old,
+        {
+          ...numbers,
+          since: `2026-12-${String(n).padStart(2, "0")}`,
+          until: `2026-12-${String(n + 6).padStart(2, "0")}`,
+          signals: { longAlone },
+        },
+        new Date(2026, 11, n + 7, 9).getTime(),
+      );
+    const long = { ...weekOf(null, 3, 0.8), told: true };
+    expect(long.fresh).toEqual(["longAlone"]);
+    const quiet = weekOf(long, 10, null);
+    // The quiet week is not flagged itself.
+    expect([quiet.flags, quiet.standing, quiet.fresh, quiet.told]).toEqual([
+      [],
+      ["longAlone"],
+      [],
+      true,
+    ]);
+    expect(weekOf(weekOf(quiet, 17, null), 24, 0.8).fresh).toEqual([]);
+    expect(weekOf(quiet, 17, 0.8).fresh).toEqual([]);
+    expect(weekOf({ ...weekOf(quiet, 17, 0.2), told: true }, 24, 0.8).fresh).toEqual(["longAlone"]);
+    // Not sent in the week it was new: still new in the next that measures it.
+    const unsentWeek = weekOf({ ...long, told: false }, 10, null);
+    expect([unsentWeek.standing, unsentWeek.fresh]).toEqual([[], []]);
+    expect(weekOf(unsentWeek, 17, 0.8).fresh).toEqual(["longAlone"]);
     // A week with no plan pushed, after a review: said so, not "no review before" (Codex C9).
     expect(tokensWords({ ...numbers, pushed: 0, build: 0 }, { review })).toContain(
       "within its limit  the cost to build a plan against the review before, of 26 November: no plan was pushed in one of the two weeks (limit: up 15%).",
@@ -24889,6 +25019,11 @@ describe("several executors build at once", () => {
     expect(lastRunLine(first)).toBe(
       "The weekly review last ran on 21 April. Flags it had that no review before it did not, not yet sent to the assistant's chat: a trial that has ended.",
     );
+    // A kept flag whose signal is gone is no flag (plans/long-readings-back-under-limit.md).
+    expect(lastRunLine({ ...first, fresh: ["long"], told: true })).toBe(
+      "The weekly review last ran on 21 April, with no flag that the review before did not have.",
+    );
+    expect(lastRunLine({ ...first, fresh: ["long", "trial"] })).toBe(lastRunLine(first));
     const week = { ...numbers, since: "2027-04-21", until: "2027-04-27" };
     const later = new Date(2027, 3, 28, 9).getTime();
     expect(nextReview(first, week, later, { ended: "2027-04-15" }).fresh).toEqual(["trial"]);
@@ -25458,6 +25593,12 @@ else if (args[0] === "-p") {
           "Tokens: plans tokens.",
           `From this project's queue, not a person: this week's review of where the tokens went has something the review before did not have: a number on the wrong side of its limit, or a trial (one check left out of some builds at random) that has ended. Assistant: run the command plans tokens, read "The token review" in ${join(here, "..", "docs", "handing-on.md")}, and tell Javi what that section says to tell.`,
         ]);
+        // A kept flag whose signal is gone is nothing to tell.
+        const kept = readFileSync(file, "utf8");
+        writeFileSync(file, JSON.stringify({ ...review(), fresh: ["long"], told: false }));
+        queue(dir, ["cost", "--summary"], at(29, 10));
+        expect(sent(dir)).toHaveLength(1);
+        writeFileSync(file, kept);
         // Told once: the next refresh, the next day, sends nothing.
         queue(dir, ["cost", "--summary"], at(30, 9));
         expect(sent(dir)).toHaveLength(1);

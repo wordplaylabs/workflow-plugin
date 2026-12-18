@@ -6642,6 +6642,9 @@ describe("the token review in the docs", () => {
     const catalogue = read("docs/decisions.md");
     for (const lead of [
       "- `token-review` **The queue prices its own week from the transcripts every seven days, with no model call, and tells the assistant only a signal newly past its threshold.** (Javi, 3 December)",
+      // plans/long-readings-back-under-limit.md
+      "The signal for long results (`longAlone`, `long` until 18 December, whose kept weeks are not compared with it) counts a result over 20,000 characters that is one file read or one command's output.",
+      "the limit, 0.5, is the old 1 less the plan's own reading, 0.51 a built plan here. A week of fewer than four builds is not measured, since two results would flag it, and a flag told before such a week is not told as new after it. Known limit: a command left uncut inside a chained call is not seen, up to those 30,000 characters. plans/token-efficiency-review.md,",
       "- `listing-given-once` **The prompt hook gives the queue's listing whole once a session, then only the lines that changed.** (Javi, 3 December)",
       "- `reads-together` **The executor does in one response all that waits on no result still to come: the outline of every file a plan names, then the ranges of all; from then on, a function or a passage found and read by one command; a step's edits, then their tests; a build's reviews started together; and it cuts long output before it enters the chat, and has no wake-up timer.** (Javi, 10 December)",
       "read on 3 December 2026; a model is priced at its own prices",
@@ -6953,7 +6956,7 @@ describe("the token review in the docs", () => {
       "- A response takes in the whole context again, so each does all that waits on no result still to come, as several calls or one chained command. Reading: the outline of every file the plan names (a grep for its functions or headings), then, in the next response, the ranges you need of all. From then on, find and read a function or passage in one command: `grep -n -A40`, or its line number in a variable for `sed -n`. Editing: all of a step's edits in one response, then one run of their tests, the output cut by tail or grep so the failing tests' lines come back whole. Deferred tools are loaded once, by one ToolSearch call beside other calls, naming all the build calls (SendMessage among them, and ReadNotifications when the session lists it).",
     );
     expect(executor).toContain(
-      "- Cut long output before it comes back: pipe a command through tail, head or grep, or write it to a file and search that, so no result is over about 20,000 characters. Wait in the background, never by `sleep`: what you left running brings you back.",
+      "- Cut a command's long output before it comes back, through tail, head or grep or into a file you search: about 20,000 characters at most. The plan is read whole. Wait in the background, never by `sleep`: what you left running brings you back.",
     );
     expect(executor).not.toContain("Send reads that do not depend on each other");
     expect(read("docs/push.md")).toContain(
@@ -6982,9 +6985,9 @@ describe("the token review in the docs", () => {
       "An assignment that takes its value from a command counts one, for that command (10 December): an executor finds a line number and prints from it in one call, and the count read that as one command, in 56 of a week's 583 one-command turns.",
     ])
       expect(catalogue).toContain(line);
-    // plans/token-costs-back-under-limits.md
+    // plans/token-costs-back-under-limits.md, plans/long-readings-back-under-limit.md
     expect(catalogue).toContain(
-      "In a build of 17 December 15 of 95 turns only ran `sleep` beside work whose end brings the chat back, so the rule says to wait in the background. plans/token-efficiency-review.md,",
+      "In a build of 17 December 15 of 95 turns only ran `sleep` beside work whose end brings the chat back, so the rule says to wait in the background. On 10 December an executor read its plan through `head -c 20000` to keep under the rule's figure, and took a second call for the rest, so the rule names a command's output and says the plan is read whole (18 December). plans/token-efficiency-review.md,",
     );
     const raw = readFileSync(
       new URL("../plugins/workflow/agents/executor.md", import.meta.url),

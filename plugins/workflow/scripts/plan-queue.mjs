@@ -141,7 +141,7 @@ import {
 } from "./cost.mjs";
 import { briefPaths, noteSeen, seenIn, seenOf } from "./seen.mjs";
 import { isDay, timesOf, timesWords } from "./times.mjs";
-import { dayOf, nextReview, reviewDue, tokensOf, tokensWords } from "./tokens.mjs";
+import { dayOf, freshFlags, nextReview, reviewDue, tokensOf, tokensWords } from "./tokens.mjs";
 import { asksResult, reviewsOf, reviewsWords } from "./reviews.mjs";
 import { CAUSES, followsOf, recordBuilds, worthWords } from "./worth.mjs";
 import { keepPool, numbersWords, poolDir, poolFile, poolOf, poolPath, readPool } from "./pool.mjs";
@@ -2531,7 +2531,8 @@ export function weeklyReview({
         // Written at the next run, or by plans numbers; the review stands.
       }
     }
-    if (!review?.fresh?.length || review.told || proj().form === "compact") return did.join(" ");
+    if (!freshFlags(review).length || review.told || proj().form === "compact")
+      return did.join(" ");
     const live = liveSessions({ fresh: true });
     // A cold chat is replaced by a fresh one opened on the review
     // (decisions.md#cold-takes-fresh), told once the start is confirmed.

@@ -17,8 +17,22 @@ const MONTHS =
     " ",
   );
 const HOUR = 3_600_000;
-/** A tool result over this many characters is a long one. */
+/**
+ * A tool result over this many characters is a long one, counted when it is
+ * one file read or one command's output: not a plan's reading, a doc of an
+ * installed plugin's, or a shell call's that runs several commands.
+ */
 const LONG = 20_000;
+/** A week of fewer built plans than this does not measure the long results: two would flag it. */
+const FEW_BUILDS = 4;
+/**
+ * A plan's path, and the path of a doc of an installed plugin (in the plugin
+ * cache, or written with the variable that names its folder): what an
+ * executor's rules have it read whole, at any length.
+ */
+const PLAN_PATH = /plans\/([a-z0-9-]+\.md)/;
+const PLUGIN_DOC =
+  /(?:plugins\/cache\/|CLAUDE_PLUGIN_ROOT\b)[^\s;&|]*\/docs\/[\w.-]+\.md(?![\w./-])/;
 /** A picture in a tool result, counted as characters: about 1,500 tokens. */
 const PICTURE = 6000;
 /** A session of this many turns or fewer that wrote no Building line built nothing. */
@@ -96,16 +110,19 @@ export const SIGNALS = [
     setup:
       'the places where its .claude/workflow.md, under "While working", asks for a command to be run alone and not joined with other commands on one line',
   },
-  // 2.0, 0.7.
+  // 0.22 in this plugin's builds of 26 November to 17 December (20 in 89)
+  // and 0.46 in a second project's (227 in 492), recounted on 18 December.
+  // The limit is the old count's, 1, less the plan's own reading, 0.51 a
+  // built plan here (plans/long-readings-back-under-limit.md).
   {
-    key: "long",
-    name: "tool results longer than 20,000 characters, per built plan",
+    key: "longAlone",
+    name: "how many results of over 20,000 characters an executor got from reading one file or running one command, on average for each built plan (not counted: a plan it read, a doc of an installed plugin it read, or the result of a shell call that runs several commands)",
     unit: "ratio",
-    limit: 1,
+    limit: 0.5,
     where: "setup",
     tested: null,
     setup:
-      "its tests and other commands whose output is long; a command can be made to print its failures only",
+      'the files that the "Reading" section of its .claude/workflow.md asks to have read whole; how long .claude/workflow.md itself is, since an executor reads all of it each time it starts on a plan; and any test or other command of the project whose output is long (a command can be made to print its failures only)',
   },
   // About 2.9%, 1.2%.
   {
@@ -358,7 +375,8 @@ function written(name, input) {
  * One transcript, a session's main thread or a subagent's file (`meta`, its
  * `.meta.json`): its turns, one per assistant message id with its last
  * entry's usage (`<synthetic>` passed over), the start parts and the queue's
- * listing it was given, its tool results, and its builds (`segments`): a
+ * listing it was given, its tool results, each `{ at, chars, counted }`
+ * (`counted` false for what `LONG` leaves out), and its builds (`segments`): a
  * plan from the call that wrote its Building, Planning or Resumed line (a
  * Resumed line's with `resumed`), or, with none, from the plan its first
  * prompt names (`Build plans/<x>.md.`, `Resume plans/<x>.md`), each with the
@@ -453,20 +471,22 @@ export function readTranscript(path, meta = null) {
         if (part.type !== "tool_use") continue;
         const input = part.input || {};
         const text = written(part.name, input);
-        const plan = /plans\/([a-z0-9-]+\.md)/.exec(
-          `${input.file_path || ""} ${part.name === "Bash" ? text : ""}`,
-        )?.[1];
+        const command = part.name === "Bash" ? text : "";
+        const names = `${input.file_path || ""} ${command}`;
+        const plan = PLAN_PATH.exec(names)?.[1];
         const line = /## (Building|Planning|Resumed), \d/.exec(text)?.[1];
         const marks = plan && line && !text.includes("## Built,") ? `plans/${plan}` : "";
-        const command = part.name === "Bash" ? text : "";
+        const commands = part.name === "Bash" ? commandsIn(command) : 1;
         calls.set(part.id, {
           name: part.name,
           command,
           marks,
           resumed: line === "Resumed",
           turn: one.turns.length - 1,
+          alone: part.name === "Read" || (part.name === "Bash" && commands === 1),
+          told: !!plan || PLUGIN_DOC.test(names),
         });
-        turn.commands += part.name === "Bash" ? commandsIn(command) : 1;
+        turn.commands += commands;
       }
     } else if (entry.type === "user") {
       const content = entry.message?.content;
@@ -489,7 +509,11 @@ export function readTranscript(path, meta = null) {
         const call = calls.get(part.tool_use_id);
         if (!call) continue;
         calls.delete(part.tool_use_id);
-        one.results.push({ at: Date.parse(entry.timestamp) || 0, chars: resultSize(part.content) });
+        one.results.push({
+          at: Date.parse(entry.timestamp) || 0,
+          chars: resultSize(part.content),
+          counted: call.alone && !call.told,
+        });
         if (call.marks && !part.is_error && segment?.plan !== call.marks) {
           segment = {
             plan: call.marks,
@@ -624,7 +648,9 @@ export function priced(one, from, end) {
   const listing = one.attach.listing;
   row.listing =
     row.turns && listing ? listing.n * held(listing.chars / listing.n / 4, row.turns / 2) : 0;
-  row.long = one.results.filter((r) => r.at >= from && r.at < end && r.chars > LONG).length;
+  row.long = one.results.filter(
+    (r) => r.at >= from && r.at < end && r.chars > LONG && r.counted,
+  ).length;
   // An executor's turns after its build's first push, to its next build.
   row.afterPush = 0;
   one.segments.forEach((segment, i) => {
@@ -786,7 +812,7 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
     start: share(sum(rows, (r) => r.startParts)),
     afterPush: share(sum(executors, (r) => r.afterPush)),
     commands: withCalls ? sum(executors, (r) => r.commands) / withCalls : null,
-    long: pushed.size ? sum(executors, (r) => r.long) / pushed.size : null,
+    longAlone: pushed.size >= FEW_BUILDS ? sum(executors, (r) => r.long) / pushed.size : null,
     listing: share(
       sum(
         rows.filter((r) => r.sub === undefined),
@@ -908,9 +934,7 @@ function signalLine(signal, { value, flagged }, before) {
   const number =
     signal.unit === "share"
       ? `${signal.about ? "about " : ""}${value.toFixed(1)}% of the week's dollars`
-      : signal.key === "commands"
-        ? value.toFixed(2)
-        : value.toFixed(1);
+      : value.toFixed(2);
   return `${head}: ${number} (${limit}).${flagged ? ` ${WHERE[signal.where]}` : ""}`;
 }
 
@@ -1000,17 +1024,27 @@ function pausesLine({ pauses, compactions, warm }) {
   ].join(" ");
 }
 
-/** When the weekly review last ran, and the flags the review before did not have, sent to the assistant's chat or not yet. */
+/**
+ * The flags of the weekly review's file that the review before did not have;
+ * a kept flag whose signal is gone, renamed since, is left out.
+ */
+export function freshFlags(review) {
+  return (review?.fresh || []).filter(
+    (key) => key === "trial" || SIGNALS.some((signal) => signal.key === key),
+  );
+}
+
+/** When the weekly review last ran, and its new flags (`freshFlags`), sent to the assistant's chat or not yet. */
 export function lastRunLine(review) {
   if (!review?.at)
     return "The weekly review has not run yet; the queue runs it in the background once a week.";
   const ran = `The weekly review last ran on ${dayWords(review.at)}`;
-  const fresh = review.fresh || [];
+  const fresh = freshFlags(review);
   if (!fresh.length) return `${ran}, with no flag that the review before did not have.`;
   const before = reviewBefore(review.reviews, review.since);
   const names = fresh
     .map((key) =>
-      key === "trial" ? "a trial that has ended" : SIGNALS.find((s) => s.key === key)?.name || key,
+      key === "trial" ? "a trial that has ended" : SIGNALS.find((s) => s.key === key).name,
     )
     .join("; ");
   return `${ran}. Flags it had that ${before ? `the review of ${dayWords(before.at)}` : "no review before it"} did not, ${review.told ? "sent" : "not yet sent"} to the assistant's chat: ${names}.`;
@@ -1021,8 +1055,10 @@ export const KEPT_REVIEWS = 12;
 
 /**
  * The weekly review's file after a review of `numbers` at `now`, from the one
- * before (`old`): `{ at, since, until, numbers, flags, fresh, told, reviews }`,
- * `flags` the keys flagged, `fresh` those the review before did not have,
+ * before (`old`): `{ at, since, until, numbers, flags, standing, fresh, told,
+ * reviews }`, `flags` the keys flagged, `standing` those flagged and told before
+ * that this week did not measure (a week of few builds), so the next week that
+ * does flags nothing anew, `fresh` the flags the review before had in neither,
  * `told` true when none is fresh, `reviews` the last `KEPT_REVIEWS`, this one's
  * included, so a week is compared with the one before once its transcripts are gone.
  * `ended`, the last day of the project's trial once it has passed, adds
@@ -1032,14 +1068,19 @@ export const KEPT_REVIEWS = 12;
 export function nextReview(old, numbers, now = Date.now(), { ended = "" } = {}) {
   const kept = Array.isArray(old?.reviews) ? old.reviews : [];
   const before = reviewBefore(kept, numbers.since);
-  const flags = signalsOf(numbers, before?.numbers)
-    .filter((one) => one.flagged)
-    .map((one) => one.key);
+  const known = [...(before?.flags || []), ...(before?.standing || [])];
   // A new flag the review before could not send is still new while it holds.
   const unsent = old && !old.told ? old.fresh || [] : [];
-  const fresh = flags.filter((key) => unsent.includes(key) || !(before?.flags || []).includes(key));
+  const values = signalsOf(numbers, before?.numbers);
+  const flags = values.filter((one) => one.flagged).map((one) => one.key);
+  // `buildChange` is against the review before, so it never stands for another week.
+  const standing = values
+    .filter((one) => one.key !== "buildChange" && !measured(one.value).length)
+    .map((one) => one.key)
+    .filter((key) => known.includes(key) && !unsent.includes(key));
+  const fresh = flags.filter((key) => unsent.includes(key) || !known.includes(key));
   if (ended && (old?.trial !== ended || unsent.includes("trial"))) fresh.push("trial");
-  const entry = { at: now, since: numbers.since, until: numbers.until, numbers, flags };
+  const entry = { at: now, since: numbers.since, until: numbers.until, numbers, flags, standing };
   const reviews = [...kept.filter((one) => one.since !== numbers.since), entry].slice(
     -KEPT_REVIEWS,
   );

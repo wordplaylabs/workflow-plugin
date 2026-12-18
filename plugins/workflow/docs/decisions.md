@@ -1535,12 +1535,33 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   build, $7.34 of a pushed build in a week of $350, and nothing of the
   $1.12 chat whose work was put aside. Its limit, 1 percent, is twice
   the highest week recounted: 0.5 percent with 19 hand-overs.
+  The signal for long results (`longAlone`, `long` until 18 December,
+  whose kept weeks are not compared with it) counts a result over 20,000
+  characters that is one file read or one command's output. It had
+  counted every result, and of 70 in this plugin's 89 builds of 26
+  November to 17 December, 45 were the plan being built, which an
+  executor reads whole, and 5 a shell call that chained its commands as
+  `reads-together` asks; of 950 in a second project's 492 builds, 539
+  were chained calls and 142 the plugin's docs, read whole as the
+  executor's file asks. Claude Code returns at most 30,000 characters of
+  a shell call (`BASH_MAX_OUTPUT_LENGTH`), so a chained call over the
+  figure holds at most 10,000 more. Held to the end of a build, a long
+  result cost $0.11 to $0.25 in three builds of 12 and 17 December, and
+  a further turn about $0.02: a reading split in two keeps every
+  character and adds the turn. Counted the new way the plugin made 0.22
+  a built plan and the second project 0.46; the limit, 0.5, is the old 1
+  less the plan's own reading, 0.51 a built plan here. A week of fewer
+  than four builds is not measured, since two results would flag it, and
+  a flag told before such a week is not told as new after it. Known
+  limit: a command left uncut inside a chained call is not seen, up to
+  those 30,000 characters.
   plans/token-efficiency-review.md, plans/connectors-by-agent.md,
   plans/executor-fuller-turns.md, plans/executor-turns-fuller-still.md,
   plans/token-limits-tested.md, plans/commands-limit-recounted.md,
   plans/workflow-tuned-from-all-projects.md,
   plans/token-costs-back-under-limits.md,
-  plans/changed-plan-under-build-costs-less.md.
+  plans/changed-plan-under-build-costs-less.md,
+  plans/long-readings-back-under-limit.md.
 - `listing-given-once` **The prompt hook gives the queue's listing
   whole once a session, then only the lines that changed.** (Javi, 3
   December) The listing, about 1,900 tokens, was 2.6 percent of the
@@ -1587,9 +1608,14 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   In a build of 17 December 15 of 95 turns only ran `sleep` beside work
   whose end brings the chat back, so the rule says to wait in the
   background.
+  On 10 December an executor read its plan through `head -c 20000` to
+  keep under the rule's figure, and took a second call for the rest, so
+  the rule names a command's output and says the plan is read whole (18
+  December).
   plans/token-efficiency-review.md, plans/executor-fuller-turns.md,
   plans/executor-turns-fuller-still.md,
-  plans/token-costs-back-under-limits.md.
+  plans/token-costs-back-under-limits.md,
+  plans/long-readings-back-under-limit.md.
   - ~~The executor sends reads that do not depend on each other in one
     response and cuts long output before it enters the chat.~~ (Javi, 3
     December)

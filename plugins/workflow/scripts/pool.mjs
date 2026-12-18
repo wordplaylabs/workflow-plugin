@@ -239,10 +239,12 @@ const sum = (list, f) => list.reduce((a, one) => a + (Number(f(one)) || 0), 0);
 /**
  * A set of weeks' numbers added (decisions.md#numbers-compared): dollars and
  * plans summed; a share weighted by each week's dollars, over the weeks that
- * hold it (a signal renamed or new is in no older week); `long` by its plans
- * built; `commands` from its two sums; the first turn and a chat's turns the
- * median of the weeks' medians, by agent; a build's minutes the median of
- * them all; the wait on a shell command its milliseconds over the builds'.
+ * hold it (a signal renamed or new is in no older week); `longAlone` by the
+ * plans built, over the weeks that hold a number for it (one kept as `long`,
+ * or one of too few builds, holds none); `commands` from its two sums; the
+ * first turn and a chat's turns the median of the weeks' medians, by agent; a
+ * build's minutes the median of them all; the wait on a shell command its
+ * milliseconds over the builds'.
  */
 export function weeksAdded(weeks) {
   const total = sum(weeks, (w) => w.numbers?.total);
@@ -256,11 +258,11 @@ export function weeksAdded(weeks) {
       const held = weeks.filter((w) => typeof w.numbers?.signals?.[key] === "number");
       const of = sum(held, (w) => w.numbers.total);
       signals[key] = of ? sum(held, (w) => w.numbers.signals[key] * w.numbers.total) / of : null;
-    } else if (key === "long")
-      signals[key] = pushed
-        ? sum(weeks, (w) => (w.numbers?.signals?.long ?? 0) * w.numbers.pushed) / pushed
-        : null;
-    else if (key === "commands") {
+    } else if (key === "longAlone") {
+      const held = weeks.filter((w) => typeof w.numbers?.signals?.[key] === "number");
+      const of = sum(held, (w) => w.numbers.pushed);
+      signals[key] = of ? sum(held, (w) => w.numbers.signals[key] * w.numbers.pushed) / of : null;
+    } else if (key === "commands") {
       const counted = weeks.filter((w) => w.numbers?.counts);
       const calls = sum(counted, (w) => w.numbers.counts.withCalls);
       signals[key] = calls ? sum(counted, (w) => w.numbers.counts.commands) / calls : null;
@@ -291,7 +293,8 @@ export function weeksAdded(weeks) {
 /**
  * **The comparison** of every project's files (decisions.md#numbers-compared):
  * `{ projects, all, from, to }`, `projects` each `{ name, machines, weeks,
- * commandWeeks, numbers, builds, trial }`, a project being every file of one
+ * measuredWeeks, numbers, builds, trial }`, `measuredWeeks` the weeks that hold
+ * a number for each signal, by its key; a project being every file of one
  * `project` and its weeks those that ended within 28 days of `now`, on any of
  * its machines; a project other than `project` with none left out. `all`, every
  * listed project's weeks added; `from` and `to`, the first and last week's end.
@@ -358,8 +361,12 @@ export function poolOf(files, { now = Date.now(), project = "" } = {}) {
       name: one.name,
       machines: one.machines.size,
       weeks: one.weeks.length,
-      // The weeks that counted commands: those written before `counts` was kept did not.
-      commandWeeks: one.weeks.filter((week) => week.numbers.counts).length,
+      measuredWeeks: Object.fromEntries(
+        SIGNALS.map((signal) => [
+          signal.key,
+          one.weeks.filter((week) => measuredIn(signal, week)).length,
+        ]),
+      ),
       numbers: weeksAdded(one.weeks),
       builds: one.builds,
       trial: one.trial,
@@ -390,7 +397,7 @@ function valueWords(signal, value) {
   }
   if (typeof value !== "number") return null;
   if (signal.unit === "share") return `${value.toFixed(1)}%`;
-  return signal.key === "commands" ? value.toFixed(2) : value.toFixed(1);
+  return value.toFixed(2);
 }
 
 /** A signal's limit as `signalLine` writes it. */
@@ -400,8 +407,17 @@ function limitWords(signal) {
   return signal.atLeast ? `at least ${signal.limit}` : `${signal.limit}`;
 }
 
+/**
+ * Whether a week measured a signal: it holds a number for it, or, for
+ * `commands`, its two sums, which weeks written before `counts` was kept do not.
+ */
+const measuredIn = (signal, week) =>
+  signal.key === "commands"
+    ? !!week.numbers.counts
+    : valueWords(signal, week.numbers.signals?.[signal.key]) !== null;
+
 /** The weeks a project measured a signal in. */
-const weeksFor = (signal, one) => (signal.key === "commands" ? one.commandWeeks : one.weeks);
+const weeksFor = (signal, one) => one.measuredWeeks[signal.key];
 
 /**
  * Which of the five cases a signal's line ends with: `alone`, fewer than two

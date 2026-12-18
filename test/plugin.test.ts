@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, sep } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   agentLine,
@@ -57,6 +57,7 @@ import {
   reasonFor,
   untiered,
 } from "../plugins/workflow/scripts/turn-audit.mjs";
+import { endLeftovers } from "./global-setup";
 
 // The end timer and the stops are recorded here, so no hook a test runs
 // leaves a timer sleeping for an hour (plans/idle-chats-end.md).
@@ -6519,6 +6520,58 @@ describe("the tests' git", () => {
       expect(value.stdout.trim()).toBe("false");
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// plans/tests-touch-no-real-project.md
+describe("the tests' own project, chats and claude", () => {
+  const run = process.env.WORKFLOW_TESTS_TMPDIR || "";
+
+  it("a script started with a test's own environment acts on the run's folder", async () => {
+    const found = spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8" }).stdout.trim();
+    expect(found).toBe(join(run, "stand-in", "claude"));
+    const said = spawnSync("claude", ["--version"], { encoding: "utf8" });
+    expect([said.status, said.stdout, said.stderr]).toEqual([1, "", ""]);
+    expect(process.env.WORKFLOW_SOCKS?.startsWith(run + sep)).toBe(true);
+    const summary = join(run, "project", ".claude", "tokens.json");
+    // Removed first, so the one found is this script's. Another test file's background
+    // summary may hold the guard, and then this one writes nothing: it is run again.
+    rmSync(summary, { force: true });
+    const written = () => {
+      const { status, stderr } = spawnSync(
+        "node",
+        [join(scripts, "plan-queue.mjs"), "cost", "--summary"],
+        { encoding: "utf8" },
+      );
+      expect([status, stderr]).toEqual([0, ""]);
+      return existsSync(summary);
+    };
+    await expect.poll(written, { timeout: 20_000 }).toBe(true);
+  });
+
+  it.skipIf(!existsSync("/proc"))("the end of a run ends the scripts it left", async () => {
+    const folder = join(dir("leftover-"), "plugins", "workflow", "scripts");
+    mkdirSync(folder, { recursive: true });
+    const script = join(folder, "sleeper.mjs");
+    writeFileSync(script, 'console.log("up");\nsetTimeout(() => {}, 600_000);\n');
+    const value = join(folder, "run");
+    const sleepers = [value, `${value}-other`].map((WORKFLOW_TESTS_TMPDIR) =>
+      spawn("node", [script], {
+        env: { ...process.env, WORKFLOW_TESTS_TMPDIR },
+        stdio: ["ignore", "pipe", "ignore"],
+      }),
+    );
+    try {
+      await Promise.all(sleepers.map((one) => new Promise((up) => one.stdout.once("data", up))));
+      const [left, other] = sleepers;
+      const ended = new Promise((end) => left.once("exit", (_code, signal) => end(signal)));
+      expect(endLeftovers(value)).toBe(1);
+      expect(await ended).toBe("SIGTERM");
+      expect([other.exitCode, other.signalCode]).toEqual([null, null]);
+      expect(() => process.kill(other.pid as number, 0)).not.toThrow();
+    } finally {
+      for (const one of sleepers) one.kill("SIGKILL");
     }
   });
 });

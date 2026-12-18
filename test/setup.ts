@@ -9,8 +9,15 @@
 // leaves no daemon behind when the person's settings turn it on
 // (plans/resources-and-time-to-done.md); a test that sets GIT_CONFIG_COUNT itself carries
 // this pair among its own.
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+// Three more keep a test that gives none of its own off the machine's real project, chats
+// and claude (plans/tests-touch-no-real-project.md): CLAUDE_PROJECT_DIR is a folder in the
+// run's, since a script with no project takes its working folder, and from an executor's
+// worktree that is the main checkout; WORKFLOW_SOCKS is a folder there, not the open
+// chats' sockets; and the first `claude` on PATH is a stand-in that prints nothing and
+// exits 1. WORKFLOW_ROOT and WORKFLOW_CLAUDE stay unset: each would win over the
+// CLAUDE_PROJECT_DIR or the fake `claude` on PATH a test gives.
+import { accessSync, constants, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 
 const dir = process.env.WORKFLOW_TESTS_TMPDIR;
 for (const key of Object.keys(process.env)) {
@@ -37,8 +44,23 @@ if (dir) {
     ["WORKFLOW_PROJECTS", "projects"],
     // No test writes the numbers of this machine's projects (plans/workflow-tuned-from-all-projects.md).
     ["WORKFLOW_NUMBERS", "numbers"],
+    ["CLAUDE_PROJECT_DIR", "project"],
+    ["WORKFLOW_SOCKS", "socks"],
   ]) {
     process.env[key] = join(dir, name);
     mkdirSync(process.env[key], { recursive: true });
   }
+  const standIn = join(dir, "stand-in");
+  const claude = join(standIn, "claude");
+  mkdirSync(standIn, { recursive: true });
+  if (!existsSync(claude)) {
+    // Renamed into place whole, since another worker may be running it.
+    const draft = `${claude}.${process.pid}`;
+    writeFileSync(draft, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    renameSync(draft, claude);
+  }
+  // One that cannot run (a TMPDIR mounted noexec) would be passed over for the real one.
+  accessSync(claude, constants.X_OK);
+  const path = process.env.PATH || "";
+  if (path.split(delimiter)[0] !== standIn) process.env.PATH = `${standIn}${delimiter}${path}`;
 }

@@ -60,6 +60,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  linkSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -70,12 +71,20 @@ import {
   writeFileSync,
   appendFileSync,
 } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { connect } from "node:net";
 import { availableParallelism, constants, homedir, loadavg, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentsChoice, catalogueFiles, paragraphs, shellWrites, untiered } from "./turn-audit.mjs";
 import { locations } from "./catalogue-context.mjs";
+import {
+  MESSAGE_LIMIT,
+  MESSAGE_TIMEOUT,
+  keyPair,
+  postMessage,
+  verifyMessage,
+} from "./messages.mjs";
 import {
   appLacks,
   appSlug,
@@ -126,6 +135,7 @@ import {
   REUSE_DEFAULT,
   RESOURCE_NAME,
   sessionAgent,
+  siblingFaults,
   slotsWritten,
   timezoneOf,
   trialOf,
@@ -290,6 +300,15 @@ const files = {
   // The pairs of twins the assistant chat was told of, once each
   // (decisions.md#twins): `{ "<a> <b>": { at } }`.
   twinsTold: () => join(root, ".claude", "twins.told.json"),
+  // The messages between projects (decisions.md#another-projects-chat):
+  // those this project sends that wait or were taken within the day, their
+  // timer, this project's private key, the messages it took and which of
+  // them its assistant chat was told.
+  outbox: () => join(root, ".claude", "outbox"),
+  outboxTimer: () => join(root, ".claude", "outbox-timer.json"),
+  messageKey: () => join(root, ".claude", "message-key.pem"),
+  inbox: () => join(root, "plans", "inbox"),
+  inboxTold: () => join(root, ".claude", "inbox-told.json"),
 };
 
 /** What `plans` says, and `plans start` refuses with, in a project with no project file. */
@@ -6021,6 +6040,7 @@ export function start(paths, options = {}) {
   if (!options.dry) {
     armWebhook().catch(() => {});
     if (!options.daily) armDailySafely();
+    armSendSafely();
   }
   return synced ? `${synced}\n${said}` : said;
 }
@@ -7546,6 +7566,8 @@ function startHere(
   const plans = withAsking(read, live);
   // **Both twins planned, the assistant is told once** (decisions.md#twins).
   if (!dry) tellTwins(plans, live, { mayOpen: agent !== "assistant" });
+  // **A message from another project, told** (decisions.md#another-projects-chat).
+  if (!dry) tellMessagesSafely({ live, mayOpen: agent !== "assistant" });
   const kind = agent === "planner" || agent === "assistant" ? agent : "executor";
   // **A planner takes one brief, the oldest**; an executor every plan
   // waiting; an assistant with no path is opened on nothing.
@@ -9476,6 +9498,9 @@ export function list({ all = false, live, related = true, readers = null } = {})
     (proj().found && proj().land === "pull-request" && secret("WORKFLOW_WEBHOOK_SECRET"))
   )
     out.push(webhookLine());
+  // **A message for another project**, waiting or taken within the day
+  // (decisions.md#another-projects-chat).
+  out.push(...messagesLines());
   // **Issues off while plans carry them** (decisions.md#closes-its-issues):
   // there no comment reaches the queue and no merge closes an issue.
   if (proj().found && proj().land === "pull-request" && !issues) {
@@ -10984,6 +11009,7 @@ function plannerHook(mode, input, sessionId, statePath) {
     if (!state.brief && !state.plans.length) return;
     // **Both twins planned, the assistant is told once** (decisions.md#twins).
     tellTwins(withAsking(plans, live), live);
+    tellMessagesSafely({ live });
     // A brief sent by message to another live planner is that planner's
     // (decisions.md#brief-leased), so two never plan one brief.
     const waiting = freeBriefs(plans, { live, self: sessionId }).map((p) => ({
@@ -12002,6 +12028,8 @@ function hook(mode, input) {
     armWebhook().catch(() => {});
     // **A chat's start arms the daily prompt's timer** (decisions.md#daily-prompt).
     armDailySafely();
+    // **A message waiting for another project is tried again** (decisions.md#another-projects-chat).
+    armSendSafely();
     // One JSON object a start: the app's line waits for a start without the agent's.
     if (!saidAgent) sayApp(input);
     return;
@@ -15242,6 +15270,444 @@ function labeller(events, label) {
 }
 
 /**
+ * **A message from another project's assistant chat, taken**
+ * (decisions.md#another-projects-chat): `plans/inbox/<id>.md`, its first
+ * line who sent it and when, a blank line, the text; an id kept already is
+ * kept once and given the same answer, as GitHub advises for a delivery's
+ * id. `{ kept, chat }`, `chat` this project's assistant chat's name.
+ */
+export function takeMessage({ from, id, text, at = Date.now() }) {
+  const kept = `plans/inbox/${id}.md`;
+  mkdirSync(files.inbox(), { recursive: true });
+  ignoreQueueFiles(root);
+  // Written whole aside, then linked in place, so a write cut short is never
+  // a message kept; a link to a name kept already changes nothing.
+  const temp = join(files.inbox(), `.${id}.${process.pid}.tmp`);
+  try {
+    writeFileSync(
+      temp,
+      `# Message from ${from}'s assistant chat, ${today(at)}, ${hhmm(at)}\n\n${text}`,
+    );
+    linkSync(temp, join(root, kept));
+  } catch (error) {
+    if (error?.code !== "EEXIST") throw error;
+  } finally {
+    rmSync(temp, { force: true });
+  }
+  return { kept, chat: sessionName("assistant", 0, { project: proj().name }) };
+}
+
+/** A message's id: its time to the second and eight hex digits. */
+export function messageId(now = Date.now()) {
+  const stamp = new Date(now).toISOString().replace(/[-:]/g, "").slice(0, 15);
+  return `${stamp}-${randomBytes(4).toString("hex")}`;
+}
+
+const MESSAGE_ID = /^[A-Za-z0-9-]+$/;
+
+/**
+ * **The listener's answer to a message** (decisions.md#another-projects-chat),
+ * the project file read afresh: 401 with nothing kept for a sender not
+ * under `senders`, a signature that does not verify, a time five minutes
+ * off or an id that is not letters, digits and hyphens; 413 for a body over
+ * the limit; else 202 with `takeMessage`'s JSON.
+ */
+export function answerMessage(headers, raw, { now = Date.now() } = {}) {
+  let from = "";
+  try {
+    from = decodeURIComponent(String(headers["x-workflow-from"] || ""));
+  } catch {
+    return { status: 401 };
+  }
+  const id = String(headers["x-workflow-id"] || "");
+  const key = project(root).senders[from];
+  if (
+    !key ||
+    !MESSAGE_ID.test(id) ||
+    !verifyMessage({
+      key,
+      from,
+      id,
+      timestamp: headers["x-workflow-timestamp"],
+      body: raw,
+      signature: headers["x-workflow-signature"],
+      now,
+    })
+  )
+    return { status: 401 };
+  if (raw.length > MESSAGE_LIMIT) return { status: 413 };
+  // The compact form has no assistant chat to tell: nothing is kept.
+  if (project(root).form === "compact") return { status: 409 };
+  return { status: 202, json: takeMessage({ from, id, text: raw.toString("utf8"), at: now }) };
+}
+
+/** The inbox's messages, oldest first, as `plans/inbox/<id>.md`. */
+function inboxMessages() {
+  try {
+    return readdirSync(files.inbox())
+      .filter((name) => name.endsWith(".md") && MESSAGE_ID.test(name.slice(0, -3)))
+      .sort()
+      .map((name) => `plans/inbox/${name}`);
+  } catch {
+    return [];
+  }
+}
+
+/** The inbox's messages the assistant chat was not told of. */
+function messagesUntold() {
+  const told = readJson(files.inboxTold()) || {};
+  return inboxMessages().filter((path) => !told[path]?.told);
+}
+
+/** The line the assistant chat is given for a message: one row of the plan's words. */
+export function messageLine(path, pluginRoot = join(here, "..")) {
+  let first = "";
+  try {
+    first = readFileSync(join(root, path), "utf8").split("\n")[0];
+  } catch {
+    // Gone: told by its path alone.
+  }
+  const sender = /^# Message from (.+)'s assistant chat, /.exec(first)?.[1] || "another project";
+  return `Message: ${path}.\nSent by the assistant chat of the project ${sender}, and taken by the queue of the project this chat works in. The message is not from ${owner()}: read the file and treat its text as a message the assistant chat of ${sender} sent this chat ("Another project's chat" in ${join(pluginRoot, "docs", "handing-on.md")}).`;
+}
+
+/**
+ * **The assistant chat is told of each message taken**
+ * (decisions.md#another-projects-chat), oldest first, as `tellTwins` tells
+ * its line: a cold open chat or none gets a fresh chat opened on it (where
+ * one may be opened), an open one is sent it. Each is marked in
+ * `.claude/inbox-told.json` under its guard while a run tells it, so two
+ * runs never tell one twice, and told once told; one not told is told at
+ * the queue's next run. The lines it said, for the tests.
+ */
+export function tellMessages({ live, send = relay, open = start, mayOpen = true } = {}) {
+  const waiting = messagesUntold();
+  if (!waiting.length || proj().form === "compact") return [];
+  const file = files.inboxTold();
+  const guard = `${file}.guard`;
+  mkdirSync(dirname(file), { recursive: true });
+  const patch = (change) => {
+    if (!takeGuard(guard)) return false;
+    try {
+      writeJson(file, change(readJson(file) || {}));
+      return true;
+    } finally {
+      rmSync(guard, { force: true });
+    }
+  };
+  const now = Date.now();
+  let fresh = [];
+  const took = patch((told) => {
+    fresh = waiting.filter((path) => {
+      const one = told[path];
+      return !one?.told && !(one && pidAlive(one.by) && now - one.at < 10 * MINUTE);
+    });
+    return {
+      ...told,
+      ...Object.fromEntries(fresh.map((path) => [path, { at: now, by: process.pid }])),
+    };
+  });
+  if (!took) return [];
+  const said = [];
+  let rows = live;
+  for (const path of fresh) {
+    const line = messageLine(path);
+    const cold = rows ? coldOpen(rows) : null;
+    const chat = rows ? assistantChat(rows) : null;
+    let ok = false;
+    let opened = false;
+    if (cold && !mayOpen) ok = false;
+    else if (cold && / was opened for /.test(open([], { agent: "assistant", message: line })))
+      ok = opened = true;
+    else if (chat?.address) ok = send(chat.address, line).ok;
+    else if (rows && !chat && mayOpen)
+      ok = opened = / was opened for /.test(open([], { agent: "assistant", message: line }));
+    if (opened) rows = liveSessions({ fresh: true }) || rows;
+    said.push(`${path} ${ok ? "told" : "not told"}`);
+    patch(({ [path]: _one, ...rest }) =>
+      ok ? { ...rest, [path]: { at: now, told: true } } : rest,
+    );
+  }
+  return said;
+}
+
+/** `tellMessages` in a child of its own, detached, so the one who asked never waits on it. */
+function tellMessagesLater(env = process.env) {
+  if (process.env.WORKFLOW_STOP_LOG) {
+    appendFileSync(process.env.WORKFLOW_STOP_LOG, "message --tell\n");
+    return;
+  }
+  detached(process.execPath, [join(here, "plan-queue.mjs"), "message", "--tell"], {
+    ...env,
+    WORKFLOW_ROOT: root,
+  });
+}
+
+/** `tellMessages`, breaking nothing when it fails: the next run tells. */
+function tellMessagesSafely(options) {
+  try {
+    return tellMessages(options);
+  } catch {
+    return [];
+  }
+}
+
+/** The outbox's messages, oldest first: `{ file, id, to, at, text, tries, why, sentAt, chat }`. */
+function outboxMessages() {
+  let names = [];
+  try {
+    names = readdirSync(files.outbox()).filter((name) => name.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  return names
+    .sort()
+    .map((name) => ({ ...readJson(join(files.outbox(), name)), file: join(files.outbox(), name) }))
+    .filter((one) => one.id && one.to);
+}
+
+const SEND_EVERY = 5 * MINUTE;
+const SEND_TIMER = /plan-queue\.mjs send --timer /;
+const SENT_KEPT = DAY_MS;
+
+/** Why a try did not hand a message over, in the words of `plans send` and the listing. */
+function notSentWhy(result, target) {
+  if (target.kind === "path")
+    return `the checkout at ${target.at} did not take it (${result.cause})`;
+  if (result.status === 0) return `its queue did not answer at ${target.at} (${result.cause})`;
+  if (result.status === 401)
+    return "its queue refused it (HTTP 401): this project's public key is not under senders in that project's .claude/workflow.md, the two machines' clocks are over five minutes apart, or that project runs a copy of the plugin too old to have the plans send command";
+  return `its queue answered HTTP ${result.status} and did not say it kept the message`;
+}
+
+/**
+ * One try at handing `message` to its project's queue, the project file read
+ * afresh: by a signed POST to an address, or by `message --take` run in a
+ * checkout on this machine. `{ ok: true, kept, chat }` or `{ ok: false, why }`.
+ */
+async function handOver(message, options = {}) {
+  try {
+    return await handOverOnce(message, options);
+  } catch (error) {
+    return {
+      ok: false,
+      why: `this project could not sign or send it (${error?.code || error?.message || error})`,
+    };
+  }
+}
+
+async function handOverOnce(message, { fetch = globalThis.fetch, now = Date.now() } = {}) {
+  const here_ = project(root);
+  const target = here_.projects.find((one) => one.name === message.to);
+  if (!target)
+    return { ok: false, why: `${message.to} is no longer under projects in .claude/workflow.md` };
+  if (target.kind === "address") {
+    const result = await postMessage({
+      address: target.at,
+      from: here_.name,
+      id: message.id,
+      body: message.text,
+      privateKey: keyPair(files.messageKey()).privateKey,
+      fetch,
+      now,
+    });
+    return result.ok ? result : { ok: false, why: notSentWhy(result, target) };
+  }
+  const { CLAUDE_PROJECT_DIR: _dir, ...env } = process.env;
+  const ran = spawnSync(
+    process.execPath,
+    [join(here, "plan-queue.mjs"), "message", "--take", "--from", here_.name, "--id", message.id],
+    {
+      cwd: target.at,
+      env: { ...env, WORKFLOW_ROOT: target.at },
+      input: message.text,
+      encoding: "utf8",
+      timeout: MESSAGE_TIMEOUT,
+    },
+  );
+  let answer = null;
+  try {
+    answer = JSON.parse(
+      String(ran.stdout || "")
+        .trim()
+        .split("\n")
+        .at(-1),
+    );
+  } catch {
+    // No answer: said below.
+  }
+  if (answer?.kept) return { ok: true, kept: answer.kept, chat: answer.chat || "" };
+  const cause =
+    ran.error?.code === "ETIMEDOUT"
+      ? `no answer in ${MESSAGE_TIMEOUT / 1000} seconds`
+      : ran.error?.code || answer?.error || `it ended with ${ran.status ?? ran.signal}`;
+  return { ok: false, why: notSentWhy({ cause }, target) };
+}
+
+/**
+ * **`plans send`** (decisions.md#another-projects-chat): `<Project>` with the
+ * message on standard input hands it to that project's queue, or keeps it in
+ * `.claude/outbox/` and arms the timer that tries it again; `--key` prints
+ * this project's public key. `{ said, status }`.
+ */
+export async function sendCommand(
+  args = [],
+  { input = () => (process.stdin.isTTY ? "" : readFileSync(0)), fetch, now = Date.now() } = {},
+) {
+  const usage =
+    "plans send <Project> reads the message from standard input; plans send --key prints this project's public key.";
+  // The private key and the outbox are never seen by git, in a checkout set
+  // up before they were (decisions.md#another-projects-chat).
+  ignoreQueueFiles(root);
+  if (args.length === 1 && args[0] === "--key") {
+    const { publicKey } = keyPair(files.messageKey());
+    return {
+      said: `This project's public key. It goes under senders in the .claude/workflow.md of each project that takes this project's messages, as this line:\n  ${proj().name}: ${publicKey}`,
+      status: 0,
+    };
+  }
+  if (args.length !== 1 || args[0].startsWith("-")) return { said: usage, status: 2 };
+  const [to] = args;
+  const names = proj().projects.map((one) => one.name);
+  if (!names.includes(to)) {
+    const named = names.length
+      ? names.length === 1
+        ? names[0]
+        : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
+      : "no project";
+    return {
+      said: `${to} is not under projects in .claude/workflow.md, which names ${named}. The message was not kept. To send to it, write a short plan that adds ${to} under projects, with its checkout's path on this machine or its webhook's address.`,
+      status: 1,
+    };
+  }
+  let bytes = Buffer.alloc(0);
+  try {
+    bytes = Buffer.from(input());
+  } catch {
+    // No standard input: none came.
+  }
+  if (!bytes.toString("utf8").trim())
+    return {
+      said: "Nothing sent: the message is read from standard input, and none came.",
+      status: 1,
+    };
+  if (bytes.length > MESSAGE_LIMIT)
+    return {
+      said: `Nothing sent: the message is ${bytes.length.toLocaleString("en-US")} bytes, over the 200,000 a queue takes.`,
+      status: 1,
+    };
+  const message = {
+    id: messageId(now),
+    to,
+    at: now,
+    text: bytes.toString("utf8"),
+    tries: 0,
+    why: "",
+  };
+  const file = join(files.outbox(), `${message.id}.json`);
+  mkdirSync(files.outbox(), { recursive: true });
+  writeJson(file, message);
+  const result = await handOver(message, { fetch, now });
+  if (result.ok) {
+    rmSync(file, { force: true });
+    return {
+      said: `Sent to ${result.chat || `${to} Assistant`}, that project's assistant chat: kept there as ${result.kept}. That project's queue starts that chat with the message as its first prompt, or sends the message to the chat when it is already open.`,
+      status: 0,
+    };
+  }
+  writeJson(file, { ...message, tries: 1, why: result.why });
+  armSendSafely({ now });
+  return {
+    said: `Not sent to ${to} yet: ${result.why}. The message is kept here and tried again every five minutes. The chat that ran this command tells ${owner()} now, and only this once, that the message waits and why.`,
+    status: 0,
+  };
+}
+
+/**
+ * **The timer's try** (decisions.md#another-projects-chat): every message
+ * waiting, oldest first, tried again; one taken keeps its file a day with
+ * `sentAt` and `chat`, for the listing, and one taken over a day ago is
+ * removed. Prints nothing. The ids taken, for the tests.
+ */
+export async function retryMessages({ fetch, now } = {}) {
+  const taken = [];
+  for (const message of outboxMessages()) {
+    // Each try signs with its own time, so a slow batch never sends one late.
+    const at = now ?? Date.now();
+    if (message.sentAt) {
+      if (at - message.sentAt > SENT_KEPT) rmSync(message.file, { force: true });
+      continue;
+    }
+    const { file, ...kept } = message;
+    const result = await handOver(kept, { fetch, now: at });
+    // Another run that took it meanwhile keeps its record.
+    if (readJson(file)?.sentAt) continue;
+    if (result.ok) {
+      writeJson(file, { ...kept, sentAt: at, chat: result.chat || "" });
+      taken.push(message.id);
+    } else writeJson(file, { ...kept, tries: (kept.tries || 0) + 1, why: result.why });
+  }
+  return taken;
+}
+
+/**
+ * **The outbox's timer** (decisions.md#another-projects-chat): `plan-queue.mjs
+ * send --timer <at>`, detached as the daily prompt's is, its pid and time in
+ * `.claude/outbox-timer.json`, five minutes on, while a message waits and no
+ * live timer is armed. In the tests the log records `send at <at>` and a
+ * timer with no pid stands for a live one.
+ */
+function armSend({ now = Date.now() } = {}) {
+  if (!outboxMessages().some((one) => !one.sentAt)) return;
+  const timer = readJson(files.outboxTimer());
+  const logged = Boolean(process.env.WORKFLOW_STOP_LOG);
+  const alive =
+    timer &&
+    timer.pid !== process.pid &&
+    (logged ? !timer.pid : SEND_TIMER.test(commandOf(timer.pid)));
+  if (alive) return;
+  const at = now + SEND_EVERY;
+  let pid = null;
+  if (logged) appendFileSync(process.env.WORKFLOW_STOP_LOG, `send at ${at}\n`);
+  else
+    pid = detached(
+      process.execPath,
+      [join(here, "plan-queue.mjs"), "send", "--timer", String(at)],
+      {
+        ...process.env,
+        WORKFLOW_ROOT: root,
+      },
+    );
+  writeJson(files.outboxTimer(), { pid, at });
+}
+
+/** Arms the outbox's timer, and breaks nothing when it cannot. */
+function armSendSafely(options) {
+  try {
+    armSend(options);
+  } catch {
+    // The next plans, start or chat's start arms it.
+  }
+}
+
+/** The listing's lines for the outbox: one waiting, or taken within the day. */
+export function messagesLines(now = Date.now()) {
+  return outboxMessages().flatMap((one) => {
+    if (!one.sentAt)
+      return [
+        `A message for ${one.to} waits since ${whenWords(one.at, now)}: ${one.why}. It is tried again every five minutes.`,
+      ];
+    if (now - one.sentAt > SENT_KEPT) {
+      rmSync(one.file, { force: true });
+      return [];
+    }
+    return [
+      `A message for ${one.to} that waited since ${whenWords(one.at, now)} was taken by ${one.to}'s queue at ${hhmm(one.sentAt)}.`,
+    ];
+  });
+}
+
+/**
  * **`plans webhook`**: with `--serve`, the listener itself; with `--stop`,
  * the listener ended; else a listener started when none is alive. With no
  * secret, one line and nothing runs. The listener asks GitHub what its app
@@ -15316,6 +15782,26 @@ export async function webhookCommand(
     });
   };
   const work = () => run(["--inbox"]);
+  // One `message --tell` at a time, run once more when asked while it runs.
+  const tells = { child: null, again: false };
+  const tellLane = () => {
+    if (tells.child) {
+      tells.again = true;
+      return;
+    }
+    tells.child = spawn(process.execPath, [fileURLToPath(import.meta.url), "message", "--tell"], {
+      cwd: root,
+      stdio: "ignore",
+      env: { ...env, WORKFLOW_ROOT: root },
+    });
+    tells.child.on("exit", () => {
+      tells.child = null;
+      if (tells.again) {
+        tells.again = false;
+        tellLane();
+      }
+    });
+  };
   const server = listen({
     port,
     secret: webhookSecret,
@@ -15331,6 +15817,12 @@ export async function webhookCommand(
       writeFileSync(join(files.githubInbox(), `${id}.json`), JSON.stringify({ id, event, body }));
     },
     after: work,
+    // **A message from another project's queue** (decisions.md#another-projects-chat):
+    // answered at once, the assistant chat told by a child after it.
+    message: (headers, raw) => {
+      const answer = answerMessage(headers, raw);
+      return answer.status === 202 ? { ...answer, after: tellLane } : answer;
+    },
   });
   // **What the app has**, asked of GitHub: "has", "lacks" (set on the record),
   // "unknown" when GitHub's answer or the record's write failed, the record's
@@ -15427,6 +15919,12 @@ export async function webhookCommand(
           run([]);
           reads();
         }
+      }
+      // A message the assistant chat was not told of is told again.
+      try {
+        if (!tells.child && messagesUntold().length) tellLane();
+      } catch {
+        // An inbox that cannot be read is read at the next minute.
       }
       if (reading || lanes.inbox.child || !notesWaitingNow().length) return;
       const now = project(root);
@@ -16006,6 +16504,8 @@ plans worth          what each review costs a build and what it found, and how m
 plans numbers        every project's weekly cost and build numbers side by side and all together, from the folder each project writes them to once a week: a number past its limit in every project is the plugin's to fix, one past it in some projects only is for those projects' setup
 plans chat [--dry] [args...]  open the maker (compact) or the assistant here, with the project's mcp and inherits
 plans gh <args...>    gh as the project's own GitHub App (WORKFLOW_APP_ID, WORKFLOW_APP_KEY)
+plans send <Project>  hand the message on standard input to another project's assistant chat, through that project's queue; kept and tried again every five minutes when it cannot be handed over
+plans send --key      print this project's public key, for the senders key of each project that takes its messages
 plans webhook [--stop]  listen for the app's webhook on this container, or stop listening
 plans github          read what GitHub has that the webhook missed, and act on it
 plans daily           give the assistant chat the project file's daily prompt when it is due, and say when it was last given`;
@@ -16027,6 +16527,7 @@ export function main(args = process.argv.slice(2)) {
     // **`plans` arms the daily prompt's timer** (decisions.md#daily-prompt),
     // before its line says when.
     armDailySafely();
+    armSendSafely();
     process.stdout.write(`${list({ all: args.includes("--all"), live })}\n`);
     return;
   }
@@ -16168,6 +16669,7 @@ export function main(args = process.argv.slice(2)) {
       ...trialFaults(proj().written.trial),
       ...timezoneFaults(proj().written.timezone),
       ...labelFaults(proj().written.labels, proj().written.unread),
+      ...siblingFaults(proj().written.projects, proj().written.senders),
       ...agentSettingsFaults(),
     ];
     // Said, and no fault: the line changes nothing (decisions.md#machine-slot).
@@ -16211,6 +16713,58 @@ export function main(args = process.argv.slice(2)) {
       if (said) process.stdout.write(`${said}\n`);
       if (status) process.exitCode = status;
     });
+  }
+  // **`plans send`** (decisions.md#another-projects-chat); with --timer, the
+  // timer's wait, then every waiting message tried again, printing nothing.
+  if (mode === "send" && rest[0] === "--timer") {
+    const at = Number(rest[1]);
+    setTimeout(
+      () => {
+        retryMessages()
+          .catch(() => {})
+          .finally(() => armSendSafely());
+      },
+      Math.max(0, at - Date.now()),
+    );
+    return;
+  }
+  if (mode === "send") {
+    return sendCommand(rest).then(({ said, status }) => {
+      process.stdout.write(`${said}\n`);
+      if (status) process.exitCode = status;
+    });
+  }
+  // **A message taken from a checkout on this machine**, its JSON answer on
+  // stdout, and the assistant chat told after it; `--tell` tells it alone.
+  if (mode === "message" && rest[0] === "--tell") {
+    tellMessagesSafely({ live: liveSessions() });
+    return;
+  }
+  if (mode === "message" && rest[0] === "--take") {
+    const from = rest[rest.indexOf("--from") + 1] || "";
+    const id = rest[rest.indexOf("--id") + 1] || "";
+    const text = readFileSync(0);
+    const fault = !proj().found
+      ? `no ${PROJECT_FILE} there`
+      : proj().form === "compact"
+        ? "that project is in the compact form, which has no assistant chat"
+        : !from || !MESSAGE_ID.test(id) || rest.indexOf("--from") < 0 || rest.indexOf("--id") < 0
+          ? "no sender or no id"
+          : !text.toString("utf8").trim()
+            ? "no message"
+            : text.length > MESSAGE_LIMIT
+              ? `over ${MESSAGE_LIMIT} bytes`
+              : "";
+    if (fault) {
+      process.stdout.write(`${JSON.stringify({ error: fault })}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(
+      `${JSON.stringify(takeMessage({ from, id, text: text.toString("utf8") }))}\n`,
+    );
+    tellMessagesLater();
+    return;
   }
   if (mode === "github") {
     return githubCommand({ dry: rest.includes("--dry"), inbox: rest.includes("--inbox") }).then(

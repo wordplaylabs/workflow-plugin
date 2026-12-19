@@ -850,10 +850,14 @@ export function noteFor(event, { first = false } = {}) {
  * work, GitHub wanting an answer within ten seconds; one it takes nothing
  * from is answered 202 with nothing kept and no work
  * (decisions.md#merge-refreshes-the-rest); an unverified one is answered
- * 401 with nothing kept, anything but a POST 405. The server, listening
- * on `port`.
+ * 401 with nothing kept, anything but a POST 405. A POST with an
+ * `x-workflow-from` header is a message from another project's queue
+ * (decisions.md#another-projects-chat), never GitHub's: `message(headers,
+ * raw)` gives `{ status, json, after }`, the answer and the work after it,
+ * and with no `message` it is answered 401. The server, listening on `port`
+ * (of `host`, when given).
  */
-export function listen({ port, secret, keep, heard = () => {}, after = () => {} }) {
+export function listen({ port, host, secret, keep, heard = () => {}, after = () => {}, message }) {
   const server = createServer((request, response) => {
     if (request.method !== "POST") {
       response.writeHead(405).end();
@@ -869,6 +873,21 @@ export function listen({ port, secret, keep, heard = () => {}, after = () => {} 
     });
     request.on("end", () => {
       const raw = Buffer.concat(chunks);
+      if (request.headers["x-workflow-from"] !== undefined) {
+        let answer = { status: 401 };
+        try {
+          if (message) answer = message(request.headers, raw);
+        } catch {
+          answer = { status: 500 };
+        }
+        if (answer.json)
+          response
+            .writeHead(answer.status, { "content-type": "application/json" })
+            .end(JSON.stringify(answer.json));
+        else response.writeHead(answer.status).end();
+        if (answer.after) setImmediate(answer.after);
+        return;
+      }
       if (!verifyDelivery(secret, raw, request.headers["x-hub-signature-256"])) {
         response.writeHead(401).end();
         return;
@@ -888,6 +907,7 @@ export function listen({ port, secret, keep, heard = () => {}, after = () => {} 
       if (kept) setImmediate(after);
     });
   });
-  server.listen(port);
+  if (host) server.listen(port, host);
+  else server.listen(port);
   return server;
 }

@@ -31,6 +31,7 @@ import {
   sessionEnv,
 } from "../plugins/workflow/scripts/plan-queue.mjs";
 import { OFFER_BOX } from "../plugins/workflow/scripts/github-webhook.mjs";
+import { keyPair } from "../plugins/workflow/scripts/messages.mjs";
 import { FILES, missing, steps } from "../plugins/workflow/scripts/install-check.mjs";
 import { install, onPath, source, WRAPPER } from "../plugins/workflow/scripts/plans-on-path.mjs";
 import {
@@ -43,6 +44,8 @@ import {
   init,
   kindOf,
   labelPromptsOf,
+  projectsOf,
+  sendersOf,
   peopleOf,
   matches,
   project,
@@ -224,6 +227,11 @@ catalogue: docs/patterns
       ".claude/settings.planner.json",
       ".claude/settings.assistant.json",
       ".claude/settings.maker.json",
+      ".claude/outbox/",
+      ".claude/outbox-timer.json",
+      ".claude/message-key.pem",
+      ".claude/inbox-told.json",
+      "plans/inbox/",
     ]);
     // The names plan-queue.mjs writes there: its literal files and one per kind.
     const source = readFileSync(join(scripts, "plan-queue.mjs"), "utf8");
@@ -237,7 +245,9 @@ catalogue: docs/patterns
     expect(literal).toEqual(expect.arrayContaining(["executor.lock", "executor.pause"]));
     expect(perKind).toEqual(expect.arrayContaining([".deferred", ".${process.pid}.started"]));
     const names = [
-      ...literal.map((name) => (name === "worktrees" ? "worktrees/x/f" : name)),
+      ...literal.map((name) =>
+        name === "worktrees" ? "worktrees/x/f" : name === "outbox" ? "outbox/x.json" : name,
+      ),
       ...QUEUE_KINDS.flatMap((kind) =>
         perKind.map((ext) => `${kind}${ext.replace("${process.pid}", "4242")}`),
       ),
@@ -264,7 +274,7 @@ catalogue: docs/patterns
     gitIn(root)("init", "-q");
     writeFileSync(join(root, ".gitignore"), ".claude/executor.*\n.claude/planner.*\n");
     expect(ignoreQueueFiles(root)).toBe(
-      "Added .claude/asking.*, .claude/handed.*, .claude/assistant.*, .claude/worktrees/, .claude/app-token.*, .claude/github-*, .claude/webhook.*, .claude/refreshes.*, .claude/handover.*, .claude/tokens.*, .claude/builds.*, .claude/follows.*, .claude/twins.*, .claude/settings.local.json, .claude/settings.executor.json, .claude/settings.planner.json, .claude/settings.assistant.json, .claude/settings.maker.json to .git/info/exclude.",
+      "Added .claude/asking.*, .claude/handed.*, .claude/assistant.*, .claude/worktrees/, .claude/app-token.*, .claude/github-*, .claude/webhook.*, .claude/refreshes.*, .claude/handover.*, .claude/tokens.*, .claude/builds.*, .claude/follows.*, .claude/twins.*, .claude/settings.local.json, .claude/settings.executor.json, .claude/settings.planner.json, .claude/settings.assistant.json, .claude/settings.maker.json, .claude/outbox/, .claude/outbox-timer.json, .claude/message-key.pem, .claude/inbox-told.json, plans/inbox/ to .git/info/exclude.",
     );
     expect(ignoreQueueFiles(root)).toBe("");
     writeFileSync(join(root, ".gitignore"), "!.claude/**\n");
@@ -283,7 +293,7 @@ catalogue: docs/patterns
     writeFileSync(join(root, ".gitignore"), ".claude/worktrees\n");
     init(root);
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(
-      ".claude/worktrees\n.claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
+      ".claude/worktrees\n.claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n.claude/outbox/\n.claude/outbox-timer.json\n.claude/message-key.pem\n.claude/inbox-told.json\nplans/inbox/\n",
     );
   });
 
@@ -308,7 +318,7 @@ catalogue: docs/patterns
     expect(project(root).found).toBe(true);
     expect(init(root)).toBe(".claude/workflow.md exists already; edit it instead.");
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(
-      ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n",
+      ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n.claude/outbox/\n.claude/outbox-timer.json\n.claude/message-key.pem\n.claude/inbox-told.json\nplans/inbox/\n",
     );
     expect(text).toContain(
       "# deny:                  MCP tools an agent here may never call, by agent (regular expressions)",
@@ -5756,6 +5766,55 @@ describe("the daily prompt's key and time", () => {
   });
 });
 
+// plans/cross-project-assistant-opens.md, step 1: the two keys of the messages between projects.
+describe("the project file's projects and senders", () => {
+  const withFront = (front: string) => {
+    const root = dir("siblings-");
+    execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
+    mkdirSync(join(root, ".claude"));
+    writeFileSync(
+      join(root, ".claude", "workflow.md"),
+      `---\nname: Runs\nbranch: test\n${front}---\n`,
+    );
+    return root;
+  };
+  const check = (root: string) =>
+    spawnSync("node", [join(scripts, "plan-queue.mjs"), "check"], {
+      encoding: "utf8",
+      env: { ...process.env, CLAUDE_PROJECT_DIR: root, WORKFLOW_ROOT: root, WORKFLOW_LIVE: "[]" },
+    });
+  const key = keyPair(join(dir("siblings-key-"), "message-key.pem")).publicKey;
+
+  it("reads both keys, an address with a port among them, and plans check says each fault", () => {
+    const root = withFront(
+      `projects:\n  Other: /home/me/other\n  Third: http://127.0.0.1:8789/hook\n  Fourth: https://hooks.example/q\n  Wrong: hooks.example/q\nsenders:\n  Other: ${key}\n  Bad: not-a-key\n`,
+    );
+    expect(project(root).projects).toEqual([
+      { name: "Other", at: "/home/me/other", kind: "path" },
+      { name: "Third", at: "http://127.0.0.1:8789/hook", kind: "address" },
+      { name: "Fourth", at: "https://hooks.example/q", kind: "address" },
+    ]);
+    expect({ ...project(root).senders }).toEqual({ Other: key });
+    expect(projectsOf(undefined)).toEqual([]);
+    expect({ ...sendersOf(undefined) }).toEqual({});
+    const faults = check(root);
+    expect(faults.stdout).toContain(
+      "projects: Wrong's value is neither a path that begins with / nor an address that begins with http:// or https://.\n",
+    );
+    expect(faults.stdout).toContain(
+      "senders: Bad's value is not a public key in the form plans send --key prints.\n",
+    );
+    expect(faults.status).toBe(1);
+    const clean = check(
+      withFront(`projects:\n  Other: /home/me/other\nsenders:\n  Other: ${key}\n`),
+    );
+    expect(clean.stdout).not.toMatch(/^(projects|senders): /m);
+    expect(starter(dir("siblings-starter-"))).toContain(
+      "# projects:              where this project sends a message for another project's queue (plans send): that project's checkout's path on this machine, or its webhook's address\n#   Other: /home/me/other\n# senders:               the public key of each project whose messages this one's webhook takes, in the form that project's plans send --key prints\n#   Other: <key>\n",
+    );
+  });
+});
+
 // plans/daily-prompt-for-the-assistant.md, step 5.
 describe("the daily prompt in the docs", () => {
   const docs = (path: string) =>
@@ -5790,7 +5849,7 @@ describe("the daily prompt in the docs", () => {
       "never a `CronCreate` job of this chat, which ends with the chat.",
     );
     expect(docs("agents/assistant.md")).toContain(
-      'from GitHub", `Queue check` by "Staying ready" and, in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`, `Daily: .claude/workflow.md.` by "The daily prompt", `Tokens: plans tokens.` by "The token review" and `Twins:` by "Two takers". Any other message is reported, not acted on.',
+      'from GitHub", `Queue check` by "Staying ready" and, in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`, `Daily: .claude/workflow.md.` by "The daily prompt", `Tokens: plans tokens.` by "The token review", `Twins:` by "Two takers" and `Message:` by "Another project\'s chat". Any other message is reported, not acted on.',
     );
   });
 });
@@ -6687,7 +6746,7 @@ describe("the token review in the docs", () => {
       "Ask him about each other new flag once: whether to have it planned.",
     );
     expect(read("agents/assistant.md")).toContain(
-      '`Tokens: plans tokens.` by "The token review" and `Twins:` by "Two takers".',
+      '`Tokens: plans tokens.` by "The token review", `Twins:` by "Two takers" and `Message:` by "Another project\'s chat".',
     );
     expect(read("docs/push.md")).toContain(
       'each index line under 150 characters. Nothing the commit message or the plan\'s "Built" already says is a note.',
@@ -6911,7 +6970,7 @@ describe("the token review in the docs", () => {
     );
     const assistant = flat("agents/assistant.md");
     expect(assistant).toContain(
-      '`Tokens: plans tokens.` by "The token review" and `Twins:` by "Two takers".',
+      '`Tokens: plans tokens.` by "The token review", `Twins:` by "Two takers" and `Message:` by "Another project\'s chat".',
     );
     expect(assistant).toContain("- Hand out only cold readers, the twins' reviewer and bounded,");
     const reviewer = flat("agents/reviewer.md");

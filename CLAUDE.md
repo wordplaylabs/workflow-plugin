@@ -9,7 +9,8 @@ catalogue's edit-time hook, the project's tool denials and the plain-words check
 question to Javi (`scripts/`, run by `hooks/hooks.json`) and the
 install check (`scripts/install-check.mjs`, run from the manifest and by
 `bin/plans`), the upload of a picture with the owner's login
-(`scripts/github-attach.mjs`), the queue's cost report (`scripts/cost.mjs`, `plans
+(`scripts/github-attach.mjs`), the messages between projects
+(`scripts/messages.mjs`, `plans send`), the queue's cost report (`scripts/cost.mjs`, `plans
 cost`), the build times (`scripts/times.mjs`, `plans times`), the weekly token
 review (`scripts/tokens.mjs`, `plans tokens`), what each part of a build
 is worth (`scripts/worth.mjs`, `plans worth`), the comparison of every project's

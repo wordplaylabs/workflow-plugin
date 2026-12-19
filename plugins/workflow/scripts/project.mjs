@@ -17,6 +17,7 @@ import {
 import { homedir, hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { publicKeyOf } from "./messages.mjs";
 
 export const PROJECT_FILE = join(".claude", "workflow.md");
 
@@ -486,6 +487,8 @@ export function project(root) {
       trial: front.trial,
       labels: front.labels,
       timezone: front.timezone,
+      projects: front.projects,
+      senders: front.senders,
       unread,
     },
     // How many executors build at once, each in its own worktree: a whole
@@ -513,6 +516,10 @@ export function project(root) {
     // repository's own workflow writes on an issue carrying it
     // (decisions.md#label-prompt): `[{ label, prompt }]`.
     labels: labelPromptsOf(front.labels),
+    // Where each sibling project's queue takes a message, and whose messages
+    // this project's listener takes (decisions.md#sibling-projects).
+    projects: projectsOf(front.projects),
+    senders: sendersOf(front.senders),
     // The reviews before a push: all four in the full form, the result
     // review where a plan asks for it, none in the compact form, unless the
     // project names its own (decisions.md#result-review).
@@ -703,6 +710,63 @@ export function labelPromptsOf(value) {
   });
 }
 
+/** A map's one value per name, as the frontmatter gives `name: item`. */
+function mapValues(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  return Object.entries(value).map(([name, items]) => [
+    name,
+    String((Array.isArray(items) ? items[0] : items) ?? "").trim(),
+  ]);
+}
+
+/**
+ * The `projects` key as `[{ name, at, kind }]`, in the file's order
+ * (decisions.md#sibling-projects): `kind` "path" for a value that begins
+ * with `/`, a checkout on this machine, and "address" for one that begins
+ * with `http://` or `https://`, its queue's listener. Any other value is
+ * left out, and `plans check` says it.
+ */
+export function projectsOf(value) {
+  return mapValues(value).flatMap(([name, at]) =>
+    at.startsWith("/")
+      ? [{ name, at, kind: "path" }]
+      : /^https?:\/\//.test(at)
+        ? [{ name, at, kind: "address" }]
+        : [],
+  );
+}
+
+/**
+ * The `senders` key as a map of a project's name to its public key, as
+ * `plans send --key` prints it: a key that does not load as an Ed25519
+ * public key is left out, and `plans check` says it.
+ */
+export function sendersOf(value) {
+  const out = Object.create(null);
+  for (const [name, key] of mapValues(value)) if (publicKeyOf(key)) out[name] = key;
+  return out;
+}
+
+/** What `plans check` says of the two keys (decisions.md#sibling-projects). */
+export function siblingFaults(projects, senders) {
+  const kept = new Set(projectsOf(projects).map((one) => one.name));
+  const keys = sendersOf(senders);
+  return [
+    ...mapValues(projects)
+      .filter(([name]) => !kept.has(name))
+      .map(
+        ([name]) =>
+          `projects: ${name}'s value is neither a path that begins with / nor an address that begins with http:// or https://.`,
+      ),
+    ...mapValues(senders)
+      .filter(([name]) => !Object.hasOwn(keys, name))
+      .map(
+        ([name]) =>
+          `senders: ${name}'s value is not a public key in the form plans send --key prints.`,
+      ),
+  ];
+}
+
 /** The starter file `plans init` writes, for a project with none. */
 export function starter(root) {
   return `---
@@ -731,6 +795,10 @@ branch: ${defaultBranch(root, { checkedOut: true })}
 # daily: /file-reports   a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 # labels:                for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file
 #   tests-failed: /plan-failures
+# projects:              where this project sends a message for another project's queue (plans send): that project's checkout's path on this machine, or its webhook's address
+#   Other: /home/me/other
+# senders:               the public key of each project whose messages this one's webhook takes, in the form that project's plans send --key prints
+#   Other: <key>
 # reviews:               the reviews before a push, any of plan, code-review, codex, result or a plugin skill. With no reviews key: plan, code-review, codex and result; the result review runs only where the plan asks for it by a line beginning "Result review:", and of the other three a small build runs the plan review alone
 #   - code-review
 # sensitive:             path globs where a change of any size gets every review, such as a schema or the code that reads or writes people's data
@@ -818,6 +886,14 @@ export const QUEUE_IGNORES = [
   ".claude/settings.planner.json",
   ".claude/settings.assistant.json",
   ".claude/settings.maker.json",
+  // The messages between projects (decisions.md#another-projects-chat):
+  // those waiting to be handed over and their timer, this project's private
+  // key, the messages taken and which of them the assistant chat was told.
+  ".claude/outbox/",
+  ".claude/outbox-timer.json",
+  ".claude/message-key.pem",
+  ".claude/inbox-told.json",
+  "plans/inbox/",
 ];
 
 /**

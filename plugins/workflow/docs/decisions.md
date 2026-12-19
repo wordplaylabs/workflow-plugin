@@ -822,6 +822,12 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
 - `no-project-file` **A project with no project file is not the
   workflow's: the hooks do nothing there.** (Javi, 27 October) A project
   with hooks of its own keeps them until its file lands.
+- `sibling-projects` **The project file names the projects it sends
+  messages to (`projects`: a checkout's path on this machine, or the
+  address of its queue's listener) and the ones its listener takes
+  them from (`senders`: each one's public key).** (Javi, 19 December)
+  How a sibling is reached is the project's own fact, never the
+  plugin's. plans/cross-project-assistant-opens.md.
 
 ## Decisions
 
@@ -1686,12 +1692,24 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   messages said in the old one, which the queue reads from its
   transcript with no model call. His own message in a cold chat still
   pays (`kept-warm`). plans/assistant-cold-takes-fresh.md.
-- `another-projects-chat` **A chat of another project reaches a
-  project's assistant chat by that project's own start command, run in
-  its checkout, and tells its owner when it cannot.** (Javi, 12
-  December) A message for a project with no assistant chat open waited
-  a day in the sender's chat, and nobody was told.
-  plans/assistant-cold-takes-fresh.md.
+- `another-projects-chat` **A message for another project's assistant
+  chat is handed to that project's queue by `plans send`, which opens
+  its assistant chat on it or sends it to the open one; one it cannot
+  hand over is kept, tried again every five minutes, and told to the
+  sender's owner once.** (Javi, 12 December, and handed to the
+  queue, 19 December) A message for a project with no assistant chat
+  open waited a day in the sender's chat, and nobody was told. On 19 December one waited
+  again: the other checkout was on another machine, where the sender
+  had no shell, and Claude Code starts no session there from a script.
+  So it goes to the one process of a queue that is always there, its
+  listener. It is signed as Slack signs a request, the time with the
+  body and five minutes' grace, under a key pair, the receiver listing
+  each sender's public key as SSH's `authorized_keys` does, since a
+  public key can stand in a tracked file and a secret is a step on a
+  host. It is kept once by its id, as GitHub advises for a delivery's,
+  and kept and retried as Postfix keeps deferred mail.
+  plans/assistant-cold-takes-fresh.md,
+  plans/cross-project-assistant-opens.md.
 - `queue-check` **The queue looks for its own faults every half
   hour while work is under way, outside any chat, and the assistant
   chat is sent a message only for a fault.** (Javi, 10 December)

@@ -28,8 +28,10 @@ request opens by itself once nothing more of the topic is queued, so
 never ask him whether a topic is ready. Asked to mark a pull request ready, give the step,
 the Ready for review button, and run nothing ("`land: pull-request`
 lands by pull request").
-Write it by "A short plan", run `plans start plans/<topic>.md` and
-do what its line says: send the message it gives to the chat it
+Write it by "A short plan" to `plans/<topic>.md`, where the queue holds
+it from every executor until `plans start` names it, have it read cold
+there ("Read cold"), then run `plans start plans/<topic>.md` and do
+what its line says: send the message it gives to the chat it
 names, once, or nothing; the message is `Plan ready: plans/<topic>.md. Build it when you are free, in queue order; nothing to answer.`. When
 the owner wants a plan or a brief ahead of the others, run
 `plans first plans/<topic>.md` before `plans start` ("A plan put first is
@@ -120,7 +122,8 @@ plans/<topic>.md` instead ("Two takers").
 **Read cold.** Before `plans start`, have the brief or the short plan
 read cold by the `cold-read` skill ("What an agent writes for another
 to read is read cold"), the skill's line under `## Read cold, <date>`
-as the file's last section; a refresh plan (`Lands: refresh.`) is not
+as the file's last section. The skill reads a brief as its draft and a
+short plan where it is, in `plans/`; a refresh plan (`Lands: refresh.`) is not
 read. Beside read-only sweeps, the cold readers and the reviewer of
 two twins ("Two takers") are the only subagents you start. A short plan, that section included, stays under six
 thousand characters.
@@ -367,7 +370,9 @@ in it, each on a line of its own, its speaker first.
   happens, a topic whose exit was not said ("Where each topic ends" in
   your agent file). Write a brief or a short plan it said it would
   write and `plans/` lacks. Redo nothing that `plans/`,
-  `plans/decisions-taken.md` or the git log shows done.
+  `plans/decisions-taken.md` or the git log shows done. Hand on a short
+  plan that `plans` lists as `not handed on`, read cold first when it
+  has no `## Read cold` section.
 - When he asks about something said there that the lines do not hold,
   read the transcript the line names, from its end back as far as that
   thing, as you read a worker's conversation.

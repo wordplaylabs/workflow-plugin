@@ -218,9 +218,11 @@ knows is refused, no definition is added and the text is never longer
 after its reading; the readers of any text on GitHub also report each
 line that breaks the rules of `docs/github-writing.md`; what its reading found is a line of
 `plans/github/read-cold.md`, never in the text. A plan, a short plan or a brief ends with a last
-section, `## Read cold, <date>`, saying what its reading found, and is
-read as a draft the queue does not see, written to its place in
-`plans/` once its reading has ended. A project's docs are read cold
+section, `## Read cold, <date>`, saying what its reading found. A plan
+or a brief is read as a draft the queue does not see, written to its
+place in `plans/` once its reading has ended; a short plan is read in
+`plans/`, where the queue keeps it from every executor until `plans
+start` names it. A project's docs are read cold
 only when its project file names them, with the context that file
 names: a doc new or rewritten from top to bottom is read whole, any
 other by the passages added or reworded, and the line the `cold-read`
@@ -240,8 +242,9 @@ an agent writes for another to read is read cold"), and for the
 assistant the reviewer of two twins ("A brief can be planned twice,
 apart"). (decisions.md#bounded-sweeps)
 
-**A plan is built once it is written**: order is asked only when another
-plan already waits, and a dependency is written into the plan.
+**A plan is built once it is written**, and a short plan as soon as
+`plans start` has named it: order is asked only when another plan already
+waits, and a dependency is written into the plan.
 (decisions.md#built-once-written)
 
 **Which session a topic goes to.** The assistant ends every topic in one
@@ -693,7 +696,13 @@ planned plan with a `Twin` line, the line `plans start --twice` writes,
 or one another file's `Twin` line names, is held while its twin, the
 other file of the two, is there and not dropped ("A brief can be planned
 twice, apart"); else a `Plan
-only` or `Short plan` header dated 24 October 2026 or later is ready. In pull
+only` or `Short plan` header dated 24 October 2026 or later is ready. A
+short plan the assistant's chat writes is held from every executor
+until `plans start <path>` names it: ready, and passed over whenever
+the queue picks a plan for an executor. The hold is in
+`.claude/executor.held.json`, since `plans start` lifts the hold, not
+an edit of the plan, and `plans` says `not handed on` on the
+plan's row. (decisions.md#short-plan-held) In pull
 request mode `plans` names what each brief and plan looks related to, and
 the author answers with a `Related` line.
 (decisions.md#plan-state-in-file, decisions.md#related-line)

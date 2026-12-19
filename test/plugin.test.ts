@@ -5931,6 +5931,16 @@ describe("what an agent writes for another to read is read cold", () => {
     expect(text).toContain(
       "is read as a draft, `plans/<topic>/draft.md`, which the queue does not see, and written to its place in `plans/` only once the loop has ended",
     );
+    // plans/plan-leased-before-handed-on.md: a short plan is read where it is, held by the queue.
+    expect(text).toContain(
+      "A plan or a brief is read as a draft, `plans/<topic>/draft.md`, which the queue does not see",
+    );
+    expect(text).toContain(
+      "A short plan is read where it is, `plans/<topic>.md`: the queue gives one the assistant writes to no executor until `plans start` names it.",
+    );
+    expect(text).toContain(
+      'For a short plan, read in its place, the rewritten strings go into the plan\'s own "The words" table and `words.md` is deleted once the rounds end.',
+    );
     expect(text).toContain(
       "when one of them is a context file of another, that file comes off the `Context` line and its `Text` line comes first.",
     );
@@ -5955,6 +5965,16 @@ describe("what an agent writes for another to read is read cold", () => {
     expect(rule).toContain("`## Read cold, <date>`");
     expect(rule).toContain("`cold-read` skill");
     expect(rule).toContain("is read as a draft the queue does not see");
+    expect(rule).toContain(
+      "a short plan is read in `plans/`, where the queue keeps it from every executor until `plans start` names it.",
+    );
+    const flatDocs = flat(docs);
+    expect(flatDocs).toContain(
+      "**A plan is built once it is written**, and a short plan as soon as `plans start` has named it:",
+    );
+    expect(flatDocs).toContain(
+      "A short plan the assistant's chat writes is held from every executor until `plans start <path>` names it: ready, and passed over whenever the queue picks a plan for an executor. The hold is in `.claude/executor.held.json`, since `plans start` lifts the hold, not an edit of the plan, and `plans` says `not handed on` on the plan's row. (decisions.md#short-plan-held)",
+    );
     const example = /For example, the brief that asked for this rule:\n\n```\n([\s\S]*?)\n```/.exec(
       docs,
     )![1];
@@ -5987,6 +6007,15 @@ describe("what an agent writes for another to read is read cold", () => {
     const either = handing.slice(handing.indexOf("## Either one"));
     expect(either).toMatch(/^## Either one \*\*Read cold\.\*\* Before `plans start`/);
     expect(either).toContain("a refresh plan (`Lands: refresh.`) is not read.");
+    expect(either).toContain(
+      "The skill reads a brief as its draft and a short plan where it is, in `plans/`;",
+    );
+    expect(handing).toContain(
+      'Write it by "A short plan" to `plans/<topic>.md`, where the queue holds it from every executor until `plans start` names it, have it read cold there ("Read cold"), then run `plans start plans/<topic>.md`',
+    );
+    expect(handing).toContain(
+      "Hand on a short plan that `plans` lists as `not handed on`, read cold first when it has no `## Read cold` section.",
+    );
     expect(either).toContain("`## Read cold, <date>`");
     // /code-review: the assistant's sweeps line and the handbook's rule let it start cold readers.
     expect(flat(read("agents/assistant.md"))).toContain(

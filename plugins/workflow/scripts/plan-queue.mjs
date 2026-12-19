@@ -216,6 +216,9 @@ const files = {
   lock: (n = 1) => join(root, ".claude", `executor.${n}.lock`),
   // The plans named to an executor and not yet taken.
   claims: () => join(root, ".claude", "executor.claims.json"),
+  // The short plans the assistant wrote and `plans start` has not named yet
+  // (`heldPlans`, decisions.md#short-plan-held).
+  held: (checkout = root) => join(checkout, ".claude", "executor.held.json"),
   // The names of the chats `plans change` ended, the last twenty (`noteChanged`).
   changed: () => join(root, ".claude", "executor.changed.json"),
   pause: () => join(root, ".claude", "executor.pause"),
@@ -1007,8 +1010,11 @@ export function stoppedOf(text = "") {
 /** A text with its Stopped heading out, so the Resumed lines it makes nobody's are read. */
 const withoutStopped = (text) => text.replace(/^## Stopped, [^\n]*\n?/gm, "");
 
-/** Whether no executor takes a plan yet, asking aside: a twin held, or stopped for a change. */
-const onHold = (plan) => Boolean(plan.twin?.held || plan.stopped);
+/**
+ * Whether no executor takes a plan yet, asking aside: a twin held, stopped
+ * for a change, or a short plan the assistant wrote and has not handed on.
+ */
+const onHold = (plan) => Boolean(plan.twin?.held || plan.stopped || plan.written);
 
 /** The repository paths a plan names, once each. */
 export function pathsIn(text) {
@@ -1055,6 +1061,9 @@ export function readPlans(dir = join(root, "plans"), live = null, texts = {}) {
   } catch {
     return [];
   }
+  // **A short plan the assistant writes is held until plans start names it**
+  // (decisions.md#short-plan-held), in the queue's own folder.
+  const held = dir === join(root, "plans") ? heldPlans() : {};
   const plans = [];
   for (const name of names) {
     const file = join(dir, name);
@@ -1069,7 +1078,10 @@ export function readPlans(dir = join(root, "plans"), live = null, texts = {}) {
       continue;
     }
     const state = stateOf(text, { mtime, live });
-    if (state) plans.push({ path: `plans/${name}`, file, text, ...state });
+    const written =
+      state?.state === "ready" && state.kind === "Short plan" ? held[`plans/${name}`] : null;
+    if (state)
+      plans.push({ path: `plans/${name}`, file, text, ...state, ...(written ? { written } : {}) });
   }
   return linkTwins(plans, dir).sort(queueOrder);
 }
@@ -2788,6 +2800,10 @@ function heldFromBuilding(path, text, live, { mtime = 0, ...options } = {}) {
   if (twin) return { twin };
   // **A plan stopped for a change waits for it** (decisions.md#changed-under-build).
   if (state?.stopped) return { stopped: true };
+  // **A short plan the assistant writes is held until plans start names it**
+  // (decisions.md#short-plan-held).
+  if (state?.state === "ready" && state.kind === "Short plan" && heldPlans()[path])
+    return { written: true };
   // **A planned plan waits for Ready**.
   if (state?.state === "planned") return { planned: true, issue: state.issue };
   return state ? askingIn({ path, ...state }, live, options) : null;
@@ -2798,6 +2814,8 @@ function holdWords(path, held) {
   if (held.twin) return twinWords(path);
   if (held.stopped)
     return `${path} is stopped for a change: build the other plans first, and come back to it once the queue names it again.`;
+  if (held.written)
+    return `${path} is not handed on yet: build the other plans first, and come back to it once the queue names it.`;
   return held.planned ? plannedWords({ path, issue: held.issue }) : stillAskingWords(path, held);
 }
 
@@ -6222,6 +6240,88 @@ function waitsWords(plan) {
 }
 
 /**
+ * **A short plan the assistant writes is held until plans start names it**
+ * (decisions.md#short-plan-held): `.claude/executor.held.json`, a path to
+ * `{ holder, at }`, the session that wrote the plan and when. A command
+ * lifts it, not an edit, so it is a table beside the claims and no line of
+ * the plan: a plan no hook saw written is ready as before. The table, `{}`
+ * with none.
+ */
+function heldPlans(checkout = root) {
+  return readJson(files.held(checkout)) || {};
+}
+
+/** How long a hold whose plan is not on disk yet stands: its write is under way. */
+const HOLD_PENDING = MINUTE;
+
+/**
+ * Whether hold `one` on `path` in `checkout` still holds anything: its plan a
+ * ready short plan, or not on disk yet and the hold under `HOLD_PENDING` old,
+ * the write that made it still under way (Codex C1).
+ */
+function holdStands(path, one, checkout = root, now = Date.now()) {
+  let text = "";
+  let mtime = 0;
+  try {
+    text = readFileSync(join(checkout, path), "utf8");
+    mtime = statSync(join(checkout, path)).mtimeMs;
+  } catch {
+    return now - (one?.at || 0) < HOLD_PENDING;
+  }
+  const state = stateOf(text, { mtime });
+  return state?.state === "ready" && state.kind === "Short plan";
+}
+
+/**
+ * The hold table of `checkout` changed under its guard, as `tellTwins` writes
+ * its record: `change` gets the entries still standing and returns the table
+ * to write; with no entry left the file goes. A guard
+ * not taken in time is passed by when `force` is set, since a hold lost lets
+ * a plan be built early and a lost update of another entry is rarer (Codex
+ * C2); else nothing is written and the answer is false.
+ */
+function patchHeld(change, { checkout = root, force = false } = {}) {
+  const file = files.held(checkout);
+  const guard = `${file}.guard`;
+  mkdirSync(dirname(file), { recursive: true });
+  const guarded = takeGuard(guard);
+  if (!guarded && !force) return false;
+  try {
+    const table = readJson(file) || {};
+    const kept = Object.fromEntries(
+      Object.entries(table).filter(([path, one]) => holdStands(path, one, checkout)),
+    );
+    const next = change(kept);
+    if (Object.keys(next).length) writeJson(file, next);
+    else rmSync(file, { force: true });
+    return true;
+  } finally {
+    if (guarded) rmSync(guard, { force: true });
+  }
+}
+
+/**
+ * Holds `path` of `checkout` for `sessionId`, at the write that makes it a
+ * short plan, before the file is there: an entry already there is kept.
+ */
+function holdPlan(path, sessionId, { checkout = root, now = Date.now() } = {}) {
+  return patchHeld((kept) => ({ ...kept, [path]: kept[path] || { holder: sessionId, at: now } }), {
+    checkout,
+    force: true,
+  });
+}
+
+/** Lifts the holds on `paths`: `plans start` has named them. */
+function unholdPlans(paths) {
+  if (!existsSync(files.held())) return true;
+  // Forced too: a lift lost would refuse the start that was just run (/code-review).
+  return patchHeld(
+    (kept) => Object.fromEntries(Object.entries(kept).filter(([path]) => !paths.includes(path))),
+    { force: true },
+  );
+}
+
+/**
  * **A plan is claimed before it is taken**: `.claude/executor.claims.json`, a
  * path to `{ holder, name, at, until }`, with `started` and `number` when a
  * start handed it to the session it launched. A claim ends with its plan's
@@ -6699,6 +6799,11 @@ function droppedWords(plan) {
   return `${plan.path} is dropped${plan.droppedDay ? ` (${plan.droppedDay})` : ""}: nothing to build.`;
 }
 
+/** `plans start`'s refusal of the path of a short plan not handed on (decisions.md#short-plan-held). */
+function unhandedWords(plan) {
+  return `${plan.path} is not handed on, since ${hhmm(plan.written.at)}: it is built once plans start ${plan.path} is run.`;
+}
+
 /** `plans start`'s refusal of the path of a plan stopped for a change. */
 function stoppedWords(plan) {
   return `${plan.path} is stopped for a change since ${plan.stopped.day}. It waits for whoever is writing the change: once the change is in the plan's file, take the plan's "Stopped" section out and run plans start on it again.`;
@@ -6826,7 +6931,9 @@ export function topicQueued(plans, topic, but = "") {
     (plan) =>
       plan.path !== but &&
       ["ready", "handed", "building"].includes(plan.state) &&
-      !onHold(plan) &&
+      // A short plan not handed on yet still keeps its topic's pull request
+      // waiting: it is ready, and built once handed on (Codex C5).
+      (!onHold(plan) || plan.written) &&
       !["fix", "refresh"].includes(plan.lands?.kind) &&
       topicOf(plan) === topic,
   );
@@ -7388,6 +7495,12 @@ function startHere(
 ) {
   if (!proj().found) return NO_PROJECT;
   paths = paths.map(queuePath);
+  // **A short plan is handed on by plans start naming it**
+  // (decisions.md#short-plan-held), whoever runs the command, before the
+  // plans are read: a start refused or deferred below has still handed it
+  // on. Not by a dry run, a timer's start or a hook's, which nobody ran on it.
+  if (agent !== "planner" && agent !== "assistant" && paths.length && !timer && !dry && !hookRun())
+    unholdPlans(paths);
   // **The owner's word** (decisions.md#starts-bounded), as one line: it
   // passes the two refusals he decides, and the log keeps it.
   said = said.replace(/\s+/g, " ").trim();
@@ -7479,7 +7592,14 @@ function startHere(
     // (decisions.md#changed-under-build), refused the same way.
     const stopped = plans.filter((p) => p.stopped && paths.includes(p.path));
     if (stopped.length && !timer) return stopped.map(stoppedWords).join("\n");
-    paths = paths.filter((path) => ![...twins, ...stopped].some((p) => p.path === path));
+    // **A short plan not handed on waits for plans start**
+    // (decisions.md#short-plan-held): only a dry run's or a hook's start
+    // still finds one by path, refused the same way; a timer leaves it out.
+    const unhanded = plans.filter((p) => p.written && paths.includes(p.path));
+    if (unhanded.length && !timer) return unhanded.map(unhandedWords).join("\n");
+    paths = paths.filter(
+      (path) => ![...twins, ...stopped, ...unhanded].some((p) => p.path === path),
+    );
     if (!paths.length) return "Nothing is waiting in the queue.";
     // **A planned plan waits for Ready**, refused by path the same way; the
     // default pick and a timer take only ready and handed plans.
@@ -8117,6 +8237,7 @@ function startHere(
         if (fresh?.state === "dropped") return droppedWords(fresh);
         if (fresh?.twin?.held) return twinWords(fresh.path);
         if (fresh?.stopped) return stoppedWords(fresh);
+        if (fresh?.written) return unhandedWords(fresh);
         if (fresh?.state === "planned") return plannedWords(fresh);
         if (fresh?.askingIn) return askingWords(fresh);
         return `${paths[0]} or executor-${number} was taken by another start at this moment; plans shows the queue.`;
@@ -9547,6 +9668,7 @@ export function list({ all = false, live, related = true, readers = null } = {})
         byPull && p.relatedTo ? `related: ${relatedWords(p.relatedTo)}` : "",
         p.state === "handed" ? "handed over, resume" : "",
         p.stopped ? STOPPED : "",
+        p.written ? `not handed on since ${hhmm(p.written.at)}` : "",
         p.waitsOn ? `waits on ${p.waitsOn.path} (${p.waitsOn.why})` : "",
         p.waitsTree ? `waits on executor-${p.waitsTree}, where it was built` : "",
         p.claim
@@ -10935,6 +11057,23 @@ function plannerHook(mode, input, sessionId, statePath) {
  * folder is read by its real path, so a plan written through a worktree's
  * `plans` link is the checkout's `plans/x.md`.
  */
+/**
+ * The checkout and path a plan written at `file` is held in: this project's
+ * `plans/<x>.md`, or another checkout's that has a project file, where
+ * `/workflow:change` writes a short plan for the plugin's own queue (Codex
+ * C3). Null for any other file.
+ */
+function heldTarget(file) {
+  const path = planPath(file);
+  if (path) return { checkout: root, path };
+  if (!file) return null;
+  const full = realFile(resolve(root, file));
+  const m = /^(.+)\/plans\/([^/]+\.md)$/.exec(full);
+  return m && existsSync(join(m[1], ".claude", "workflow.md"))
+    ? { checkout: m[1], path: `plans/${m[2]}` }
+    : null;
+}
+
 function planPath(file) {
   if (!file) return "";
   const path = relative(realPath(root), realFile(resolve(root, file)));
@@ -11249,7 +11388,8 @@ function buildingRefusal(input, statePath) {
   // A planned plan is refused from its text alone, before the sessions are
   // read.
   const planned = heldFromBuilding(path, after, null, { mtime: mtimeOf(path) });
-  if (planned?.planned || planned?.twin || planned?.stopped) return holdWords(path, planned);
+  if (planned?.planned || planned?.twin || planned?.stopped || planned?.written)
+    return holdWords(path, planned);
   const live = liveSessions({ timeout: 4000, tries: 1 });
   const asking = heldFromBuilding(path, after, live, { mtime: mtimeOf(path) });
   if (asking) return holdWords(path, asking);
@@ -11479,7 +11619,10 @@ function workState({ plans = null, live = liveSessions(), deferred = null } = {}
   // way too, so it is still there at ten minutes. Only with pull requests,
   // where `plans` lists them.
   const notes = proj().land === "pull-request" ? notesWaitingNow() : [];
-  if (!building.length && !asking.length && !waiting.length && !notes.length)
+  // **A short plan nobody handed on is told** (decisions.md#short-plan-held):
+  // held, it is work under way, and a fault once thirty minutes old ("Asked once").
+  const unhanded = read.filter((p) => p.written);
+  if (!building.length && !asking.length && !waiting.length && !unhanded.length && !notes.length)
     return { under: false, faults: [] };
   // A Building line whose session is listed with no process, or is gone
   // from the list (read as waiting, `stale`).
@@ -11499,6 +11642,14 @@ function workState({ plans = null, live = liveSessions(), deferred = null } = {}
     ...notes
       .filter((one) => Date.now() - one.mtime > NOTE_UNHANDLED)
       .map((one) => `${one.path} from GitHub is not handled`),
+  );
+  faults.push(
+    ...unhanded
+      .filter((p) => Date.now() - p.written.at >= ANSWER_WINDOW)
+      .map(
+        (p) =>
+          `${p.path} was written at ${hhmm(p.written.at)} and is not handed on: have it read cold if it has no "Read cold" section, then run plans start ${p.path}`,
+      ),
   );
   return { under: true, faults };
 }
@@ -11979,6 +12130,39 @@ function hook(mode, input) {
     // sessions unless a plan is ready and the lock is free.
     const net = startOnReady();
     if (net) hookOutput("Stop", net);
+    return;
+  }
+  // **A short plan the assistant writes is held until plans start names it**
+  // (decisions.md#short-plan-held): at the write that makes the file a short
+  // plan, before the file is there. A short plan with an Issue line and no
+  // Ready section is planned, held by its issue already.
+  if (mode === "tool" && kindOf(input) === "assistant") {
+    const target = ["Write", "Edit", "MultiEdit"].includes(input.tool_name)
+      ? heldTarget(input.tool_input?.file_path)
+      : null;
+    if (!target) return;
+    let before = "";
+    try {
+      before = readFileSync(join(target.checkout, target.path), "utf8");
+    } catch {
+      // A file not written yet.
+    }
+    const was = stateOf(before);
+    const after = stateOf(editedText(input.tool_name, input.tool_input, before));
+    // A new plan, or one written over a brief or over a plan built or
+    // dropped at the same path (/code-review); an edit of a waiting plan
+    // makes no hold.
+    if (
+      (!was || was.kind === "Brief" || ["built", "dropped", "old"].includes(was.state)) &&
+      after?.kind === "Short plan" &&
+      after.state === "ready" &&
+      !after.stopped
+    )
+      try {
+        holdPlan(target.path, sessionId, { checkout: target.checkout });
+      } catch {
+        // A folder that cannot be written holds nothing; the write goes ahead.
+      }
     return;
   }
   if (kindOf(input) === "planner") {

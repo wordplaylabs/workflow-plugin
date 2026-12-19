@@ -32,10 +32,12 @@ the writing and need not know how the agents work, so the handbook is
 context only where a header or the project file's paragraph names it,
 as any doc is.
 
-A plan, a short plan or a brief is read as a draft,
+A plan or a brief is read as a draft,
 `plans/<topic>/draft.md`, which the queue does not see, and written to
 its place in `plans/` only once the loop has ended, since a file there
-can be taken as soon as it is written. The draft is then deleted.
+can be taken as soon as it is written. The draft is then deleted. A
+short plan is read where it is, `plans/<topic>.md`: the queue gives one
+the assistant writes to no executor until `plans start` names it.
 
 ## A doc a header names
 
@@ -92,7 +94,9 @@ string follows or the owner, leave it and name it under "Left as written" in the
 "What you write down". Write each rewritten string back into the
 draft's table, copy the strings to `words.md` again before a next
 round, and delete `words.md` when you delete the draft, which is
-written to `plans/` only once these rounds end too. These readers screen the words. They do not stand in for a test with the
+written to `plans/` only once these rounds end too. For a short plan,
+read in its place, the rewritten strings go into the plan's own "The words" table
+and `words.md` is deleted once the rounds end. These readers screen the words. They do not stand in for a test with the
 people who use the product, which only the owner can arrange.
 
 ## A text posted on GitHub

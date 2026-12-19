@@ -1376,6 +1376,21 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   scrum.org/resources/blog/when-cancel-sprint,
   docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency.
   plans/changed-plan-under-build-costs-less.md.
+- `short-plan-held` **A short plan the assistant writes is held from
+  every executor until `plans start` names it.** (Javi, 19 December)
+  Twice in an hour in one project an executor was started on a short
+  plan seconds after it was written: the assistant's own Stop hook
+  found a plan ready and no executor alive while the plan's cold reader
+  was still out, and what the reader found could not go into the plan
+  without stopping a build. The assistant's tool hook makes the hold at
+  the write and the command lifts it, so it is a table beside the
+  claims and no line of the file: a plan no hook saw written, a
+  planner's among them, is ready as before (`built-once-written`). As
+  Kubernetes keeps a suspended Job from creating Pods until it is
+  resumed. A hold nobody lifts is a fault the queue check tells after
+  thirty minutes (`queue-check`), so no plan is ignored.
+  kubernetes.io/docs/concepts/workloads/controllers/job/#suspending-a-job.
+  plans/plan-leased-before-handed-on.md.
 - `hiccups-fixed` **A hiccup of the queue is fixed by whatever works,
   never asked about or reported.** (Javi, 25 November) He was asked
   whether to close an idle executor holding a lease; such faults change

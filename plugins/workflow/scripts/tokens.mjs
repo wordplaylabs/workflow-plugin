@@ -157,7 +157,7 @@ export const SIGNALS = [
     where: "plugin",
     tested: null,
     setup:
-      'the line "executors" of its .claude/workflow.md, which sets the most executors it runs at once: more of them than there are plans waiting leaves executors with nothing to build',
+      'the line "executors" of its .claude/workflow.md or .claude/workflow.local.md, which sets the most executors it runs at once: more of them than there are plans waiting leaves executors with nothing to build',
   },
   // 3.8%, 1.0%.
   {

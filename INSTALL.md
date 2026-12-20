@@ -124,13 +124,27 @@ settings, until these are added.
   When it names `executors`, keep a line: that many executors build at
   once in this project, each in its own worktree under
   `.claude/worktrees/`.
+- When it has a `.claude/workflow.md`, whatever that file says, keep one
+  more line for the end: a setting that is the person's
+  own and not the project's, such as their time zone, goes in the file
+  `.claude/workflow.local.md`; git ignores that file, so a shared project
+  arrives without one, and the assistant (the maker, with `form:
+  compact`) writes it when they ask for such a setting. Do not create
+  that file now. For you, not for the line: the file takes seven keys.
+  Two count only in that file, `projects` (the other projects this one
+  sends messages to) and `senders` (the ones it takes messages from).
+  Five may be in `.claude/workflow.md` too, and then the person's own
+  file wins: `timezone`, `executors` (how many executors build at once),
+  `reuse` (how many tokens a chat may hold before a fresh one replaces
+  it), `daily` (a prompt the assistant is given once a day) and `mcp`
+  (the configurations of the MCP servers each chat loads).
 - When it is the home folder: say nothing about a project.
 
 ## 6. Tell the person
 
 End with this message, adding only the lines kept above (GitHub access,
 settings declined, `/workflow:setup` after the restart, the maker, `plans
-chat`, the executors):
+chat`, the executors, `.claude/workflow.local.md`):
 
 "Done. You now have three helpers in Claude Code. Start a chat with the
 assistant (`claude --agent workflow:assistant`, or pick it in the Claude

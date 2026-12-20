@@ -22,6 +22,17 @@ import { publicKeyOf } from "./messages.mjs";
 export const PROJECT_FILE = join(".claude", "workflow.md");
 
 /**
+ * **One person's setup for a project** (decisions.md#private-project-file):
+ * a file of the main checkout that git ignores, frontmatter alone, read by
+ * `readFrontmatter` as the project file is.
+ */
+export const LOCAL_FILE = join(".claude", "workflow.local.md");
+/** The keys only the private file takes. */
+export const LOCAL_ONLY = ["projects", "senders"];
+/** The keys either file takes, the private file's whole value used when it has the key. */
+export const LOCAL_TOO = ["timezone", "executors", "reuse", "daily", "mcp"];
+
+/**
  * The frontmatter's keys (`values`): `key: value`; `key:` followed by
  * `  - item` lines; or `key:` followed by indented `name:` lines, each with
  * its own `- item` lines indented as deep or deeper, or with one item on its
@@ -416,7 +427,7 @@ export function checkoutOf(dir) {
 
 /**
  * `{ name, branch, run, land, ui, sensitive, catalogue, inherits, tools, mcp, deny, executors, capped,
- * resources, written, form, reuse, daily, trial, timezone, labels, reviews, body, pullRequests, people, found }` for the project
+ * resources, written, local, projects, senders, form, reuse, daily, trial, timezone, labels, reviews, body, pullRequests, people, found }` for the project
  * at `root`: the name defaults to the directory's, the branch to the
  * remote's default (else main; `plans init` writes the branch checked out
  * in a repository with no remote), `run`, `ui` and `catalogue` to none, `land` to
@@ -426,13 +437,22 @@ export function checkoutOf(dir) {
  * `pullRequests` to "" (the text under the body's `## Pull requests`: how
  * the project's plans group into pull requests), `people` to [] (the
  * logins in backticks under the body's `## People`, by `peopleOf`).
+ *
+ * `projects` and `senders` are the private file's alone, and each key of
+ * `LOCAL_TOO` is the private file's whole value when the key is written
+ * there (decisions.md#private-project-file). `local` says what came of it:
+ * `found`, the file is there; `bare`, its text has no frontmatter;
+ * `unread`, its lines the parser could not read; `uses`, the `LOCAL_TOO` keys taken from it;
+ * `unknown`, its keys it does not take; `left`, the `LOCAL_ONLY` keys the
+ * project file still has, which are not read.
  */
 export function project(root) {
   let text = "";
+  const checkout = checkoutOf(root);
   // A linked worktree without its own project file reads the checkout's
   // (decisions.md#executors-in-worktrees): an executor's tree is the
   // project's, at another commit.
-  for (const dir of new Set([root, checkoutOf(root)]))
+  for (const dir of new Set([root, checkout]))
     try {
       text = readFileSync(join(dir, PROJECT_FILE), "utf8");
       break;
@@ -440,6 +460,18 @@ export function project(root) {
       // No project file here: the next, then the defaults.
     }
   const { values: front, unread } = readFrontmatter(text);
+  // The main checkout's, since a worktree holds no file git ignores.
+  let own = null;
+  try {
+    own = readFileSync(join(checkout, LOCAL_FILE), "utf8").replace(/\r\n/g, "\n");
+  } catch {
+    // No private file: no key of one.
+  }
+  const { values: mine, unread: mineUnread } = readFrontmatter(own ?? "");
+  const uses = LOCAL_TOO.filter((key) => Object.hasOwn(mine, key));
+  const { timezone, executors, reuse, daily, mcp } = Object.fromEntries(
+    LOCAL_TOO.map((key) => [key, uses.includes(key) ? mine[key] : front[key]]),
+  );
   const cap = executorsCap();
   // A map where a list belongs is no list.
   const list = (value) =>
@@ -468,7 +500,7 @@ export function project(root) {
     catalogue: typeof front.catalogue === "string" ? front.catalogue : "",
     inherits: list(front.inherits),
     tools: list(front.tools),
-    mcp: list(front.mcp),
+    mcp: list(mcp),
     // `deny`: the MCP tool names (regular expressions) an agent here may
     // never call, by agent; a flat list under the key names no agent.
     deny:
@@ -477,49 +509,58 @@ export function project(root) {
             Object.entries(front.deny).map(([agent, patterns]) => [agent, list(patterns)]),
           )
         : {},
-    // The key as written beside the map above, and the lines the parser could
-    // not read, for `plans check`: the file is parsed once.
+    // The keys as written, each from the file it was read from, and the
+    // project file's lines the parser could not read, for `plans check`.
     written: {
       deny: front.deny,
-      executors: front.executors,
+      executors,
       resources: front.resources,
-      daily: front.daily,
+      daily,
       trial: front.trial,
       labels: front.labels,
-      timezone: front.timezone,
-      projects: front.projects,
-      senders: front.senders,
+      timezone,
+      projects: mine.projects,
+      senders: mine.senders,
       unread,
+    },
+    local: {
+      found: own !== null,
+      // Text with no frontmatter round it, so none of it is read.
+      bare: Boolean(own?.trim()) && !/^---\n([\s\S]*?\n)?---/.test(own),
+      unread: mineUnread,
+      uses,
+      unknown: Object.keys(mine).filter((key) => ![...LOCAL_ONLY, ...LOCAL_TOO].includes(key)),
+      left: LOCAL_ONLY.filter((key) => Object.hasOwn(front, key)),
     },
     // How many executors build at once, each in its own worktree: a whole
     // number, 1 by default, and no more than this machine's `executors`
-    // option; `capped` is the file's number when the option lowers it, else 0.
-    executors: Math.min(executorsOf(front.executors), cap || Infinity),
-    capped: cap && cap < executorsOf(front.executors) ? executorsOf(front.executors) : 0,
+    // option; `capped` is the number written when the option lowers it, else 0.
+    executors: Math.min(executorsOf(executors), cap || Infinity),
+    capped: cap && cap < executorsOf(executors) ? executorsOf(executors) : 0,
     // How many executors run each heavy step at once, by the resource's
     // name (decisions.md#resource-slots): `plans hold` takes a slot.
     resources: resourcesOf(front.resources),
     form: front.form === "compact" ? "compact" : "full",
     // The context, in tokens, above which a finished session retires, by
     // agent and by whether the work waiting is related to its own.
-    reuse: reuseOf(front.reuse),
+    reuse: reuseOf(reuse),
     // The prompt the queue gives the assistant chat once a day
     // (decisions.md#daily-prompt): `{ prompt, at, minutes }`, or null.
-    daily: dailyOf(front.daily),
+    daily: dailyOf(daily),
     // The review a trial leaves out of some builds by lot, and its last day
     // (decisions.md#worth-by-trial): `{ part, until }`, or null.
     trial: trialOf(front.trial),
     // The owner's time zone, which dates the day's fixes
     // (decisions.md#owners-day): an IANA name, or "" for the machine's clock.
-    timezone: timezoneOf(front.timezone),
+    timezone: timezoneOf(timezone),
     // The prompt the assistant chat is given for each label, when the
     // repository's own workflow writes on an issue carrying it
     // (decisions.md#label-prompt): `[{ label, prompt }]`.
     labels: labelPromptsOf(front.labels),
     // Where each sibling project's queue takes a message, and whose messages
     // this project's listener takes (decisions.md#sibling-projects).
-    projects: projectsOf(front.projects),
-    senders: sendersOf(front.senders),
+    projects: projectsOf(mine.projects),
+    senders: sendersOf(mine.senders),
     // The reviews before a push: all four in the full form, the result
     // review where a plan asks for it, none in the compact form, unless the
     // project names its own (decisions.md#result-review).
@@ -558,11 +599,19 @@ export function peopleOf(body) {
   return [...new Set(logins)];
 }
 
+/**
+ * A key's value as written, for one that takes a single value: a list's items
+ * joined, and a map, which has no text of its own, "a map".
+ */
+export function valueWords(value) {
+  if (Array.isArray(value)) return value.join(" ").trim();
+  return value && typeof value === "object" ? "a map" : String(value ?? "").trim();
+}
+
 /** The `executors` key as a whole number of 1 or more; 1 when absent or no such number. */
 export function executorsOf(value) {
-  const n =
-    typeof value === "number" ? value : /^\d+$/.test(String(value ?? "")) ? Number(value) : 0;
-  return Number.isInteger(n) && n >= 1 ? n : 1;
+  const n = /^\d+$/.test(valueWords(value)) ? Number(valueWords(value)) : 0;
+  return n >= 1 ? n : 1;
 }
 
 /** A resource's name, as `plans hold` takes it and its files are named. */
@@ -684,7 +733,7 @@ export function trialOf(value) {
  * machine's own clock, which `plans check` says.
  */
 export function timezoneOf(value) {
-  const name = (Array.isArray(value) ? value.join(" ") : String(value ?? "")).trim();
+  const name = valueWords(value);
   if (!name) return "";
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: name });
@@ -795,10 +844,7 @@ branch: ${defaultBranch(root, { checkedOut: true })}
 # daily: /file-reports   a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 # labels:                for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file
 #   tests-failed: /plan-failures
-# projects:              where this project sends a message for another project's queue (plans send): that project's checkout's path on this machine, or its webhook's address
-#   Other: /home/me/other
-# senders:               the public key of each project whose messages this one's webhook takes, in the form that project's plans send --key prints
-#   Other: <key>
+# projects and senders (plans send) are one person's setup: they go in .claude/workflow.local.md, which git ignores, and timezone, executors, reuse, daily and mcp may go there too
 # reviews:               the reviews before a push, any of plan, code-review, codex, result or a plugin skill. With no reviews key: plan, code-review, codex and result; the result review runs only where the plan asks for it by a line beginning "Result review:", and of the other three a small build runs the plan review alone
 #   - code-review
 # sensitive:             path globs where a change of any size gets every review, such as a schema or the code that reads or writes people's data
@@ -886,6 +932,9 @@ export const QUEUE_IGNORES = [
   ".claude/settings.planner.json",
   ".claude/settings.assistant.json",
   ".claude/settings.maker.json",
+  // One person's setup for the project, theirs alone
+  // (decisions.md#private-project-file).
+  ".claude/workflow.local.md",
   // The messages between projects (decisions.md#another-projects-chat):
   // those waiting to be handed over and their timer, this project's private
   // key, the messages taken and which of them the assistant chat was told.

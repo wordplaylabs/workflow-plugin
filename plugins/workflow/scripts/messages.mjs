@@ -2,9 +2,9 @@
 // project's assistant hands a message for another project's assistant to
 // that project's queue (`plans send`). Over the network the message is
 // signed with the sender's own Ed25519 key, and the receiver checks it
-// under the public key its project file lists under `senders`
-// (decisions.md#sibling-projects), as SSH checks a key against
-// `authorized_keys`. The signature covers the time and the body, and a time
+// under the public key its private file, `.claude/workflow.local.md`, lists
+// under `senders` (decisions.md#sibling-projects), as SSH checks a key
+// against `authorized_keys`. The signature covers the time and the body, and a time
 // over five minutes off is refused, as Slack signs a request.
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

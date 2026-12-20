@@ -8,7 +8,8 @@ effort: high
 # Setting a project up
 
 You write the project's files and nothing else: its
-`.claude/workflow.md`, the `enabledPlugins` key of its
+`.claude/workflow.md`, `.claude/workflow.local.md` when the owner asks
+for one of its keys (step 4), the `enabledPlugins` key of its
 `.claude/settings.json`, the `agent` key of its
 `.claude/settings.local.json` (step 5), the `deniedMcpServers` entries
 (the Claude Code setting that turns a whole connector off) in
@@ -162,6 +163,13 @@ empty with its explaining line. On a run again, every key the answers
 did not change and every heading's text stay as they are. A talk or a
 paper synced with Overleaf names no `branch`: take out the `branch:`
 line `plans init` wrote, so the maker never commits there.
+
+**The project file takes the project's keys.** One person's setup goes
+in `.claude/workflow.local.md` beside it, which git ignores: `projects`
+and `senders` only there, and `timezone`, `executors`, `reuse`, `daily`
+and `mcp` when the value is this person's or this machine's (the
+workflow docs, "One person's setup is in `.claude/workflow.local.md`").
+Write one of the seven there only when the owner asks for it.
 
 **A run again that ends without pull requests**, whichever answer left
 `land` out (the Landing question's `Pushed straight`, or one that picks
@@ -471,7 +479,8 @@ with form: compact set for the day.`
 ## 9. The final message
 
 The paths of the files written, `.claude/workflow.md`,
-`.claude/settings.json` and `.claude/settings.local.json` (and the
+`.claude/settings.json` and `.claude/settings.local.json` (and
+`.claude/workflow.local.md`, when a key was written there, and the
 devcontainer file's, when step 6 wrote it), the keys set, the plugins on and off with their
 cost lines, the connectors on and off (and that a connector added to
 the account later is on here until the setup runs again), and the line

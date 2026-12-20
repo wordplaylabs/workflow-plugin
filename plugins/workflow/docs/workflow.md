@@ -84,7 +84,7 @@ it), `docs/handing-on.md` (the assistant's short plan and brief, what
 follows a build, and the daily prompt), `docs/github.md`, `docs/landing.md`,
 `docs/description.md`, and `docs/github-writing.md`, which says how a
 text for GitHub and a commit message are worded. The prompt the queue starts a chat with is one line: the path and what
-it is (`Plan plans/<x>.md: it is a brief.`, `Build plans/<x>.md.`, `Built: plans/<x>.md.`, `Daily: .claude/workflow.md.`), and a hook's words
+it is (`Plan plans/<x>.md: it is a brief.`, `Build plans/<x>.md.`, `Built: plans/<x>.md.`, `Daily: <the file>.`), and a hook's words
 are the state and the facts, with the rule named by its heading in the
 agent file where the agent must act. (decisions.md#agent-file-is-instructions)
 
@@ -349,17 +349,13 @@ deny:                     # MCP tools an agent here may never call, by agent
   assistant:
     - "mcp__server__write_.*"
 form: compact             # one chat decides and builds; omit for the full queue
-executors: 2              # how many executors build at once, each in its own worktree; omit for one; a machine's plugin option executors (see Installing) may lower it there
+executors: 2              # how many executors build at once, each in its own worktree; omit for one; a machine's plugin option executors (see Installing) may lower it there, and .claude/workflow.local.md may replace it for one checkout and its worktrees
 resources:                # heavy steps that only so many executors may run at once; a step takes a slot with plans hold; `machine` (the whole machine's slots: one, or the machine's plugin option machine_slots) needs no line here, every project has it
   browser: 1
 reuse: 200000             # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts; a map's assistant is the assistant chat's auto-compact window, 180000 when the map gives none, until five of its compactions are measured, then the queue works the window out from them
 daily: /file-reports      # a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 labels:                   # for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file
   tests-failed: /plan-failures
-projects:                 # where this project sends a message for another project's queue (plans send): that project's checkout's path on this machine, or its webhook's address
-  Other: /home/me/other
-senders:                  # the public key of each project whose messages this one's webhook takes, in the form that project's plans send --key prints
-  Other: <key>
 reviews:                  # the reviews before a push. With no reviews key, four: plan, code-review, codex and result. The result review runs only where the plan asks for it by a line beginning "Result review:"; of the other three, a small build (see "A small build runs the plan review alone") runs the plan review alone. A project whose form is compact (the form key above) runs no review unless this key names some
   - code-review
 sensitive:                # path globs where a change of any size gets every review, such as a schema or the code that reads or writes people's data
@@ -386,6 +382,42 @@ next one opens as it. An agent anyone else named, any but the two, is
 left alone. The plugin sets none itself, and a folder with no
 project file opens as Claude Code's own.
 (decisions.md#chats-open-as-the-agent)
+
+**One person's setup is in `.claude/workflow.local.md`**, beside the
+project file and ignored by git: frontmatter alone, between two `---`
+lines, each of the last five keys meaning what it means in the project
+file. (decisions.md#private-project-file)
+
+```
+---
+projects:                 # where this project sends a message for another project's queue (plans send): that project's checkout's path on this machine, or its webhook's address
+  Other: /home/me/other
+senders:                  # the public key of each project whose messages this one's webhook takes, in the form that project's plans send --key prints
+  Other: <key>
+# these five replace the project file's value whole when written here
+timezone: Europe/Madrid
+executors: 3
+reuse: 200000
+daily: /file-reports
+mcp:
+  - .mcp/own-server.json
+---
+```
+
+It takes these seven keys and no other, since any other is the
+project's rule and one checkout would build by other rules unseen.
+`projects` and `senders` in the project file are not read. For each of
+the five, the value here is used whole in place of the project file's,
+and the two are never merged; a key here with nothing under it gives
+the plugin's default, whatever the project file says. The queue reads
+the file from the main checkout, the folder the worktrees are made from,
+at every use, since a worktree holds no file git ignores, and the
+plugin adds it to `.git/info/exclude` when a chat starts. The assistant
+writes it, on the owner's word in its own chat and never on a
+message's. `plans check` names a key in the wrong file, and a private
+file git tracks or does not ignore. A message refused because its
+sender is not under `senders` is counted, and `plans` gives the count
+for a day after the last one, with nothing of the message in it.
 
 **`land: pull-request` lands by pull request.** A plan's author writes
 where it lands in a `Lands` line under its header paragraph; absent the
@@ -739,7 +771,7 @@ while its file waits; `plans first --undo <path>` takes it out.
 (decisions.md#plan-put-first)
 
 **A queue has as many executors as its project file's `executors`
-says**, one by default, numbered. A machine whose plugin option
+says**, or the private file's, one by default, numbered. A machine whose plugin option
 `executors` (a setting of the plugin on that machine, set with `claude
 plugin configure`) is lower runs only that many in each project's
 queue, never more than the file's; `plans`, on the line that lists the
@@ -984,13 +1016,13 @@ which starts one more and logs the words. No hook and no executor
 passes it, and it passes nothing else.
 (decisions.md#starts-bounded)
 
-**A daily prompt is the queue's, never a chat's.** The project file's
-`daily` key names a prompt, and the queue gives it to the open
-assistant chat once a day, at 07:00 by the machine's clock or the
-key's `at`, opening the chat when none is open or the open one is
-cold: `Daily:
-.claude/workflow.md.`, on which the assistant reads the key and does
-what it says by its own rules ("The daily prompt" in
+**A daily prompt is the queue's, never a chat's.** The `daily` key, in
+the project file or in `.claude/workflow.local.md`, names a prompt, and
+the queue gives it to the open assistant chat once a day, at 07:00 by
+the machine's clock or the key's `at`, opening the chat when none is
+open or the open one is cold: `Daily: <the file>.`, the file whose key
+is used, on which the assistant reads the key and does what it says by
+its own rules ("The daily prompt" in
 `docs/handing-on.md`). A time that passed while the machine was off,
 the queue paused or no chat could be reached is made up once, at the
 next chat's start, `plans` or start, however many days went by. `plans`
@@ -1289,7 +1321,7 @@ and under `Already on <branch>` the fixes pushed straight.
 A fix after the day's pull request was merged or closed opens the day's
 next part at once, `Small fixes, <d Month yyyy>, part two` from
 `fixes-<yyyy-mm-dd>-2` (then part three from `-3`), and later fixes join
-it; none waits for another day. The day is the owner's: by the project file's `timezone`, else the
+it; none waits for another day. The day is the owner's: by the `timezone` key, else the
 machine's clock. `plans fixes` says the day's branch, its pull request
 or the title one opens with, and each fixes branch left without one,
 for which the next plan's start opens one.
@@ -1519,7 +1551,10 @@ queue runs at once on the machine is `executors`, which lowers a
 project file's number and never raises it; unset, the project file's
 number; how many commands that take the resource `machine`, written
 `plans hold machine -- <command>`, run at once on the machine, across
-every project's queue, is `machine_slots`; unset, one.
+every project's queue, is `machine_slots`; unset, one. An option is one
+machine's, for all its projects, and `.claude/workflow.local.md` is one
+checkout's: `executors` there replaces the project file's number, and
+the option still lowers it; `machine_slots` is the option's alone.
 
 **The plugin checks its own install at every session's start.** An
 installed copy missing any of the plugin's files is said in the

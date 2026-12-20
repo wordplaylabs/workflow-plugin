@@ -3145,7 +3145,7 @@ describe("plan-queue", () => {
       g(clone, "checkout", "-q", "--detach", "origin/test");
       writeFileSync(
         join(clone, ".gitignore"),
-        ".claude/executor.*\n.claude/planner.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n.claude/outbox/\n.claude/outbox-timer.json\n.claude/message-key.pem\n.claude/inbox-told.json\nplans/inbox/\n",
+        ".claude/executor.*\n.claude/planner.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n.claude/workflow.local.md\n.claude/outbox/\n.claude/outbox-timer.json\n.claude/message-key.pem\n.claude/inbox-told.json\nplans/inbox/\n",
       );
       g(clone, "commit", "-q", "-am", "two kinds");
       const behind = g(clone, "rev-parse", "HEAD");
@@ -3179,7 +3179,7 @@ describe("plan-queue", () => {
       g(clone, "checkout", "-q", "--detach", "origin/test");
       writeFileSync(
         join(clone, ".gitignore"),
-        ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n.claude/outbox/\n.claude/outbox-timer.json\n.claude/message-key.pem\n.claude/inbox-told.json\nplans/inbox/\n",
+        ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n.claude/workflow.local.md\n.claude/outbox/\n.claude/outbox-timer.json\n.claude/message-key.pem\n.claude/inbox-told.json\nplans/inbox/\n",
       );
       g(clone, "commit", "-q", "-am", "three kinds");
       const behind = g(clone, "rev-parse", "HEAD");
@@ -26113,10 +26113,57 @@ else if (args[0] === "-p") {
     expect(sent(dir)).toHaveLength(1);
   });
 
+  it("the line names the private file when the key is its", { timeout: 60_000 }, () => {
+    const dir = project();
+    const id = chat(dir).sessionId;
+    const local = join(dir, ".claude", "workflow.local.md");
+    writeFileSync(local, "---\ndaily: /my-morning\n---\n");
+    try {
+      expect(queue(dir, ["daily"], at(29, 9))).toContain("was sent the daily prompt.");
+      expect(sent(dir)[0]).toContain("\nDaily: .claude/workflow.local.md.\n");
+      expect(sent(dir)[0]).toContain(
+        "From this project's queue, not a person: .claude/workflow.local.md's `daily` key names a prompt",
+      );
+      expect(queue(dir, ["list"], at(29, 15))).toContain(
+        "\nThe daily prompt: /my-morning at 07:00,",
+      );
+      // A private file without the key leaves the project file's, and its line.
+      writeFileSync(local, "---\nexecutors: 2\n---\n");
+      expect(queue(dir, ["daily"], at(30, 9))).toContain("was sent the daily prompt.");
+      expect(sent(dir)[1]).toContain("\nDaily: .claude/workflow.md.\n");
+      expect(sent(dir)[1]).toContain("not a person: the project file's `daily` key names a prompt");
+    } finally {
+      rmSync(stateFile(id), { force: true });
+    }
+  });
+
+  // plans/private-project-settings.md
+  it("a chat's start ignores the private file before anyone writes it", { timeout: 60_000 }, () => {
+    for (const form of ["", "form: compact\n"]) {
+      const dir = fixture("Runs", form);
+      const exclude = join(dir, ".git", "info", "exclude");
+      const lines = () => (existsSync(exclude) ? readFileSync(exclude, "utf8") : "").split("\n");
+      expect(lines()).not.toContain(".claude/workflow.local.md");
+      writeFileSync(join(dir, "rows.json"), "[]");
+      // The agent is set already, so nothing but this start writes the line.
+      writeFileSync(
+        join(dir, ".claude", "settings.local.json"),
+        JSON.stringify({ agent: `workflow:${form ? "maker" : "assistant"}` }),
+      );
+      session(dir, at(29, 9));
+      expect(lines()).toContain(".claude/workflow.local.md");
+    }
+    // A project with no project file is not the workflow's: nothing is written.
+    const bare = temp("local-bare-");
+    g(bare, "init", "-q");
+    session(bare, at(29, 9));
+    expect(readFileSync(join(bare, ".git", "info", "exclude"), "utf8")).not.toContain(".claude");
+  });
+
   it("a project file that names none changes nothing", { timeout: 60_000 }, () => {
     const dir = project("");
     expect(queue(dir, ["daily"], at(29, 9))).toBe(
-      "No daily prompt here: the daily key of .claude/workflow.md names one.\n",
+      "No daily prompt here: to have one, write the daily key in .claude/workflow.md or .claude/workflow.local.md.\n",
     );
     expect(queue(dir, ["list"], at(29, 9))).not.toMatch(/^The daily prompt/m);
     session(dir, at(29, 9));
@@ -27366,15 +27413,16 @@ describe("a message between projects", () => {
     await new Promise((done) => server.on("listening", done));
     return `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`;
   };
+  /** A project's private file (decisions.md#private-project-file). */
+  const mine = (root: string, front: string) =>
+    writeFileSync(join(root, ".claude", "workflow.local.md"), `---\n${front}---\n`);
   /** Two projects: Garden sends, Lessons takes from it under `senders`. */
   const pair = async (to: (lessons: string) => string) => {
     const lessons = fixture("Lessons");
-    const garden = fixture("Garden", `projects:\n  Lessons: ${to(lessons)}\n`);
+    const garden = fixture("Garden");
+    mine(garden, `projects:\n  Lessons: ${to(lessons)}\n`);
     const key = keyPair(join(garden, ".claude", "message-key.pem")).publicKey;
-    writeFileSync(
-      join(lessons, ".claude", "workflow.md"),
-      `---\nname: Lessons\nbranch: test\nsenders:\n  Garden: ${key}\n---\n`,
-    );
+    mine(lessons, `senders:\n  Garden: ${key}\n`);
     return { lessons, garden, key };
   };
   const signedHeaders = (
@@ -27401,17 +27449,15 @@ describe("a message between projects", () => {
     const lessons = fixture("Lessons");
     const receiver = await queueAt(lessons);
     const address = await listening(receiver);
-    const garden = fixture("Garden", `projects:\n  Lessons: ${address}\n`);
+    const garden = fixture("Garden");
+    mine(garden, `projects:\n  Lessons: ${address}\n`);
     const sender = await queueAt(garden);
     const shown = await sender.sendCommand(["--key"]);
     const [, key] = /\n {2}Garden: (\S+)$/.exec(shown.said) || [];
     expect(shown.said).toBe(
-      `This project's public key. It goes under senders in the .claude/workflow.md of each project that takes this project's messages, as this line:\n  Garden: ${key}`,
+      `This project's public key. It goes under senders in the .claude/workflow.local.md of each project that takes this project's messages, a file of that project's checkout that git ignores, as this line:\n  Garden: ${key}`,
     );
-    writeFileSync(
-      join(lessons, ".claude", "workflow.md"),
-      `---\nname: Lessons\nbranch: test\nsenders:\n  Garden: ${key}\n---\n`,
-    );
+    mine(lessons, `senders:\n  Garden: ${key}\n`);
     const sent = await sender.sendCommand(["Lessons"], { input: () => "Is the trial up?\n" });
     expect(sent.status).toBe(0);
     const [id] = inbox(lessons);
@@ -27433,6 +27479,85 @@ describe("a message between projects", () => {
     });
     expect(inbox(lessons)).toEqual([id]);
     expect(readFileSync(join(lessons, "plans", "inbox", id), "utf8")).toBe(text);
+    // The private file and what the message left are none of git's.
+    expect(g(lessons, "status", "--porcelain", "-uall")).toBe("?? .claude/workflow.md");
+  });
+
+  it("a sender added to the private file is taken by the same process", async () => {
+    const lessons = fixture("Lessons");
+    const receiver = await queueAt(lessons);
+    const { privateKey, publicKey } = keyPair(join(temp("message-key-"), "message-key.pem"));
+    const send = () => receiver.answerMessage(signedHeaders(privateKey), Buffer.from("Hello"));
+    expect(send()).toEqual({ status: 401 });
+    // The project file's own line is not read.
+    writeFileSync(
+      join(lessons, ".claude", "workflow.md"),
+      `---\nname: Lessons\nbranch: test\nsenders:\n  Garden: ${publicKey}\n---\n`,
+    );
+    expect(send()).toEqual({ status: 401 });
+    expect(inbox(lessons)).toEqual([]);
+    mine(lessons, `senders:\n  Garden: ${publicKey}\n`);
+    expect(send()).toMatchObject({ status: 202 });
+    expect(inbox(lessons)).toHaveLength(1);
+  });
+
+  it("a refused message is counted and said for a day", { timeout: 30_000 }, async () => {
+    const { lessons, garden } = await pair(() => "http://127.0.0.1:1/hook");
+    const receiver = await queueAt(lessons);
+    const { privateKey } = keyPair(join(garden, ".claude", "message-key.pem"));
+    const { privateKey: other } = generateKeyPairSync("ed25519");
+    const kept = join(lessons, ".claude", "webhook.refused.json");
+    const now = new Date(2026, 11, 20, 9, 5).getTime();
+    utimesSync(join(lessons, ".claude", "workflow.local.md"), new Date(now), new Date(now));
+    const answer = (from: string, at: number, key = privateKey) =>
+      receiver.answerMessage(signedHeaders(key, { from, now: at }), Buffer.from("Hello"), {
+        now: at,
+      });
+    // A sender that is listed, its signature wrong, is told why by its own side.
+    expect(answer("Garden", now, other)).toEqual({ status: 401 });
+    expect(receiver.refusedLine(now)).toEqual([]);
+    expect(existsSync(kept)).toBe(false);
+    expect(answer("Stranger", now)).toEqual({ status: 401 });
+    const words = (count: string, when: string) =>
+      `The webhook refused ${count} from other projects, the latest ${when}: each came from a project that is not under senders in .claude/workflow.local.md, the file of this checkout that git ignores. A checkout cloned again starts without that file. To take a project's messages, run plans send --key in that project and add the line it prints to that file, under senders.`;
+    expect(receiver.refusedLine(now)).toEqual([words("1 message", "09:05")]);
+    const later = now + 60_000;
+    expect(answer("Another", later)).toEqual({ status: 401 });
+    expect(receiver.refusedLine(later)).toEqual([words("2 messages", "09:06")]);
+    expect(JSON.parse(readFileSync(kept, "utf8"))).toEqual({
+      count: 2,
+      firstAt: now,
+      lastAt: later,
+    });
+    const day = 24 * 3_600_000;
+    expect(receiver.refusedLine(later + day)).toEqual([words("2 messages", "20 December 09:06")]);
+    // The private file changed after the last one: said as past, until one is refused again.
+    const local = join(lessons, ".claude", "workflow.local.md");
+    utimesSync(local, new Date(later + 1000), new Date(later + 1000));
+    expect(receiver.refusedLine(later + 2000)).toEqual([
+      `${words("2 messages", "09:06")} That file was changed after the latest one: if the project was added, nothing is left to do.`,
+    ]);
+    utimesSync(local, new Date(now), new Date(now));
+    // The project file's own senders line is why: said at the end.
+    const front = join(lessons, ".claude", "workflow.md");
+    const before = readFileSync(front, "utf8");
+    writeFileSync(front, before.replace("branch: test\n", "branch: test\nsenders:\n  A: b\n"));
+    expect(receiver.refusedLine(later)).toEqual([
+      `${words("2 messages", "09:06")} .claude/workflow.md still has a senders: line, which is no longer read: move it and the lines under it to .claude/workflow.local.md, a file of this checkout that git ignores.`,
+    ]);
+    writeFileSync(front, before);
+    // A day after the last one nothing is said and the record is gone; one refused after it counts from one.
+    expect(answer("Stranger", later + day + 1)).toEqual({ status: 401 });
+    expect(JSON.parse(readFileSync(kept, "utf8")).count).toBe(1);
+    expect(receiver.refusedLine(later + 2 * day + 2)).toEqual([]);
+    expect(existsSync(kept)).toBe(false);
+    // The listing says it.
+    expect(answer("Stranger", Date.now())).toEqual({ status: 401 });
+    const listing = spawnSync("node", [join(here, "plan-queue.mjs"), "list"], {
+      encoding: "utf8",
+      env: { ...process.env, WORKFLOW_ROOT: lessons, CLAUDE_PROJECT_DIR: lessons },
+    }).stdout;
+    expect(listing).toMatch(/^The webhook refused 1 message from other projects, the latest /m);
   });
 
   it("a kept message opens the assistant chat, or is sent to the open one", async () => {
@@ -27655,10 +27780,7 @@ describe("a message between projects", () => {
       expect(readFileSync(log, "utf8")).toBe("message --tell\n");
       // A checkout with no project file takes nothing, and the message is kept.
       const bare = temp("message-bare-");
-      writeFileSync(
-        join(garden, ".claude", "workflow.md"),
-        `---\nname: Garden\nbranch: test\nprojects:\n  Lessons: ${bare}\n---\n`,
-      );
+      mine(garden, `projects:\n  Lessons: ${bare}\n`);
       const kept = await sender.sendCommand(["Lessons"], { input: () => "Again" });
       expect(kept.said).toMatch(
         new RegExp(
@@ -27668,11 +27790,53 @@ describe("a message between projects", () => {
     },
   );
 
+  it(
+    "a message is sent from a worktree by the main checkout's private file",
+    { timeout: 30_000 },
+    async () => {
+      const { lessons, garden } = await pair((dir) => dir);
+      g(garden, "add", "-f", ".claude/workflow.md");
+      g(garden, "commit", "-q", "-m", "one");
+      const tree = join(garden, ".claude", "worktrees", "executor-1");
+      g(garden, "worktree", "add", "-q", "--detach", tree);
+      const { WORKFLOW_ROOT: _root, CLAUDE_PROJECT_DIR: _dir, ...env } = process.env;
+      for (const cwd of [garden, tree]) {
+        const before = inbox(lessons).length;
+        const sent = spawnSync("node", [join(here, "plan-queue.mjs"), "send", "Lessons"], {
+          cwd,
+          env,
+          input: "From a tree\n",
+          encoding: "utf8",
+        });
+        expect(sent.stdout).toMatch(/^Sent to Lessons Assistant, /);
+        expect(inbox(lessons)).toHaveLength(before + 1);
+      }
+    },
+  );
+
+  it("with no private file a send names none, and says what the project file still has", async () => {
+    const garden = fixture("Garden");
+    const file = join(garden, ".claude", "workflow.local.md");
+    const none = `Lessons is not under projects in .claude/workflow.local.md. The projects named there: none. The message was not kept. To send to it, add Lessons under projects in that file, with its checkout's path on this machine or its webhook's address. The file is ${file}: it is this checkout's own and git ignores it, so nothing is committed.`;
+    const send = async () =>
+      (await queueAt(garden)).sendCommand(["Lessons"], { input: () => "Hello" });
+    expect(await send()).toEqual({ said: none, status: 1 });
+    writeFileSync(
+      join(garden, ".claude", "workflow.md"),
+      "---\nname: Garden\nbranch: test\nprojects:\n  Lessons: /home/me/lessons\n---\n",
+    );
+    expect(await send()).toEqual({
+      said: `${none} .claude/workflow.md still has a projects: line, which is no longer read: move it and the lines under it to .claude/workflow.local.md, a file of this checkout that git ignores.`,
+      status: 1,
+    });
+    expect(existsSync(join(garden, ".claude", "outbox"))).toBe(false);
+  });
+
   it("a project the file does not name, or an empty message, is refused and nothing is kept", async () => {
     const { garden } = await pair((dir) => dir);
     const sender = await queueAt(garden);
     expect(await sender.sendCommand(["Third"], { input: () => "Hello" })).toEqual({
-      said: "Third is not under projects in .claude/workflow.md, which names Lessons. The message was not kept. To send to it, write a short plan that adds Third under projects, with its checkout's path on this machine or its webhook's address.",
+      said: `Third is not under projects in .claude/workflow.local.md. The projects named there: Lessons. The message was not kept. To send to it, add Third under projects in that file, with its checkout's path on this machine or its webhook's address. The file is ${join(garden, ".claude", "workflow.local.md")}: it is this checkout's own and git ignores it, so nothing is committed.`,
       status: 1,
     });
     expect(await sender.sendCommand(["Lessons"], { input: () => " \n" })).toEqual({

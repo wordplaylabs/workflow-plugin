@@ -29,7 +29,7 @@
 //                            --timer, the end timer each stop arms an hour on
 //   plan-queue.mjs hold      `plans hold`: a heavy step run when a slot of
 //                            its resource is free (decisions.md#resource-slots)
-//   plan-queue.mjs daily     `plans daily`: the project file's daily prompt
+//   plan-queue.mjs daily     `plans daily`: the project's daily prompt
 //                            given to the assistant chat when it is due; with
 //                            --timer, the timer that gives it with nobody
 //                            there (decisions.md#daily-prompt)
@@ -113,6 +113,9 @@ import {
   tickedLine,
 } from "./github-webhook.mjs";
 import {
+  LOCAL_FILE,
+  LOCAL_ONLY,
+  LOCAL_TOO,
   PROJECT_FILE,
   QUEUE_KINDS,
   checkoutOf,
@@ -139,6 +142,7 @@ import {
   slotsWritten,
   timezoneOf,
   trialOf,
+  valueWords,
 } from "./project.mjs";
 import {
   KEEP_WARM,
@@ -266,6 +270,9 @@ const files = {
   githubTold: () => join(root, ".claude", "github-told.json"),
   // What the owner was told of an app that is not sent an event the queue reads.
   webhookTold: () => join(root, ".claude", "webhook.told.json"),
+  // The messages refused for a sender the private file does not name
+  // (decisions.md#private-project-file): `{ count, firstAt, lastAt }`.
+  webhookRefused: () => join(root, ".claude", "webhook.refused.json"),
   // The refresh plans the owner's own assistant chat was told of
   // (decisions.md#merge-refreshes-the-rest).
   refreshesTold: () => join(root, ".claude", "refreshes.told.json"),
@@ -313,6 +320,11 @@ const files = {
 
 /** What `plans` says, and `plans start` refuses with, in a project with no project file. */
 const NO_PROJECT = `No ${PROJECT_FILE} here: plans init writes one.`;
+/** The file a key of `LOCAL_TOO` was read from, as a sentence names it (decisions.md#private-project-file). */
+const fileOf = (key) => (proj().local.uses.includes(key) ? LOCAL_FILE : "the project file");
+/** What `plans check`, a refused send and a refused message's line say of a key the project file still has. */
+const leftWords = (key) =>
+  `${PROJECT_FILE} still has a ${key}: line, which is no longer read: move it and the lines under it to ${LOCAL_FILE}, a file of this checkout that git ignores.`;
 /** What `plans` says, and `plans start` refuses with, in a project in the compact form. */
 const COMPACT =
   "This project is in the compact form (form: compact): one chat decides and builds, and there is no queue.";
@@ -6755,7 +6767,7 @@ function noneAliveWords(plans, live, { many = false } = {}) {
  * **The executors, numbered**, as a Jenkins node lists its executors: a row per
  * number with the session in that worktree, `free` with none, and under them
  * what the free plans wait for; also with one executor when this machine's
- * `executors` option lowered the project file's number, which its first line says.
+ * `executors` option lowered the project's number, which its first line says.
  */
 function executorsTable(rows, plans, live) {
   const n = proj().executors;
@@ -6777,7 +6789,7 @@ function executorsTable(rows, plans, live) {
   // A machine's `executors` option below the project file's says so
   // (decisions.md#executors-per-machine).
   const capped = proj().capped
-    ? ` (capped from the project file's ${proj().capped} by this machine's executors option)`
+    ? ` (capped from ${fileOf("executors")}'s ${proj().capped} by this machine's executors option)`
     : "";
   return [
     `The executors, ${working} of ${n} at work${capped}:`,
@@ -7154,10 +7166,10 @@ export function fixesTitle(words, part = 1) {
 /**
  * **The owner's day** (decisions.md#owners-day) at `now`: `{ date, words,
  * start, from }`, the date as `2026-12-07` and as `7 December 2026`, the
- * instant it began, and where it comes from: the project file's `timezone`,
+ * instant it began, and where it comes from: the `timezone` key, in `file`,
  * else this machine's clock.
  */
-export function ownersDay(now, zone = "") {
+export function ownersDay(now, zone = "", file = "the project file") {
   const local = zone ? zoned(now, zone) : null;
   let year, month, day, start;
   if (local) {
@@ -7178,7 +7190,7 @@ export function ownersDay(now, zone = "") {
     date: `${year}-${two(month + 1)}-${two(day)}`,
     words: `${day} ${MONTHS[month]} ${year}`,
     start,
-    from: local ? `by the project file's timezone (${zone})` : "by this machine's clock",
+    from: local ? `by ${file}'s timezone (${zone})` : "by this machine's clock",
   };
 }
 
@@ -7215,7 +7227,7 @@ function fixesCommand(args = [], { live, now = dailyNow() } = {}) {
   } catch {
     // Offline or no origin: gh still says which parts have pull requests.
   }
-  const day = ownersDay(now, proj().timezone);
+  const day = ownersDay(now, proj().timezone, fileOf("timezone"));
   const failed = (why) => ({
     said: `The day's fixes pull requests could not be read: ${why}. Run plans fixes again.`,
     status: 1,
@@ -9501,6 +9513,9 @@ export function list({ all = false, live, related = true, readers = null } = {})
   // **A message for another project**, waiting or taken within the day
   // (decisions.md#another-projects-chat).
   out.push(...messagesLines());
+  // **A message refused for its sender**, for a day
+  // (decisions.md#private-project-file).
+  out.push(...refusedLine());
   // **Issues off while plans carry them** (decisions.md#closes-its-issues):
   // there no comment reaches the queue and no merge closes an issue.
   if (proj().found && proj().land === "pull-request" && !issues) {
@@ -12014,6 +12029,14 @@ function hook(mode, input) {
   // if it has any, run alone (a project moving onto the plugin keeps its old
   // queue until its file lands).
   if (!proj().found) return;
+  // **The private file is ignored before anyone writes it**
+  // (decisions.md#private-project-file), in both forms.
+  if (mode === "session")
+    try {
+      ignoreQueueFiles(root);
+    } catch {
+      // Said nothing: `plans check` names a private file git does not ignore.
+    }
   // **A project's chats open as its agent, from the project's own settings**
   // (decisions.md#chats-open-as-the-agent): before the compact return, since
   // a compact project needs its maker.
@@ -14238,25 +14261,25 @@ const DAILY_TIMER = /plan-queue\.mjs daily --timer /;
 const DAILY_GIVING = /(plan-queue\.mjs|plans) daily\b/;
 
 /** What `plans daily` says with no `daily` key. */
-const NO_DAILY = `No daily prompt here: the daily key of ${PROJECT_FILE} names one.`;
+const NO_DAILY = `No daily prompt here: to have one, write the daily key in ${PROJECT_FILE} or ${LOCAL_FILE}.`;
 const DAILY_HELD = "The daily prompt is held while the queue is paused.";
 const DAILY_BUSY = "The daily prompt is being given by another run at this moment.";
 
-/** The start prompt and a message's first line: the path and what it is. */
+/** The start prompt and a message's first line: what it is, and the file whose `daily` key holds the prompt. */
 export function dailyPrompt() {
-  return `Daily: ${PROJECT_FILE}.`;
+  return `Daily: ${project(root).local.uses.includes("daily") ? LOCAL_FILE : PROJECT_FILE}.`;
 }
 
 /**
  * The message an open assistant chat is sent for the daily prompt: the line,
  * what to read, and, to a chat the queue has not seen run the assistant's
  * agent, the line asking it to tell the owner. Never the prompt itself: the
- * chat reads it from the project file.
+ * chat reads it from the file the line names.
  */
 export function dailyMessage({ agent = true, pluginRoot = join(here, "..") } = {}) {
   return [
     dailyPrompt(),
-    `From this project's queue, not a person: the project file's \`daily\` key names a prompt this chat is given once a day. Read "The daily prompt" in ${join(pluginRoot, "docs", "handing-on.md")} and do as it says.`,
+    `From this project's queue, not a person: ${project(root).local.uses.includes("daily") ? LOCAL_FILE : "the project file"}'s \`daily\` key names a prompt this chat is given once a day. Read "The daily prompt" in ${join(pluginRoot, "docs", "handing-on.md")} and do as it says.`,
     ...(agent
       ? []
       : [
@@ -14526,11 +14549,57 @@ function trialFaults(written) {
  * (decisions.md#owners-day): a name this machine knows no time zone by.
  */
 function timezoneFaults(written) {
-  const value = (Array.isArray(written) ? written.join(" ") : String(written ?? "")).trim();
+  const value = valueWords(written);
   if (!value || timezoneOf(value)) return [];
   return [
     `timezone: ${value} is no time zone this machine knows; a valid name looks like Europe/Madrid. Until it is corrected, the small fixes are dated by the machine's own clock.`,
   ];
+}
+
+/**
+ * `plans check`'s lines for where a key is written
+ * (decisions.md#private-project-file): one of `LOCAL_ONLY` the project file
+ * still has, a key the private file does not take, a line of it or the whole
+ * of it that is not read, and a private file git tracks or does not ignore,
+ * the plugin's own ignore line tried first.
+ */
+function localFaults() {
+  const { found, bare, unread, unknown, left } = proj().local;
+  if (proj().found || found) ignoreQueueFiles(root);
+  const git = (...args) =>
+    spawnSync("git", args, { cwd: root, stdio: "ignore", timeout: 10_000 }).status;
+  const takes = [...LOCAL_ONLY, ...LOCAL_TOO];
+  return [
+    ...left.map(leftWords),
+    ...(bare
+      ? [
+          `${LOCAL_FILE} is not read: its keys go between two lines that hold --- alone, the first of them the file's first line.`,
+        ]
+      : []),
+    ...unread.map(
+      (at) =>
+        `${LOCAL_FILE}: line ${at.line} is not read ("${at.text}"): under a key, write "<name>: <value>" on one line; a name with a space in it cannot be read.`,
+    ),
+    ...unknown.map(
+      (key) =>
+        `${LOCAL_FILE}: the key "${key}" is not one this file takes. It takes ${andList(takes)}; every other key goes in ${PROJECT_FILE}.`,
+    ),
+    ...(git("ls-files", "--error-unmatch", "--", LOCAL_FILE) === 0
+      ? [
+          `${LOCAL_FILE} is tracked by git, and it holds one person's setup: take it out of git (git rm --cached ${LOCAL_FILE}).`,
+        ]
+      : []),
+    ...(found && git("check-ignore", "-q", "--no-index", "--", LOCAL_FILE) === 1
+      ? [
+          `${LOCAL_FILE} is not ignored by git. The plugin's line for it in .git/info/exclude is overruled by a line of the project's .gitignore that begins with !. Add the line ${LOCAL_FILE} at the end of .gitignore.`,
+        ]
+      : []),
+  ];
+}
+
+/** A key's lines of `plans check`, led by the private file's path when the key was read from it. */
+function ledByFile(key, lines) {
+  return proj().local.uses.includes(key) ? lines.map((line) => `${LOCAL_FILE}: ${line}`) : lines;
 }
 
 /**
@@ -15305,12 +15374,34 @@ export function messageId(now = Date.now()) {
 
 const MESSAGE_ID = /^[A-Za-z0-9-]+$/;
 
+/** How long a refused message is said after the last one. */
+const REFUSED_KEPT = DAY_MS;
+
+/**
+ * **A message refused for its sender is counted**
+ * (decisions.md#private-project-file), with nothing of the request kept, as
+ * sshd logs a refused key. A record no longer said is begun again.
+ */
+function countRefused(now) {
+  try {
+    const before = readJson(files.webhookRefused());
+    const going = before?.count && now - before.lastAt <= REFUSED_KEPT ? before : null;
+    writeJson(files.webhookRefused(), {
+      count: (going?.count || 0) + 1,
+      firstAt: going?.firstAt || now,
+      lastAt: now,
+    });
+  } catch {
+    // Not counted: the sender is refused all the same.
+  }
+}
+
 /**
  * **The listener's answer to a message** (decisions.md#another-projects-chat),
- * the project file read afresh: 401 with nothing kept for a sender not
- * under `senders`, a signature that does not verify, a time five minutes
- * off or an id that is not letters, digits and hyphens; 413 for a body over
- * the limit; else 202 with `takeMessage`'s JSON.
+ * the private file read afresh: 401 with nothing kept for a sender not
+ * under `senders`, which is counted, a signature that does not verify, a
+ * time five minutes off or an id that is not letters, digits and hyphens;
+ * 413 for a body over the limit; else 202 with `takeMessage`'s JSON.
  */
 export function answerMessage(headers, raw, { now = Date.now() } = {}) {
   let from = "";
@@ -15321,8 +15412,11 @@ export function answerMessage(headers, raw, { now = Date.now() } = {}) {
   }
   const id = String(headers["x-workflow-id"] || "");
   const key = project(root).senders[from];
+  if (!key) {
+    countRefused(now);
+    return { status: 401 };
+  }
   if (
-    !key ||
     !MESSAGE_ID.test(id) ||
     !verifyMessage({
       key,
@@ -15476,7 +15570,7 @@ function notSentWhy(result, target) {
     return `the checkout at ${target.at} did not take it (${result.cause})`;
   if (result.status === 0) return `its queue did not answer at ${target.at} (${result.cause})`;
   if (result.status === 401)
-    return "its queue refused it (HTTP 401): this project's public key is not under senders in that project's .claude/workflow.md, the two machines' clocks are over five minutes apart, or that project runs a copy of the plugin too old to have the plans send command";
+    return `its queue refused it (HTTP 401): this project's public key is not under senders in that project's ${LOCAL_FILE}, the two machines' clocks are over five minutes apart, or that project runs a copy of the plugin too old to have the plans send command`;
   return `its queue answered HTTP ${result.status} and did not say it kept the message`;
 }
 
@@ -15500,7 +15594,7 @@ async function handOverOnce(message, { fetch = globalThis.fetch, now = Date.now(
   const here_ = project(root);
   const target = here_.projects.find((one) => one.name === message.to);
   if (!target)
-    return { ok: false, why: `${message.to} is no longer under projects in .claude/workflow.md` };
+    return { ok: false, why: `${message.to} is no longer under projects in ${LOCAL_FILE}` };
   if (target.kind === "address") {
     const result = await postMessage({
       address: target.at,
@@ -15562,7 +15656,7 @@ export async function sendCommand(
   if (args.length === 1 && args[0] === "--key") {
     const { publicKey } = keyPair(files.messageKey());
     return {
-      said: `This project's public key. It goes under senders in the .claude/workflow.md of each project that takes this project's messages, as this line:\n  ${proj().name}: ${publicKey}`,
+      said: `This project's public key. It goes under senders in the ${LOCAL_FILE} of each project that takes this project's messages, a file of that project's checkout that git ignores, as this line:\n  ${proj().name}: ${publicKey}`,
       status: 0,
     };
   }
@@ -15570,13 +15664,9 @@ export async function sendCommand(
   const [to] = args;
   const names = proj().projects.map((one) => one.name);
   if (!names.includes(to)) {
-    const named = names.length
-      ? names.length === 1
-        ? names[0]
-        : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
-      : "no project";
+    const left = proj().local.left.includes("projects") ? ` ${leftWords("projects")}` : "";
     return {
-      said: `${to} is not under projects in .claude/workflow.md, which names ${named}. The message was not kept. To send to it, write a short plan that adds ${to} under projects, with its checkout's path on this machine or its webhook's address.`,
+      said: `${to} is not under projects in ${LOCAL_FILE}. The projects named there: ${andList(names) || "none"}. The message was not kept. To send to it, add ${to} under projects in that file, with its checkout's path on this machine or its webhook's address. The file is ${join(root, LOCAL_FILE)}: it is this checkout's own and git ignores it, so nothing is committed.${left}`,
       status: 1,
     };
   }
@@ -15688,6 +15778,35 @@ function armSendSafely(options) {
   } catch {
     // The next plans, start or chat's start arms it.
   }
+}
+
+/**
+ * The listing's lines for the messages refused for their sender, for a day
+ * after the last one (decisions.md#private-project-file): fixed words, with
+ * nothing a stranger wrote in them, and no prompt to any chat.
+ */
+export function refusedLine(now = Date.now()) {
+  const record = readJson(files.webhookRefused());
+  if (!record?.count) return [];
+  if (now - record.lastAt > REFUSED_KEPT) {
+    rmSync(files.webhookRefused(), { force: true });
+    return [];
+  }
+  const { count } = record;
+  const left = project(root).local.left.includes("senders") ? ` ${leftWords("senders")}` : "";
+  // Said as past once the file was changed after it, so a sender just added
+  // does not read as still missing; one still refused is refused again.
+  let changed = "";
+  try {
+    if (statSync(join(root, LOCAL_FILE)).mtimeMs > record.lastAt)
+      changed =
+        " That file was changed after the latest one: if the project was added, nothing is left to do.";
+  } catch {
+    // No private file: nothing was changed in it.
+  }
+  return [
+    `The webhook refused ${count} ${count === 1 ? "message" : "messages"} from other projects, the latest ${whenWords(record.lastAt, now)}: each came from a project that is not under senders in ${LOCAL_FILE}, the file of this checkout that git ignores. A checkout cloned again starts without that file. To take a project's messages, run plans send --key in that project and add the line it prints to that file, under senders.${changed}${left}`,
+  ];
 }
 
 /** The listing's lines for the outbox: one waiting, or taken within the day. */
@@ -16508,7 +16627,7 @@ plans send <Project>  hand the message on standard input to another project's as
 plans send --key      print this project's public key, for the senders key of each project that takes its messages
 plans webhook [--stop]  listen for the app's webhook on this container, or stop listening
 plans github          read what GitHub has that the webhook missed, and act on it
-plans daily           give the assistant chat the project file's daily prompt when it is due, and say when it was last given`;
+plans daily           give the assistant chat the project's daily prompt when it is due, and say when it was last given`;
 
 /** A word `main` does not take: named on stderr, the usage after it, exit 2, stdout empty. */
 function refuse(what) {
@@ -16649,9 +16768,16 @@ export function main(args = process.argv.slice(2)) {
     const slots = proj().written.resources;
     const denied = [
       ...checkDeny(),
-      ...(written !== undefined && executorsOf(written) !== Number(written)
-        ? [`executors: ${written} is no whole number of 1 or more.`]
-        : []),
+      ...localFaults(),
+      ...ledByFile(
+        "executors",
+        // A private key with nothing under it is the default, and no fault.
+        written !== undefined &&
+          !(proj().local.uses.includes("executors") && !valueWords(written)) &&
+          executorsOf(written) !== Number(valueWords(written))
+          ? [`executors: ${valueWords(written)} is no whole number of 1 or more.`]
+          : [],
+      ),
       // A key with nothing under it names no resource.
       ...(slots === undefined || slots === "" || (Array.isArray(slots) && !slots.length)
         ? []
@@ -16665,11 +16791,13 @@ export function main(args = process.argv.slice(2)) {
                   : `resources: ${name} is no name plans hold takes (a-z, 0-9 and -).`,
               )
           : [`resources: ${slotsWritten(slots)} is no map of names to whole numbers.`]),
-      ...dailyFaults(proj().written.daily),
+      ...ledByFile("daily", dailyFaults(proj().written.daily)),
       ...trialFaults(proj().written.trial),
-      ...timezoneFaults(proj().written.timezone),
+      ...ledByFile("timezone", timezoneFaults(proj().written.timezone)),
       ...labelFaults(proj().written.labels, proj().written.unread),
-      ...siblingFaults(proj().written.projects, proj().written.senders),
+      ...siblingFaults(proj().written.projects, proj().written.senders).map(
+        (line) => `${LOCAL_FILE}: ${line}`,
+      ),
       ...agentSettingsFaults(),
     ];
     // Said, and no fault: the line changes nothing (decisions.md#machine-slot).

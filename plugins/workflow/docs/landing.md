@@ -337,7 +337,7 @@ by side (decisions.md#days-fixes, decisions.md#fixes-side-by-side).
   request or the title one opens with, and the instant from which the
   fixes pushed straight (`Lands: fix, now.`) are listed. Part 1 is
   `fixes-<yyyy-mm-dd>`, part `<n>` `fixes-<yyyy-mm-dd>-<n>`, the date
-  the owner's (the project file's `timezone`, else the machine's;
+  the owner's (the `timezone` key's, else the machine's;
   decisions.md#owners-day). No fix waits for another day. Below,
   `fixes-<yyyy-mm-dd>` is the branch `plans fixes` gives. **The
   day's tip** is `origin/fixes-<yyyy-mm-dd>` when origin has it, else

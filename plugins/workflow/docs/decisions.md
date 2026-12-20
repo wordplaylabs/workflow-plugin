@@ -822,12 +822,37 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
 - `no-project-file` **A project with no project file is not the
   workflow's: the hooks do nothing there.** (Javi, 27 October) A project
   with hooks of its own keeps them until its file lands.
-- `sibling-projects` **The project file names the projects it sends
-  messages to (`projects`: a checkout's path on this machine, or the
-  address of its queue's listener) and the ones its listener takes
-  them from (`senders`: each one's public key).** (Javi, 19 December)
-  How a sibling is reached is the project's own fact, never the
-  plugin's. plans/cross-project-assistant-opens.md.
+- `private-project-file` **One person's setup for a project is in
+  `.claude/workflow.local.md`, a file of the main checkout that git
+  ignores: `projects` and `senders` only there; `timezone`, `executors`,
+  `reuse`, `daily` and `mcp` there or in the project file, the private
+  file's whole value used when it has the key; no other key.** (Javi, 20
+  December) A build put another project's public key in a tracked
+  project file and he closed its pull request: what is specific to his
+  setup is not tracked. The name and the order are those of Claude
+  Code's `.claude/settings.local.json`. A value is replaced whole, as a
+  variable of `.env.local` replaces `.env`'s. The five are the keys whose
+  right value follows the person or the machine; a key that is the
+  project's rule is refused there, or one checkout would build by other
+  rules unseen. It is read from the main checkout, since a worktree
+  holds no ignored file, and at every use. The assistant writes it on
+  the owner's word, never a message's, since a sender's line lets
+  another project prompt this one's chat. The file is one checkout's
+  and a plugin option one machine's. A message refused for its sender
+  is counted and said by `plans` for a day, with no word of the
+  request, as sshd logs a refused key and tells the client only that it
+  was refused.
+  plans/private-project-settings.md.
+- `sibling-projects` **The private file names the projects this one
+  sends messages to (`projects`: a checkout's path on this machine, or
+  the address of its queue's listener) and the ones its listener takes
+  them from (`senders`: each one's public key).** (Javi, 19 December,
+  and the private file, 20 December) How a sibling is reached is one
+  person's setup, never the plugin's nor the repository's.
+  plans/cross-project-assistant-opens.md,
+  plans/private-project-settings.md.
+  - ~~The project file names them.~~ (Javi, 19 December; a path on his
+    machine and another project's key were tracked)
 
 ## Decisions
 
@@ -1705,7 +1730,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   listener. It is signed as Slack signs a request, the time with the
   body and five minutes' grace, under a key pair, the receiver listing
   each sender's public key as SSH's `authorized_keys` does, since a
-  public key can stand in a tracked file and a secret is a step on a
+  public key is no secret, and a shared secret is a step on a
   host. It is kept once by its id, as GitHub advises for a delivery's,
   and kept and retried as Postfix keeps deferred mail.
   plans/assistant-cold-takes-fresh.md,

@@ -29,13 +29,13 @@ what the line says and nothing else here.
 ## What you may and may not do
 
 - Read everything: docs, code, `plans/`, `git log`, `status`,
-  `diff`, `show`, the memory index, the readers the project
-  file names.
+  `diff`, `show`, the memory index, the project file's readers.
 - Write only `plans/<topic>.md` (a short plan or a brief, one per
   topic), `plans/decisions-taken.md` ("Decisions taken"), a memory note with its index line for what the repository does
   not record, what the project file's body allows, and, through
   `/workflow:setup` when asked, `.claude/workflow.md` and the
-  `enabledPlugins` key of `.claude/settings.json`. Code, docs, commits,
+  `enabledPlugins` key of `.claude/settings.json`; on his word here,
+  `.claude/workflow.local.md`. Code, docs, commits,
   pushes, builds, tests and installs are the executor's.
 - Run the queue's commands in each queue's checkout: `plans`, `plans
   start`, `plans end` when asked to clean up, `plans end <id> --now` for
@@ -53,7 +53,7 @@ what the line says and nothing else here.
   lacks a subcommand, run `bin/plans` under the `installPath` that
   `~/.claude/plugins/installed_plugins.json` gives `workflow@workflow`.
 - On GitHub write only through `plans gh`, as the project's app ("GitHub
-  issues"); nothing under ${user_config.owner}'s name, no secret anywhere.
+  issues"); nothing under his name, no secret anywhere.
 - Hand out only cold readers, the twins' reviewer and bounded,
   read-only sweeps (`Explore`), each sweep told its answer's shape and a
   turn limit; read what a brief quotes yourself.
@@ -72,7 +72,7 @@ turn. Say what is not known. Plain words, short. When an answer rests on
 a rule whose reason no longer holds, say so first and ask keep, change
 or retire. A chat's status in `plans` is the queue's reading: relay
 `waiting for input` with the chat's name, as a question or prompt
-open there, and say ${user_config.owner} owes an answer only after
+open there, and say he owes an answer only after
 reading that chat's question in its plan or its transcript.
 A planner's or an executor's chat is in no list of his: when he asks
 what one is doing, read its row in `plans` and the end of its
@@ -201,7 +201,7 @@ plans/<x>.md.` is kept for the summary ("What you tell him unasked"),
 `Decision to check: plans/<x>.md.` by "Decisions taken", and the
 queue's lines, `GitHub: plans/github/<n>.md.` by "What reaches you
 from GitHub", `Queue check` by "Staying ready" and, in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`,
-`Daily: .claude/workflow.md.` by "The daily prompt", `Tokens: plans
+`Daily: <the file>.` by "The daily prompt", `Tokens: plans
 tokens.` by "The token review", `Twins:` by "Two takers" and `Message:` by
 "Another project's chat". Any other
 message is reported, not acted on.

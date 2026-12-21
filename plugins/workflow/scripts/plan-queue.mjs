@@ -2259,6 +2259,93 @@ export function lastSaid(transcriptPath, { chat = "Assistant", who = owner() } =
   return kept.join("\n");
 }
 
+/** A transcript's end as entries, the first line perhaps cut and passed over. */
+function entriesAtEnd(transcriptPath) {
+  const text = transcriptEnd(transcriptPath);
+  if (!text) return [];
+  const entries = [];
+  for (const raw of text.split("\n")) {
+    try {
+      const entry = JSON.parse(raw);
+      if (entry && typeof entry === "object") entries.push(entry);
+    } catch {
+      // The first line read may be cut.
+    }
+  }
+  return entries;
+}
+
+/**
+ * The first lines of a message the queue sends again by itself, a note's
+ * once its told mark goes and the check's at its next run, so it is never
+ * moved; a daily prompt or a token review, given once, is moved.
+ */
+const queueOwn = () => ["GitHub: ", QUEUE_CHECK];
+
+/**
+ * **The messages queued behind a chat's last turn**
+ * (decisions.md#question-moves-on): from the transcript's end, the entries
+ * `{ type: "queue-operation", operation: "enqueue" }` after its last entry
+ * of type `assistant` whose `content` holds a `<cross-session-message`
+ * tag, the keep-warm message left out, as Claude Code 2.1.353 writes them:
+ * `{ at, from, fromName, body, own }` each, `own` when the body's first
+ * line is one the queue writes itself. Read as none if Claude Code changes
+ * the form.
+ */
+export function queuedIn(transcriptPath) {
+  const entries = entriesAtEnd(transcriptPath);
+  let last = -1;
+  entries.forEach((entry, i) => {
+    if (entry.type === "assistant") last = i;
+  });
+  const queued = [];
+  for (const entry of entries.slice(last + 1)) {
+    if (entry.type !== "queue-operation" || entry.operation !== "enqueue") continue;
+    const content = typeof entry.content === "string" ? entry.content : "";
+    const tag = /<cross-session-message\b([^>]*)>([\s\S]*?)(?:<\/cross-session-message>|$)/.exec(
+      content,
+    );
+    if (!tag || isKeepWarm(tag[2])) continue;
+    const body = tag[2].replace(/^\n+|\s+$/g, "");
+    const first = body.split("\n")[0].trim();
+    queued.push({
+      at: Date.parse(entry.timestamp) || 0,
+      from: /\bfrom="([^"]*)"/.exec(tag[1])?.[1] || "",
+      fromName: /\bfrom-name="([^"]*)"/.exec(tag[1])?.[1] || "",
+      body,
+      own: queueOwn().some((start) => first.startsWith(start)),
+    });
+  }
+  return queued;
+}
+
+/**
+ * **The question a chat waits on** (decisions.md#question-moves-on): the
+ * last `assistant` entry's `AskUserQuestion` call, each of its questions
+ * one line, `<header>: <question> Options: <label>; <label>.`, cut at 700
+ * characters; "" with none.
+ */
+export function askedIn(transcriptPath) {
+  const last = entriesAtEnd(transcriptPath)
+    .filter((entry) => entry.type === "assistant")
+    .at(-1);
+  const content = last?.message?.content;
+  const call = Array.isArray(content)
+    ? content.find((part) => part?.type === "tool_use" && part.name === "AskUserQuestion")
+    : null;
+  const questions = Array.isArray(call?.input?.questions) ? call.input.questions : [];
+  return questions
+    .map((one) => {
+      const labels = (Array.isArray(one?.options) ? one.options : [])
+        .map((option) => option?.label)
+        .filter(Boolean);
+      const line = `${one?.header ? `${one.header}: ` : ""}${one?.question || ""}${labels.length ? ` Options: ${labels.join("; ")}.` : ""}`;
+      return line.length > 700 ? `${line.slice(0, 699)}…` : line;
+    })
+    .filter((line) => line.trim())
+    .join("\n");
+}
+
 /**
  * A live row's transcript: `~/.claude/projects/<cwd, each character not a
  * letter or digit a dash>/<id>.jsonl`, an executor's in its worktree's
@@ -3195,6 +3282,32 @@ export function coldOpen(live, now = Date.now()) {
   if (!row || statusOf(row) !== "idle") return null;
   const verdict = decideCold({ row, usage: sessionUsage(transcriptOf(row)), now });
   return verdict.cold ? { row, since: verdict.since } : null;
+}
+
+/**
+ * **The open chat held by a question** (decisions.md#question-moves-on):
+ * the open assistant chat (`assistantChat`) when its status begins `waiting
+ * for input`, its last turn is `CHECK_EVERY` old or more, and at least one
+ * message waits behind it (`queuedIn`): `{ row, since, queued, asked }`,
+ * else null. Only that row's transcript is read, and only then.
+ */
+export function stuckOpen(live, now = Date.now(), { young = false } = {}) {
+  const row = assistantChat(live)?.row;
+  if (!row || !statusOf(row).startsWith("waiting for input")) return null;
+  const transcript = transcriptOf(row);
+  const since = sessionUsage(transcript)?.at;
+  if (!since || (!young && now - since < CHECK_EVERY)) return null;
+  // A question, not a permission prompt: only a question is handed on.
+  const asked = askedIn(transcript);
+  if (!asked) return null;
+  const queued = queuedIn(transcript);
+  if (!queued.length) return null;
+  return { row, since, queued: queued.length, asked, due: now - since >= CHECK_EVERY };
+}
+
+/** A chat held by a question as the start replaces it: `stuckOpen`'s, with `why: "asked"`. */
+function asStuck(held) {
+  return held ? { ...held, why: "asked" } : null;
 }
 
 /** Why an executor started without connector `server` is retired before plan `path`. */
@@ -4484,6 +4597,19 @@ function openAssistants(rows, except = "", { handedOn = true } = {}) {
     .map((row) => `${row.name} [${String(row.sessionId).slice(0, 8)}]`);
 }
 
+/**
+ * **A start names the recorded chat alone** (decisions.md#one-chat): of the
+ * open chats `openAssistants` gives, the record's (`.claude/assistant.json`)
+ * alone when it is among them, so another chat of the name is never named
+ * while the record's has a process; with no record, or its chat not among
+ * them, the list as given.
+ */
+function recordedOpen(open, live, record = readJson(files.assistant())) {
+  const row =
+    record?.sessionId && (live || []).find((one) => sameSession(record.sessionId, one.sessionId));
+  return row && open.includes(chatWords(row)) ? [chatWords(row)] : open;
+}
+
 /** "plans/a.md, plans/b.md (until 14:02)", a deferral as the pause and the resume say it. */
 function deferredWords(deferred) {
   return `${(deferred.paths || []).join(", ")} (until ${hhmm(deferred.until)})`;
@@ -5151,6 +5277,54 @@ function stopChat(row, { gone = false } = {}) {
 }
 
 /**
+ * **The messages queued in an earlier chat go on to the open one**
+ * (decisions.md#question-moves-on): each of `queuedIn` not in the old
+ * chat's state `moved`, not the queue's own, through `relay` to the open
+ * chat's address, its body as it came and a last line naming where it
+ * waited and who sent it; its key goes into `moved` after each, by its
+ * time, its sender and its place among those of that time, so two of one
+ * millisecond are two. Then, when a note's message waited there, the told
+ * marks of the notes still waiting go, so the listener tells the open chat
+ * of each. "" when all went, else why the stop waits.
+ */
+function moveQueued(old, open, live) {
+  const queued = queuedIn(transcriptOf(old));
+  const seen = {};
+  const keyed = queued.map((one) => {
+    const base = `${one.at} ${one.from}`;
+    seen[base] = (seen[base] || 0) + 1;
+    return { ...one, key: `${base} ${seen[base]}` };
+  });
+  const done = () => readState(old.sessionId).moved || [];
+  const waiting = keyed.filter((one) => !one.own && !done().includes(one.key));
+  if (waiting.length) {
+    // The chat being stopped shares the name, and is no other chat to tell apart.
+    const others = (liveAll || live || []).filter((one) => one.sessionId !== old.sessionId);
+    const address = addressOf(open, others);
+    if (!address) return `no address for ${chatWords(open)} to move its messages to`;
+    for (const one of waiting) {
+      const sent = relay(
+        address,
+        `${one.body}\nMoved by the queue from ${chatWords(old)}, where it waited since ${hhmm(one.at)}; sent by ${one.fromName || one.from} (${one.from}).`,
+      );
+      if (!sent.ok) return `a message could not be moved: ${sent.why}`;
+      writeJson(files.state(old.sessionId), {
+        ...readState(old.sessionId),
+        moved: [...done(), one.key],
+      });
+    }
+  }
+  if (!queued.some((one) => one.body.startsWith("GitHub: "))) return "";
+  const notes = notesWaitingNow().map((one) => one.path);
+  const told = readTold();
+  if (notes.some((path) => told[path])) {
+    for (const path of notes) delete told[path];
+    writeJson(files.githubTold(), told);
+  }
+  return "";
+}
+
+/**
  * **Ends one session by the rule** (`decideEnd`), from the live rows, its
  * state, the plans and its transcript: `claude stop` on an end, its subagents'
  * tmux server ended, the state's timer cleared. `immediate` ends it whatever
@@ -5322,8 +5496,18 @@ function endSession(
     writeJson(files.state(sessionId), rest);
   }
   if (open) {
-    if (busy(row))
+    // A chat waiting on a question the open chat was handed is stopped as an
+    // idle one is (decisions.md#question-moves-on), its queued messages
+    // moved first; any other busy chat is tried again a minute on.
+    const given = readState(open.sessionId).after;
+    const handed =
+      statusOf(row).startsWith("waiting for input") &&
+      Boolean(given?.asked) &&
+      sameSession(given?.sessionId || "", sessionId);
+    if (busy(row) && !handed)
       return { ended: false, again: AGAIN_BUSY, line: `Not ended: ${who}, ${busy(row)}.` };
+    const moved = moveQueued(row, open, live);
+    if (moved) return { ended: false, again: AGAIN_BUSY, line: `Not ended: ${who}, ${moved}.` };
     if (!stopAssistant()) return failed;
     return { ended: true, line: `Ended ${who}: ${chatWords(open)} is the open chat.` };
   }
@@ -7523,6 +7707,7 @@ function startHere(
     daily = false,
     message = "",
     model = "",
+    stuck = false,
   } = {},
 ) {
   if (!proj().found) return NO_PROJECT;
@@ -7859,10 +8044,26 @@ function startHere(
       why,
       said,
     );
+  // **A message for the open chat keeps the queue check running**
+  // (decisions.md#question-moves-on), so a chat held by a question is found.
+  const named = (line) => {
+    if (kind === "assistant" && !dry)
+      try {
+        armCheck();
+      } catch {
+        // A record that cannot be written arms no check; the next send tries again.
+      }
+    return line;
+  };
   // **A cold, idle open assistant chat is replaced by a fresh one**
   // (decisions.md#cold-takes-fresh): left out of the open chats, so the start
   // goes on as with none open, and stopped once the fresh chat is confirmed.
-  const cold = kind === "assistant" && !replace && live ? coldOpen(live) : null;
+  // **So is one held by a question**, for the queue check's start
+  // (decisions.md#question-moves-on), its question and messages moved.
+  const cold =
+    kind === "assistant" && !replace && live
+      ? coldOpen(live) || (stuck ? asStuck(stuckOpen(live)) : null)
+      : null;
   // **A start beside an assistant chat over its ceiling with no window arms
   // its copy, and says so** (decisions.md#one-chat), so a chat running an
   // older copy of the hooks is reached from outside them; a cold one is
@@ -7880,7 +8081,9 @@ function startHere(
     // A message to deliver is still named, to the chat open until the copy (Codex C4).
     if (armed)
       return paths.length
-        ? `${armed}\n${chatWords(open)} is open: send it the message. ${isNote(paths[0]) ? githubPrompt(paths[0]) : assistantPrompt(paths[0])}`
+        ? named(
+            `${armed}\n${chatWords(open)} is open: send it the message. ${isNote(paths[0]) ? githubPrompt(paths[0]) : assistantPrompt(paths[0])}`,
+          )
         : armed;
   }
   // A timer's start replacing a session takes the retirement's why its deferral kept.
@@ -7949,7 +8152,7 @@ function startHere(
     // is not counted, nor, for a copy, another to be copied.
     open:
       kind === "assistant"
-        ? openAssistants(live, replace, { handedOn: !replace }).filter(
+        ? recordedOpen(openAssistants(live, replace, { handedOn: !replace }), live).filter(
             (one) => !cold || one !== chatWords(cold.row),
           )
         : [],
@@ -7978,7 +8181,13 @@ function startHere(
     (decision.refuse || decision.defer) &&
     !/ is open: send it the message\./.test(decision.why || "")
   )
-    return coldLine;
+    return named(coldLine);
+  if (
+    decision.refuse &&
+    kind === "assistant" &&
+    / is open: send it the message\./.test(decision.why)
+  )
+    return named(decision.why);
   if (decision.refuse) {
     // A number whose session refused a usage reset's start is passed over by the next.
     if (kind === "executor" && sessionAt) out.refused = number;
@@ -8323,6 +8532,7 @@ function startHere(
       since: cold.since,
       transcript: transcriptOf(cold.row),
       stopped: cold.row.kind === "background",
+      ...(cold.why ? { why: cold.why, queued: cold.queued, asked: cold.asked } : {}),
       at: Date.now(),
       // Every chat listed before the launch, none of them the fresh one.
       before: (live || []).map((row) => row.sessionId),
@@ -8380,6 +8590,25 @@ function startHere(
     const pending = readJson(files.assistantAfter());
     rmSync(files.assistantAfter(), { force: true });
     const background = old.kind === "background";
+    // The fresh chat's state first: a chat held by a question is stopped
+    // only once the open chat's `after` names it (decisions.md#question-moves-on).
+    const had = readState(opened).after;
+    const {
+      at: _at,
+      before: _before,
+      ...after
+    } = pending || {
+      sessionId: old.sessionId,
+      name: old.name,
+      since: cold.since,
+      transcript: transcriptOf(old),
+      stopped: background,
+      ...(cold.why ? { why: cold.why, queued: cold.queued, asked: cold.asked } : {}),
+    };
+    writeJson(files.state(opened), {
+      ...readState(opened),
+      after: { ...after, ...(had?.said ? { said: had.said } : {}) },
+    });
     let ended = null;
     if (background) {
       const rows = liveSessions({ fresh: true });
@@ -8392,23 +8621,9 @@ function startHere(
         armSoon(old.sessionId, rows);
       }
     }
-    const had = readState(opened).after;
-    const {
-      at: _at,
-      before: _before,
-      ...after
-    } = pending || {
-      sessionId: old.sessionId,
-      name: old.name,
-      since: cold.since,
-      transcript: transcriptOf(old),
-      stopped: background,
-    };
-    writeJson(files.state(opened), {
-      ...readState(opened),
-      after: { ...after, ...(had?.said ? { said: had.said } : {}) },
-    });
-    const quiet = `quiet since ${atOn(cold.since)}, so its cache has gone cold, and writing its context again costs more than a fresh chat.`;
+    const quiet = cold.why
+      ? `it waited on a question since ${atOn(cold.since)} with ${cold.queued} ${cold.queued === 1 ? "message" : "messages"} behind it.`
+      : `quiet since ${atOn(cold.since)}, so its cache has gone cold, and writing its context again costs more than a fresh chat.`;
     coldWords = ended?.ended
       ? `${chatWords(old)} was stopped: ${quiet}`
       : `${chatWords(old)} is sent no more of the queue's messages: ${quiet} ${background ? "It is stopped once idle." : "The queue stops only chats it started, so this one is left running."}`;
@@ -11617,10 +11832,25 @@ function afterLine(sessionId) {
     if (after.said) return "";
     writeJson(files.state(sessionId), { ...state, after: { ...after, said: Date.now() } });
     const said = lastSaid(after.transcript, { chat: after.name || "Assistant" });
-    return [
-      `This chat was opened in place of ${chatWords(after)}, quiet since ${atOn(after.since)}, its cache gone cold. ${after.stopped ? "That chat was stopped." : "That chat is still running."} Read "In place of a quiet chat" in ${join(here, "..", "docs", "handing-on.md")} and do as it says. Its transcript is ${after.transcript}. The end of what was said there:`,
-      ...(said ? [said] : []),
-    ].join("\n");
+    const doc = join(here, "..", "docs", "handing-on.md");
+    const who = owner();
+    const read = `Read "In place of another chat" in ${doc} and do as it says. Its transcript is ${after.transcript}.`;
+    const head =
+      after.why === "taken"
+        ? [
+            `${who} wrote in this chat, so it is the open assistant chat from now on, in place of ${chatWords(after)}, whose last turn was at ${atOn(after.since)}. ${after.left ? "That chat is still running: the queue stops only the chats it started." : "That chat is being stopped."} ${read}${after.asked ? ` It was waiting on this question to ${who}, asked at ${atOn(after.since)} and not answered:` : " The end of what was said there:"}`,
+            ...(after.asked ? [after.asked, "The end of what was said there:"] : []),
+          ]
+        : after.why === "asked"
+          ? [
+              `This chat was opened in place of ${chatWords(after)}, which waited on a question to ${who} from ${atOn(after.since)} while ${after.queued} ${after.queued === 1 ? "message" : "messages"} from other chats waited behind it. ${after.stopped ? "That chat is being stopped, and the queue sends those messages on to this one." : "That chat is still running, since the queue stops only the chats it started: those messages reach this chat when that chat next takes a turn."} ${read} The question, not answered:`,
+              ...(after.asked ? [after.asked] : []),
+              "The end of what was said there:",
+            ]
+          : [
+              `This chat was opened in place of ${chatWords(after)}, quiet since ${atOn(after.since)}, its cache gone cold. ${after.stopped ? "That chat was stopped." : "That chat is still running."} Read "In place of a quiet chat" in ${doc} and do as it says. Its transcript is ${after.transcript}. The end of what was said there:`,
+            ];
+    return [...head, ...(said ? [said] : [])].join("\n");
   } catch {
     return "";
   }
@@ -11663,7 +11893,19 @@ function workState({ plans = null, live = liveSessions(), deferred = null } = {}
   // **A short plan nobody handed on is told** (decisions.md#short-plan-held):
   // held, it is work under way, and a fault once thirty minutes old ("Asked once").
   const unhanded = read.filter((p) => p.written);
-  if (!building.length && !asking.length && !waiting.length && !unhanded.length && !notes.length)
+  // **A question does not hold the chat** (decisions.md#question-moves-on):
+  // the open chat waiting on one half an hour with a message behind it is
+  // work under way and a fault, which a fresh chat is opened on.
+  const held = live ? stuckOpen(live, Date.now(), { young: true }) : null;
+  const stuck = held?.due ? held : null;
+  if (
+    !building.length &&
+    !asking.length &&
+    !waiting.length &&
+    !unhanded.length &&
+    !notes.length &&
+    !held
+  )
     return { under: false, faults: [] };
   // A Building line whose session is listed with no process, or is gone
   // from the list (read as waiting, `stale`).
@@ -11692,7 +11934,11 @@ function workState({ plans = null, live = liveSessions(), deferred = null } = {}
           `${p.path} was written at ${hhmm(p.written.at)} and is not handed on: have it read cold if it has no "Read cold" section, then run plans start ${p.path}`,
       ),
   );
-  return { under: true, faults };
+  if (stuck)
+    faults.push(
+      `${chatWords(stuck.row)} has waited on a question since ${hhmm(stuck.since)} with ${stuck.queued} ${stuck.queued === 1 ? "message" : "messages"} behind it, and this chat was opened in its place: do as the line on the chat this one replaced says`,
+    );
+  return { under: true, faults, stuck };
 }
 
 /** How often the queue checks itself while work is under way. */
@@ -11741,10 +11987,17 @@ function queueCheck(at) {
   if (readJson(files.assistantCheck())?.at !== at) return;
   rmSync(files.assistantCheck(), { force: true });
   const live = liveSessions({ fresh: true });
-  const { under, faults } = workState({ live });
+  const { under, faults, stuck } = workState({ live });
   if (!under) return;
   armCheck();
   if (!faults.length) return;
+  // A chat held by a question is replaced by a fresh one opened on the
+  // faults, and sent nothing (decisions.md#question-moves-on); a start
+  // refused is tried at the next check.
+  if (stuck) {
+    start([], { agent: "assistant", message: checkMessage(faults), stuck: true });
+    return;
+  }
   // A cold chat is replaced by a fresh one opened on the faults
   // (decisions.md#cold-takes-fresh); none opened, it is sent them.
   if (
@@ -11770,6 +12023,35 @@ function isQueueCheck(prompt) {
       line.startsWith(QUEUE_CHECK) &&
       (i === 0 || lines[i - 1].startsWith("<cross-session-message")),
   );
+}
+
+/** The first lines the queue writes for an assistant chat, opened on them or sent them. */
+const QUEUE_FIRST = [
+  /^Built: \S+\.$/,
+  /^GitHub: \S+\.$/,
+  /^Opened for .+ by .+: nothing is handed over\./,
+  /^Copied from .+ \[[0-9a-f]{8}\], which was over its ceiling: /,
+  /^Daily: \S+\.$/,
+  /^Tokens: plans tokens\./,
+  /^Twins: \S+ and \S+ are both written/,
+  /^Message: \S+\.$/,
+];
+
+/**
+ * **Whether a prompt is the owner's own words** (decisions.md#one-chat):
+ * false for a task's notice (`<task-notification>` past leading
+ * whitespace), a message from another chat (a line beginning
+ * `<cross-session-message`), the keep-warm message, an older chat's
+ * heartbeat, and a prompt whose first line the queue writes; true otherwise.
+ */
+export function ownPrompt(prompt) {
+  const text = String(prompt || "").trimStart();
+  if (text.startsWith("<task-notification>")) return false;
+  if (text.split("\n").some((line) => line.trim().startsWith("<cross-session-message")))
+    return false;
+  if (isKeepWarm(text) || text.trim() === HEARTBEAT) return false;
+  const first = text.split("\n")[0].trim();
+  return !first.startsWith(QUEUE_CHECK) && !QUEUE_FIRST.some((line) => line.test(first));
 }
 
 /** The message the queue check sends the open assistant chat for `faults`. */
@@ -11895,21 +12177,78 @@ function earlierOf(sessionId, live, record = readJson(files.assistant())) {
 }
 
 /**
- * What an earlier chat's prompt is told: to pass on what reached it to the
- * open chat at its address, or, with none found, to tell him which chat to use.
+ * **The open chat, when `sessionId` is another chat of the assistant's
+ * name** (decisions.md#one-chat): as `earlierOf`, for a row of any kind,
+ * so a chat he opened by hand sends on a worker's message too.
  */
-function closedWords(open, sessionId, live) {
-  const head = `${chatWords(open)} is the open assistant chat, and this one is closed:`;
+function openFor(sessionId, live, record = readJson(files.assistant())) {
+  if (!record?.sessionId || !live || sameSession(record.sessionId, sessionId)) return null;
+  const running = (row) => isSession("assistant", row) && statusOf(row) !== "not running";
+  const row = live.find((one) => one.sessionId === sessionId);
+  if (!row || !running(row)) return null;
+  return live.find((one) => sameSession(record.sessionId, one.sessionId) && running(one)) || null;
+}
+
+/**
+ * What another chat of the name is told of a prompt that is not the
+ * owner's own (decisions.md#one-chat): to send it, as it came, to the open
+ * chat at its address in one SendMessage and do nothing else; with no
+ * address found, to do nothing with it.
+ */
+function closedWords(open, live) {
+  const head = `${chatWords(open)} is the open assistant chat, and this one is not:`;
   const chat = assistantChat(live);
   const address = chat?.row.sessionId === open.sessionId ? chat.address : "";
-  const who = owner();
-  // Named by the id `plans` and his list share, whichever chat opened later.
-  const short = String(open.sessionId).slice(0, 8);
-  if (!address)
-    return `${head} tell ${who} in one line \`This chat is closed. Write in the open ${open.name} chat, [${short}] in your list.\`, and do nothing else.`;
-  const day = new Date();
-  const here = chatWords({ name: open.name, sessionId });
-  return `${head} send it what this prompt brought in one SendMessage to \`${address}\`, ${who}'s words under the first line \`From ${who}: said in ${here}, ${day.getDate()} ${MONTHS[day.getMonth()]}.\` and another chat's message as it came; when the words were his, tell him in one line \`This chat is closed. I passed that to the open ${open.name} chat, [${short}] in your list; write there.\`; and do nothing else.`;
+  if (!address) return `${head} do nothing with what this prompt brought, and end the turn.`;
+  return `${head} send it what this prompt brought, as it came, in one SendMessage to \`${address}\`, and do nothing else.`;
+}
+
+/**
+ * **A chat of the name he writes in becomes the open one**
+ * (decisions.md#one-chat): the record names `sessionId`, written `by:
+ * "owner"`. With the record's chat live, this chat's state `after` says
+ * which chat it took the place of (`why: "taken"`; `left` when that chat
+ * is not the queue's, `asked` its question when it waits on one), this
+ * chat's own closing mark and end timer go, and an older background chat
+ * is marked closing with its end timer twenty seconds on, as its own stop
+ * would arm it.
+ */
+function takeOver(sessionId, live, record) {
+  const old = record?.sessionId
+    ? live.find(
+        (one) => sameSession(record.sessionId, one.sessionId) && statusOf(one) !== "not running",
+      )
+    : null;
+  const own = () => writeJson(files.assistant(), { sessionId, at: Date.now(), by: "owner" });
+  if (!old) return own();
+  const transcript = transcriptOf(old);
+  const asked = statusOf(old).startsWith("waiting for input") ? askedIn(transcript) : "";
+  const state = readState(sessionId);
+  killTimer(state.end?.pid, endTimer(sessionId));
+  const { closing: _closing, end: _end, ...rest } = state;
+  writeJson(files.state(sessionId), {
+    ...rest,
+    after: {
+      sessionId: old.sessionId,
+      name: old.name,
+      since: sessionUsage(transcript)?.at || old.startedAt || Date.now(),
+      transcript,
+      why: "taken",
+      left: old.kind !== "background",
+      ...(asked ? { asked } : {}),
+    },
+  });
+  // The chat left is copied no more: a copy would take the record back.
+  if (copying(old.sessionId)) dropCopy(old.sessionId);
+  // The record last, so a write that fails before it leaves the next prompt
+  // to take over again.
+  if (old.kind !== "background") return own();
+  writeJson(files.state(old.sessionId), {
+    ...readState(old.sessionId),
+    closing: { at: Date.now() },
+  });
+  own();
+  armSoon(old.sessionId, live);
 }
 
 /**
@@ -12094,28 +12433,42 @@ function hook(mode, input) {
   // **The assistant chat's prompt**: an older chat's `Heartbeat.` gets the
   // line that has it delete its job, and the queue check's message none, as
   // neither is his (decisions.md#queue-check); any other prompt what was
-  // refreshed (decisions.md#merge-refreshes-the-rest). **An earlier chat
-  // passes on what reaches it** (decisions.md#one-chat): any prompt but a
-  // heartbeat, his or another chat's, gets the line naming the open chat alone.
+  // refreshed (decisions.md#merge-refreshes-the-rest). **A chat of the name
+  // he writes in becomes the open one** (decisions.md#one-chat): his own
+  // prompt moves the record to it, and it is told which chat it replaced;
+  // **another chat passes on what reaches it**: any other prompt but a
+  // heartbeat gets the line naming the open chat alone.
   if (mode === "prompt" && kindOf(input) === "assistant") {
     promptWarmed(sessionId, input.prompt);
     const prompt = String(input.prompt || "").trim();
     const heartbeat = prompt === HEARTBEAT;
-    const record = readJson(files.assistant());
+    let record = readJson(files.assistant());
     // A chat opened in place of the record's cold chat, prompted before the
     // start wrote the record, is not an earlier chat (decisions.md#cold-takes-fresh).
     const pending = pendingAfter(sessionId);
     const replacing = Boolean(pending) && sameSession(pending.sessionId, record?.sessionId || "");
+    const recorded = record?.sessionId && sameSession(record.sessionId, sessionId);
+    if (!heartbeat && !replacing && !recorded && ownPrompt(input.prompt)) {
+      const live = liveSessions();
+      const row = live?.find((one) => sameSession(one.sessionId, sessionId));
+      if (row && isSession("assistant", row) && statusOf(row) !== "not running") {
+        takeOver(sessionId, live, record);
+        record = readJson(files.assistant());
+      }
+    }
+    // A chat's own task's notice is its own work, never sent on.
+    const notice = prompt.startsWith("<task-notification>");
     if (
       !heartbeat &&
+      !notice &&
       !replacing &&
       record?.sessionId &&
       !sameSession(record.sessionId, sessionId)
     ) {
       const live = liveSessions();
-      const open = earlierOf(sessionId, live, record);
+      const open = openFor(sessionId, live, record);
       if (open) {
-        hookOutput("UserPromptSubmit", closedWords(open, sessionId, live));
+        hookOutput("UserPromptSubmit", closedWords(open, live));
         return;
       }
     }
@@ -14210,6 +14563,13 @@ export function tellAssistant({ dry = false, live, now = Date.now(), open = star
     const sent = relay(chat.address, noteMessage(path, { agent: chat.agent }));
     if (sent.ok) {
       markTold(name, now, versions);
+      // A message for the open chat keeps the queue check running
+      // (decisions.md#question-moves-on).
+      try {
+        armCheck();
+      } catch {
+        // A record that cannot be written arms no check; the next send tries again.
+      }
       return `GitHub: ${name} was sent ${path}.`;
     }
     why = sent.why;

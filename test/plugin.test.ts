@@ -716,7 +716,7 @@ describe("the plugin's queue in any project", () => {
     );
     expect(planner).not.toContain("by `ListAgents`");
     expect(text("docs/workflow.md")).toContain(
-      "him: `plans start --agent assistant [<path>]` (the path of the plan or brief the message is about), run first, names the chat to send to: the open one, or one it opens when none is open or the open one is cold;",
+      "him: `plans start --agent assistant [<path>]` (the path of the plan or brief the message is about), run first, names one chat to send to, by its name and bracketed id: the open one alone, or one it opens when none is open or the open one is cold; then one message to that chat as named,",
     );
     const doc = text("docs/workflow.md");
     expect(doc).toContain("What he writes in a worker's chat is passed on");
@@ -5250,7 +5250,7 @@ describe("one assistant chat is open, compacted where it is", () => {
       "It is compacted where it is: the queue starts it with Claude Code's auto-compact window, the setting that decides when Claude Code compacts the chat (it compacts about 52k tokens under it), at the `assistant` entry of the project file's `reuse` key (180k tokens when it gives none) until five of the project's assistant compactions are measured, and after that at the window worked out from them (\"A chat is kept while it is cheaper than a fresh one\"), never under 100k; a compaction is told what to keep, and the chat goes on with nothing said to him; nothing it owes is kept in a file of its own.",
     );
     expect(handbook).toContain(
-      "One assistant chat is open, the one the queue started last (`.claude/assistant.json`): a chat over its ceiling with no window, opened before the queue set one or by hand, is replaced by a copy of itself started with the window (`claude --bg --resume`), the copy first and the old one stopped once the copy is listed, tried again each minute while it is busy; any other chat of the name is stopped once idle, and one he writes in passes his words to the open chat and tells him which chat to use.",
+      "One assistant chat is open, the one the queue started or he wrote in, whichever happened last (`.claude/assistant.json`): a chat of the name he writes in becomes the open one at that prompt and is told which chat it replaced; a chat over its ceiling with no window, opened before the queue set one or by hand, is replaced by a copy of itself started with the window (`claude --bg --resume`), the copy first and the old one stopped once the copy is listed, tried again each minute while it is busy; any other chat of the name sends a worker's message on to the open chat and, when the queue started it, is stopped once idle, or at once when its question was handed to the open chat; a chat he opened by hand is left running, and becomes the open chat again when he writes in it.",
     );
     expect(handbook).toContain(
       "starts a fresh session on it; an assistant chat named is stopped with nothing started in its place;",
@@ -5266,7 +5266,7 @@ describe("one assistant chat is open, compacted where it is", () => {
     );
     expect(assistant).toContain("3. **One chat is open.** Opened on");
     expect(assistant).toContain(
-      "On a prompt's line that another chat is the open assistant chat, do what the line says and nothing else; the queue stops this chat then. On one that this chat replaced a quiet one, read the section it names.",
+      "On a prompt's line that another chat is the open assistant chat, do what the line says and nothing else; the queue stops this chat then. On one that this chat took another's place, read the section it names.",
     );
     const decisions = read("docs/decisions.md");
     expect(decisions).toContain(

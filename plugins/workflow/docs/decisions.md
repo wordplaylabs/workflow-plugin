@@ -354,6 +354,33 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/assistant-chat-counts-live-rows.md,
   plans/assistant-handover-that-happens.md,
   plans/assistant-handover-that-happens-follow-up.md.
+  On 20 December one project had two live chats of the name: the one
+  the queue started at 03:50, which its record named, and one he opened
+  by hand at 17:25 and talked to all day. Claude Code lists a chat
+  opened by hand as `interactive`, and only a background chat was told
+  another was open, so the senders were named first one chat and then
+  the other: a start left the record's chat out while it was cold and
+  named the next live chat of the name. At 19:04 the record's chat
+  asked him a planner's question in the dialog, which he never saw, and
+  some fifteen `Built:` messages and seven failed check runs waited
+  behind it for four hours (`question-moves-on`). So the record follows
+  him (Javi, 20 December): a chat of the name he writes in becomes the
+  open chat at that prompt, the chat that was open is stopped when the
+  queue started it, and the new one is told which chat it replaced and
+  what was last said there, as a chat that replaces a cold one is
+  (`cold-takes-fresh`). Slack sends a notification to the device a
+  person is active on, and to the phone only once the desktop is idle,
+  so the messages follow the person. Telling him in the new chat to go
+  back to the older one sent him to a chat that might be cold and put
+  his own words to him a second time as passed on. Any other chat of
+  the name, background or opened by hand, sends a worker's message on
+  to the open chat; a start names the record's chat alone while it has
+  a process, never another picked by its name alone (Javi). A chat
+  opened before this change runs the hooks it started with, so the
+  record follows him only into chats opened after the update.
+  plans/hand-opened-assistant-is-heard.md.
+  - ~~One he writes in passes his words to the open chat and tells him
+    which chat to use.~~ (Javi, 24 November)
   - ~~Planners and executors stay openable, in his chat list.~~
     (Javi, 24 November)
   - ~~A chat past its ceiling writes a hand-over file and a fresh chat of
@@ -1713,7 +1740,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   the hooks it started with. The old chat is stopped only once the
   fresh one is confirmed (`one-chat`), one the queue did not start is
   left running and sent no more of its messages, a chat with a
-  question open is left, and the fresh chat is given the last eight
+  question open is left unless `question-moves-on` applies, and the fresh chat is given the last eight
   messages said in the old one, which the queue reads from its
   transcript with no model call. His own message in a cold chat still
   pays (`kept-warm`). plans/assistant-cold-takes-fresh.md.
@@ -1749,8 +1776,41 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   hour, and one that stands is told again. The chat's cache is the
   keep-warm message's alone (`kept-warm`). A chat opened before
   this deletes its scheduled prompt at that prompt's next run, and is
-  told to set none again, since its older instructions would.
-  plans/heartbeat-only-when-quiet.md.
+  told to set none again, since its older instructions would. Its
+  faults are a building plan whose executor is not running, a start put
+  off, a note from GitHub nobody handled, a short plan nobody handed on,
+  and, since 20 December, the open chat held by a question
+  (`question-moves-on`). plans/heartbeat-only-when-quiet.md,
+  plans/hand-opened-assistant-is-heard.md.
+- `question-moves-on` **A question that has stood half an hour in
+  the open assistant chat with a message queued behind it no longer
+  holds the chat: the queue check opens a fresh chat in its place, which
+  is given the question and the messages, and asks in text until he
+  writes.** (Javi, 20 December) On 20 December the open chat asked him
+  a planner's question in the question tool's dialog, which he never
+  saw, and waited on it for four hours. About fifteen `Built:` messages
+  and seven failed check runs queued behind it, and the queue check's
+  own faults went to the same chat, so nobody read them. The half hour
+  is the check's own period, and PagerDuty's default: an alert nobody
+  acknowledges in thirty minutes moves to the next person. The old
+  chat's question and its waiting messages go to the fresh chat, which
+  asks in text and nothing in the dialog until he writes there, so one
+  absence opens one chat, not one every half hour, as a planner waiting
+  on a question never holds the next brief (`brief-leased`) and an
+  executor never waits on him (`executor-never-waits`). Only a question
+  counts, not a permission prompt, and only a question handed on lets
+  the old chat be stopped while it waits; a held chat is work under way
+  from the moment a message queues behind it, so the check stays armed
+  until the half hour. Every waiting message is moved but a note from
+  GitHub and the check's own, which the queue sends again by itself: a
+  daily prompt or a token review is given once, and would be lost.
+  Known limits:
+  the messages are read from the transcript's `queue-operation`
+  entries, which are Claude Code's own and read as none if their form
+  changes; a chat opened before this change keeps the hooks it started
+  with; and a chat he opened by hand that is held so is left running,
+  its messages moving on only when it next takes a turn.
+  plans/hand-opened-assistant-is-heard.md.
 - `compaction-window` **The assistant chat's auto-compact window is
   worked out from its own compactions: what one leaves, what it writes
   again and how fast the chat grows.** (Javi, 3 December) With the

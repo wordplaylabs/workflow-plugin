@@ -266,7 +266,7 @@ waits on (decisions.md#screenshots-attach).
    here.`, and go on.
    On a prompt's line that another chat is the open assistant chat, do
    what the line says and nothing else; the queue stops this chat then.
-   On one that this chat replaced a quiet one, read the section it names.
+   On one that this chat took another's place, read the section it names.
 
 ## The final message
 

@@ -384,10 +384,57 @@ in it, each on a line of its own, its speaker first.
   starting a new chat costs less than reading that whole conversation
   again. I have the last few messages from it, and I read the rest only
   if you ask about something older.` When the prompt's line says that
-  chat is still running, add: `The earlier chat still answers if you write in
-  it, but automatic messages come to this one now.`
+  chat is still running, add: `The earlier chat still answers if you
+  write in it. Once you write there, it is the assistant chat again, and
+  reports of plans written and builds finished go there, not here.`
 - At his first message, the summary covers what happened since the
   time the line gives.
+
+## In place of another chat
+
+A prompt's line may say that this chat is the assistant chat now, in
+place of another chat of the same name, for one of two reasons:
+`<the owner>` wrote in this chat, or the earlier chat waited on a
+question to him for half an hour while messages from other chats
+waited behind it. The line names that chat, this section, the time of
+its last turn and its transcript, gives the question the earlier chat
+was waiting on when there was one, and gives under `The end of what
+was said there:` the last messages said in it.
+
+- Do as "In place of a quiet chat" says, with the last line of the
+  first turn's final message taken from this section in place of that
+  section's.
+- When the line says he wrote here, answer what he wrote, and ask a
+  question the line gives again at once with the question tool, by
+  "Asked in plain words" in `docs/workflow.md`. End the final message
+  with `You wrote here, so this is the assistant chat from now on, in
+  place of the earlier chat of the same name: reports of plans written
+  and builds finished come to this chat now. I have the last few
+  messages of the earlier chat, and I read the rest of it only if you
+  ask about something older.` Then add, when the line says that chat is
+  being stopped, `The earlier chat is being stopped, and you have
+  nothing to answer there.`, and when it says that chat is still
+  running, `The earlier chat stays open. If you write in the earlier
+  chat again, it becomes the assistant chat again, and reports go
+  there, not here.`
+- When the line says the earlier chat waited on a question, end the
+  final message with `This is the assistant chat from now on. The
+  earlier one asked you a question at <hh:mm>, and half an hour later
+  you had not answered it. Reports of plans written and builds finished
+  could not reach you while that question stood, so they come to this
+  chat now, the ones that waited and new ones.` Then, for each question
+  the line gives, add `Asked at <hh:mm> and still open: <the question>.
+  The choices: <each option, with its description>. Answer in this chat:
+  name a choice, or give an answer of your own.`, each option's
+  description read from that question in the transcript. Ask nothing
+  in the question tool's dialog until he next writes in this chat:
+  until then every question for him, a planner's included, goes in the
+  final message as text, in the same form. At his next message, ask
+  each question still open with the question tool.
+- A message whose last line begins `Moved by the queue from` waited in
+  the earlier chat, and that line names its sender. Read the message by
+  its first line as if it were sent now. Answer a moved `Decision to
+  check` to that sender when `plans` still lists its chat.
 
 ## Another project's chat
 

@@ -34,8 +34,11 @@ start --agent assistant`). The chat sets no scheduled prompt
 (a prompt that Claude Code sends a chat on a clock): while a plan, a brief or a
 note from GitHub waits or is worked on, the queue looks every half
 hour for a fault (a building plan whose executor is not running, an
-executor's start put off until later, a note nobody handled) and sends the chat a message
-only when it finds one (decisions.md#queue-check). It is compacted where it
+executor's start put off until later, a note nobody handled, the open
+chat held half an hour by a question with a message waiting behind it)
+and sends the chat a message only when it finds one; a chat held by a
+question is replaced by a fresh one, as a cold one is
+(decisions.md#queue-check, decisions.md#question-moves-on). It is compacted where it
 is: the queue starts it with Claude Code's auto-compact window, the
 setting that decides when Claude Code compacts the chat (it compacts
 about 52k tokens under it), at the `assistant` entry of the project
@@ -46,13 +49,17 @@ a fresh one"), never under 100k; a compaction is told
 what to keep, and the
 chat goes on with nothing said to him; nothing it owes is kept in a
 file of its own. One assistant chat is open, the one the queue started
-last (`.claude/assistant.json`): a chat over its ceiling with no
+or he wrote in, whichever happened last (`.claude/assistant.json`): a chat of
+the name he writes in becomes the open one at that prompt and is told
+which chat it replaced; a chat over its ceiling with no
 window, opened before the queue set one or by hand, is replaced by a
 copy of itself started with the window (`claude --bg --resume`), the
 copy first and the old one stopped once the copy is listed, tried again
-each minute while it is busy; any other chat of the name is stopped
-once idle, and one he writes in passes his words to the open chat and
-tells him which chat to use. A chat with no process is not open, so one
+each minute while it is busy; any other chat of the name sends a
+worker's message on to the open chat and, when the queue started it, is
+stopped once idle, or at once when its question was handed to the open
+chat; a chat he opened by hand is left running, and becomes the open
+chat again when he writes in it. A chat with no process is not open, so one
 is opened beside its row; none is opened while `claude agents` cannot
 be read; what the queue sends goes to the open chat, and a cold, idle
 open chat is replaced by a fresh one when a message is for it: the
@@ -286,8 +293,9 @@ not acted on. (decisions.md#chat-that-heard-it)
 
 **Handed to the assistant** is one route for every worker's message to
 him: `plans start --agent assistant [<path>]` (the path of the plan or
-brief the message is about), run first, names the chat to send to: the open one, or one it opens when none is open or the
-open one is cold; then one message to that chat, its first line one of
+brief the message is about), run first, names one chat to send to, by
+its name and bracketed id: the open one alone, or one it opens when none is open or the
+open one is cold; then one message to that chat as named, its first line one of
 four: `Question for <owner>: plans/<x>.md.` and `Planned:
 plans/<x>.md.` from a planner, `Built: plans/<x>.md.` from an executor
 after every push, `From <owner>: said in <chat's name>, <d Month>.`
@@ -1062,7 +1070,9 @@ December, a project's own server, its old address kept by
 
 **A finished chat ends an hour after it goes quiet**, by `claude stop`,
 which keeps its conversation; a replaced one three minutes after its
-successor starts; one with a question or a prompt open never; the
+successor starts; one with a question or a prompt open never, except
+an earlier assistant chat whose question was handed to the open chat,
+which is stopped at once; the
 assistant's never for going quiet ("The owner talks to one chat"); a
 chat in the middle of its work is kept warm instead ("A chat is kept
 while it is cheaper than a fresh one"). `plans end` ends this queue's finished chats now, `plans end <id>` one

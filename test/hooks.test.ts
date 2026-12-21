@@ -201,6 +201,9 @@ import {
   otherServices,
   nextName,
   startedConfirmed,
+  ownPrompt,
+  queuedIn,
+  askedIn,
   fixesBranch,
   fixesTitle,
   ownersDay,
@@ -4232,7 +4235,6 @@ describe("the planner queue", () => {
       const socks = join(dir, "socks");
       mkdirSync(socks);
       writeFileSync(join(socks, "2000.sock"), "");
-      const day = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long" });
       try {
         writeFileSync(rows, JSON.stringify([old, open]));
         writeFileSync(
@@ -4241,22 +4243,19 @@ describe("the planner queue", () => {
         );
         const said = (prompt: string, extra: Record<string, string> = {}) =>
           contextOf(hook("prompt", old.sessionId, { prompt }, { WORKFLOW_SOCKS: socks, ...extra }));
-        const closed = `Test Assistant [96100000] is the open assistant chat, and this one is closed: send it what this prompt brought in one SendMessage to \`uds:${join(socks, "2000.sock")}\`, Javi's words under the first line \`From Javi: said in Test Assistant [96000000], ${day}.\` and another chat's message as it came; when the words were his, tell him in one line \`This chat is closed. I passed that to the open Test Assistant chat, [96100000] in your list; write there.\`; and do nothing else.`;
-        expect(said("Anything new?")).toBe(closed);
-        expect(
-          said(
-            '<cross-session-message from="uds:/tmp/x.sock" from-name="Executor">\nBuilt: plans/q.md.\n</cross-session-message>',
-          ),
-        ).toBe(closed);
+        const closed = `Test Assistant [96100000] is the open assistant chat, and this one is not: send it what this prompt brought, as it came, in one SendMessage to \`uds:${join(socks, "2000.sock")}\`, and do nothing else.`;
+        const built =
+          '<cross-session-message from="uds:/tmp/x.sock" from-name="Executor">\nBuilt: plans/q.md.\n</cross-session-message>';
+        expect(said(built)).toBe(closed);
         // The queue check's message is passed on too (plans/heartbeat-only-when-quiet.md).
         expect(
           said(
             '<cross-session-message from="uds:/tmp/q.sock">\nQueue check, for the assistant: plans/a.md\'s executor is not running.\n</cross-session-message>',
           ),
         ).toBe(closed);
-        // No address found: he is told which chat to use.
-        expect(said("Anything new?", { WORKFLOW_SOCKS: join(dir, "none") })).toBe(
-          "Test Assistant [96100000] is the open assistant chat, and this one is closed: tell Javi in one line `This chat is closed. Write in the open Test Assistant chat, [96100000] in your list.`, and do nothing else.",
+        // No address found: it does nothing with the message.
+        expect(said(built, { WORKFLOW_SOCKS: join(dir, "none") })).toBe(
+          "Test Assistant [96100000] is the open assistant chat, and this one is not: do nothing with what this prompt brought, and end the turn.",
         );
         // An older chat's heartbeat gets the line that retires it.
         expect(said("Heartbeat.")).toBe(
@@ -4540,17 +4539,161 @@ describe("the planner queue", () => {
         join(dir, ".claude", "assistant.json"),
         JSON.stringify({ sessionId: open.sessionId, at: Date.now() }),
       );
+      const prompt =
+        '<cross-session-message from="uds:/tmp/x.sock" from-name="Executor">\nBuilt: plans/q.md.\n</cross-session-message>';
       const said = (extra: Record<string, string>) =>
-        contextOf(hook("prompt", later.sessionId, { prompt: "Anything new?" }, extra));
-      expect(said({ WORKFLOW_SOCKS: join(dir, "none") })).toContain(
-        "`This chat is closed. Write in the open Test Assistant chat, [99510000] in your list.`",
+        contextOf(hook("prompt", later.sessionId, { prompt }, extra));
+      expect(said({ WORKFLOW_SOCKS: join(dir, "none") })).toBe(
+        "Test Assistant [99510000] is the open assistant chat, and this one is not: do nothing with what this prompt brought, and end the turn.",
       );
-      expect(said({ WORKFLOW_SOCKS: socks })).toContain(
-        "`This chat is closed. I passed that to the open Test Assistant chat, [99510000] in your list; write there.`",
+      expect(said({ WORKFLOW_SOCKS: socks })).toBe(
+        `Test Assistant [99510000] is the open assistant chat, and this one is not: send it what this prompt brought, as it came, in one SendMessage to \`uds:${join(socks, "2000.sock")}\`, and do nothing else.`,
       );
     } finally {
       rmSync(stateFile(later.sessionId), { force: true });
       rmSync(stateFile(open.sessionId), { force: true });
+      clean();
+    }
+  });
+
+  // plans/hand-opened-assistant-is-heard.md, part 1: the record follows him.
+  it("a chat he writes in becomes the open assistant chat", { timeout: 60_000 }, () => {
+    const { dir, rows, old, timer, lines, ends, record, stateNow, clean } = takeover("96200000");
+    const hook = hookOf(dir, join(dir, "claude"));
+    const mine = {
+      ...old,
+      sessionId: "96210000-aaaa-0000-0000-000000000000",
+      kind: "interactive",
+      status: "busy",
+      pid: 2000,
+      startedAt: 2000,
+    };
+    try {
+      writeFileSync(rows, JSON.stringify([old, mine]));
+      writeFileSync(
+        join(dir, ".claude", "assistant.json"),
+        JSON.stringify({ sessionId: old.sessionId, at: Date.now() }),
+      );
+      const said = contextOf(hook("prompt", mine.sessionId, { prompt: "What is waiting?" }));
+      expect(record()).toMatchObject({ sessionId: mine.sessionId, by: "owner" });
+      expect(said).toContain(
+        "Javi wrote in this chat, so it is the open assistant chat from now on, in place of Test Assistant [96200000], whose last turn was at ",
+      );
+      expect(said).toContain(
+        `That chat is being stopped. Read "In place of another chat" in ${join(here, "..", "docs", "handing-on.md")} and do as it says.`,
+      );
+      expect(said).toContain(" The end of what was said there:");
+      const after = JSON.parse(readFileSync(stateFile(mine.sessionId), "utf8")).after;
+      expect(after).toMatchObject({ sessionId: old.sessionId, why: "taken", left: false });
+      // The older chat, a background one, is marked and stopped twenty seconds on.
+      expect(stateNow().closing).toBeTruthy();
+      expect(ends()).toHaveLength(1);
+      expect(ends()[0]).toBeLessThan(Date.now() + 30_000);
+      // The line is given once.
+      expect(contextOf(hook("prompt", mine.sessionId, { prompt: "And?" }))).not.toContain(
+        "wrote in this chat",
+      );
+      timer();
+      expect(lines()).toContain(old.sessionId);
+    } finally {
+      rmSync(stateFile(mine.sessionId), { force: true });
+      clean();
+    }
+  });
+
+  it("a hand-opened chat he leaves is left running", { timeout: 60_000 }, () => {
+    const { dir, rows, old, ends, record, clean } = takeover("96300000");
+    const hook = hookOf(dir, join(dir, "claude"));
+    const left = { ...old, kind: "interactive", pid: 2000 };
+    const mine = { ...old, sessionId: "96310000-aaaa-0000-0000-000000000000", pid: 3000 };
+    const socks = join(dir, "socks");
+    mkdirSync(socks);
+    for (const pid of [2000, 3000]) writeFileSync(join(socks, `${pid}.sock`), "");
+    try {
+      writeFileSync(rows, JSON.stringify([left, mine]));
+      writeFileSync(
+        join(dir, ".claude", "assistant.json"),
+        JSON.stringify({ sessionId: left.sessionId, at: Date.now() }),
+      );
+      const said = contextOf(
+        hook("prompt", mine.sessionId, { prompt: "Hi" }, { WORKFLOW_SOCKS: socks }),
+      );
+      expect(record()).toMatchObject({ sessionId: mine.sessionId, by: "owner" });
+      expect(said).toContain(
+        "That chat is still running: the queue stops only the chats it started.",
+      );
+      expect(JSON.parse(readFileSync(stateFile(mine.sessionId), "utf8")).after.left).toBe(true);
+      expect(ends()).toEqual([]);
+      expect(existsSync(stateFile(left.sessionId))).toBe(false);
+      // A worker's message there is passed on; his own words take the record back.
+      expect(
+        contextOf(
+          hook(
+            "prompt",
+            left.sessionId,
+            {
+              prompt:
+                '<cross-session-message from="uds:/tmp/x.sock">\nBuilt: plans/q.md.\n</cross-session-message>',
+            },
+            { WORKFLOW_SOCKS: socks },
+          ),
+        ),
+      ).toContain(`SendMessage to \`uds:${join(socks, "3000.sock")}\``);
+      expect(record().sessionId).toBe(mine.sessionId);
+      expect(
+        contextOf(
+          hook("prompt", left.sessionId, { prompt: "Back here." }, { WORKFLOW_SOCKS: socks }),
+        ),
+      ).toContain("Javi wrote in this chat, so it is the open assistant chat from now on");
+      expect(record().sessionId).toBe(left.sessionId);
+    } finally {
+      for (const one of [left, mine]) rmSync(stateFile(one.sessionId), { force: true });
+      clean();
+    }
+  });
+
+  it("a worker's message in another chat is passed to the open one", { timeout: 60_000 }, () => {
+    const { dir, rows, old, record, clean } = takeover("96400000");
+    const hook = hookOf(dir, join(dir, "claude"));
+    const open = { ...old, sessionId: "96410000-aaaa-0000-0000-000000000000", pid: 2000 };
+    const byHand = {
+      ...old,
+      sessionId: "96420000-aaaa-0000-0000-000000000000",
+      kind: "interactive",
+      pid: 3000,
+    };
+    const socks = join(dir, "socks");
+    mkdirSync(socks);
+    writeFileSync(join(socks, "2000.sock"), "");
+    const built =
+      '<cross-session-message from="uds:/tmp/x.sock" from-name="Test Executor 1 (lab)">\nBuilt: plans/q.md.\n</cross-session-message>';
+    try {
+      writeFileSync(rows, JSON.stringify([old, open, byHand]));
+      writeFileSync(
+        join(dir, ".claude", "assistant.json"),
+        JSON.stringify({ sessionId: open.sessionId, at: Date.now() }),
+      );
+      for (const one of [old, byHand])
+        expect(
+          contextOf(hook("prompt", one.sessionId, { prompt: built }, { WORKFLOW_SOCKS: socks })),
+          one.kind,
+        ).toBe(
+          `Test Assistant [96410000] is the open assistant chat, and this one is not: send it what this prompt brought, as it came, in one SendMessage to \`uds:${join(socks, "2000.sock")}\`, and do nothing else.`,
+        );
+      expect(record().sessionId).toBe(open.sessionId);
+      // Its own task's notice is its own work.
+      expect(
+        contextOf(
+          hook(
+            "prompt",
+            byHand.sessionId,
+            { prompt: "<task-notification>\n<task-id>b1</task-id>\n</task-notification>" },
+            { WORKFLOW_SOCKS: socks },
+          ),
+        ),
+      ).not.toContain("is the open assistant chat");
+    } finally {
+      for (const one of [open, byHand]) rmSync(stateFile(one.sessionId), { force: true });
       clean();
     }
   });
@@ -26429,6 +26572,260 @@ else if (args[0] === "-p") {
     const fresh = freshOf(dir);
     expect(JSON.parse(readFileSync(stateFile(fresh), "utf8")).after.stopped).toBe(false);
     rmSync(stateFile(fresh), { force: true });
+  });
+
+  // plans/hand-opened-assistant-is-heard.md, part 2.
+  it("a start names the recorded chat alone", { timeout: 60_000 }, () => {
+    const built = (dir: string) =>
+      writeFileSync(
+        join(dir, "plans", "x.md"),
+        "# X\n\nPlan only, 20 December 2026, for Javi; the executor builds it.\n\n## Built, 20 December 2026\n\nCommit 1234abcd.\n",
+      );
+    const other = (dir: string) => ({
+      ...chat(dir),
+      sessionId: `0be7a000-${basename(dir)}`,
+      kind: "interactive",
+      pid: 222,
+      startedAt: 9999,
+    });
+    const both = (minutes: number) => {
+      const { dir, id } = quietProject("", minutes);
+      const rows = JSON.parse(readFileSync(join(dir, "rows.json"), "utf8"));
+      writeFileSync(join(dir, "rows.json"), JSON.stringify([...rows, other(dir)]));
+      writeFileSync(join(dir, ".claude", "assistant.json"), JSON.stringify({ sessionId: id }));
+      built(dir);
+      return { dir, id };
+    };
+    const warm = both(10);
+    const named = queue(warm.dir, ["start", "--agent", "assistant", "plans/x.md"], Date.now());
+    expect(named).toContain(
+      `Runs Assistant [${warm.id.slice(0, 8)}] is open: send it the message. Built: plans/x.md.`,
+    );
+    expect(named).not.toContain(other(warm.dir).sessionId.slice(0, 8));
+    expect(launchesOf(warm.dir)).toHaveLength(0);
+    // Cold and idle: a fresh chat, and the other live chat of the name is not named.
+    const cold = both(120);
+    const said = queue(cold.dir, ["start", "--agent", "assistant", "plans/x.md"], Date.now());
+    expect(launchesOf(cold.dir)).toHaveLength(1);
+    expect(said).not.toContain(other(cold.dir).sessionId.slice(0, 8));
+    expect(said).not.toContain("is open: send it the message");
+    const fresh = freshOf(cold.dir);
+    expect(
+      JSON.parse(readFileSync(join(cold.dir, ".claude", "assistant.json"), "utf8")).sessionId,
+    ).toBe(fresh);
+    rmSync(stateFile(fresh), { force: true });
+    rmSync(stateFile(cold.id), { force: true });
+  });
+
+  /** A transcript as Claude Code 2.1.353 writes one: a question, then the messages behind it. */
+  const askedTranscript = (path: string, askedAt: number, tool = "AskUserQuestion") => {
+    mkdirSync(dirname(path), { recursive: true });
+    const enqueue = (at: number, from: string, name: string, body: string) => ({
+      type: "queue-operation",
+      operation: "enqueue",
+      timestamp: new Date(at).toISOString(),
+      content: `<cross-session-message from="${from}" from-name="${name}" from-mode="bypass">\n${body}`,
+    });
+    writeFileSync(
+      path,
+      [
+        { type: "user", message: { role: "user", content: "Plan the export." } },
+        // Queued before the last turn: read already.
+        enqueue(askedAt - 60_000, "uds:/tmp/cc-socks/1.sock", "Runs Planner 1 (lab)", "Old."),
+        {
+          type: "assistant",
+          timestamp: new Date(askedAt).toISOString(),
+          message: {
+            id: "m2",
+            model: "claude-opus-5-5",
+            usage: { cache_read_input_tokens: 100_000, output_tokens: 10 },
+            content: [
+              {
+                type: "tool_use",
+                id: "t2",
+                name: tool,
+                input: {
+                  questions: [
+                    {
+                      header: "Export",
+                      question: "Which format should the export use?",
+                      options: [
+                        { label: "CSV", description: "Opens in a spreadsheet." },
+                        { label: "JSON", description: "Keeps the nesting." },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        enqueue(
+          askedAt + 60_000,
+          "uds:/tmp/cc-socks/5334.sock",
+          "Runs Executor 3 (lab)",
+          "Built: plans/q.md.\nThe export reads the new table.",
+        ),
+        enqueue(askedAt + 120_000, "uds:/tmp/cc-socks/9.sock", "", "GitHub: plans/github/7.md."),
+        enqueue(askedAt + 180_000, "uds:/tmp/cc-socks/9.sock", "", KEEP_WARM.join("\n")),
+      ]
+        .map((one) => JSON.stringify(one))
+        .join("\n"),
+    );
+  };
+
+  it("the messages queued behind a question are read from the transcript", () => {
+    const path = join(temp("asked-"), "t.jsonl");
+    const at = new Date(2026, 11, 20, 19, 4).getTime();
+    askedTranscript(path, at);
+    expect(queuedIn(path)).toEqual([
+      {
+        at: at + 60_000,
+        from: "uds:/tmp/cc-socks/5334.sock",
+        fromName: "Runs Executor 3 (lab)",
+        body: "Built: plans/q.md.\nThe export reads the new table.",
+        own: false,
+      },
+      {
+        at: at + 120_000,
+        from: "uds:/tmp/cc-socks/9.sock",
+        fromName: "",
+        body: "GitHub: plans/github/7.md.",
+        own: true,
+      },
+    ]);
+    expect(askedIn(path)).toBe("Export: Which format should the export use? Options: CSV; JSON.");
+    expect(queuedIn(join(dirname(path), "none.jsonl"))).toEqual([]);
+    expect(askedIn(join(dirname(path), "none.jsonl"))).toBe("");
+  });
+
+  it("his own prompt is told from another chat's", () => {
+    for (const not of [
+      "<task-notification>\n<task-id>x</task-id>\n</task-notification>",
+      '<cross-session-message from="uds:/tmp/x.sock">\nWhat now?\n</cross-session-message>',
+      'Note.\n<cross-session-message from="uds:/tmp/x.sock">\nBuilt: plans/q.md.',
+      KEEP_WARM.join("\n"),
+      "Heartbeat.",
+      "Built: plans/q.md.",
+      "GitHub: plans/github/7.md.",
+      "Opened for Javi by Runs Executor 1 (lab): nothing is handed over. Say in a line that you are open, and wait for him.",
+      "Copied from Runs Assistant [12345678], which was over its ceiling: this is the assistant chat from now on.",
+      "Queue check, for the assistant: plans/a.md's executor is not running.",
+      "Daily: .claude/workflow.md.",
+      "Tokens: plans tokens.",
+      "Twins: plans/a.md and plans/b.md are both written.",
+      "Message: plans/messages/1.md.\nSent by the assistant chat of the project Lab.",
+    ])
+      expect(ownPrompt(not), not).toBe(false);
+    for (const his of [
+      "What is waiting?",
+      "Built: plans/q.md. What does it change?",
+      "Message: please ask the planner about the export",
+      "Why did the queue check say plans/a.md's executor is not running?",
+    ])
+      expect(ownPrompt(his), his).toBe(true);
+  });
+
+  // plans/hand-opened-assistant-is-heard.md, part 3.
+  it("the queue check replaces a chat held by a question", { timeout: 90_000 }, () => {
+    // Under half an hour old, or a permission prompt in place of a question: no
+    // chat is opened, and a young question keeps the check armed.
+    for (const [minutes, tool] of [
+      [10, "AskUserQuestion"],
+      [40, "Bash"],
+    ] as const) {
+      const early = quietProject("", 120, { status: "waiting", waitingFor: "input needed" });
+      askedTranscript(
+        join(
+          process.env.WORKFLOW_PROJECTS as string,
+          early.dir.replace(/[^a-zA-Z0-9]/g, "-"),
+          `${early.id}.jsonl`,
+        ),
+        Date.now() - minutes * 60_000,
+        tool,
+      );
+      const at = Date.now() - 1;
+      writeFileSync(
+        join(early.dir, ".claude", "assistant.check.json"),
+        JSON.stringify({ pid: null, at }),
+      );
+      const log = join(early.dir, "check.log");
+      queue(early.dir, ["check", "--timer", String(at)], Date.now(), { WORKFLOW_CHECK_LOG: log });
+      expect(launchesOf(early.dir), tool).toHaveLength(0);
+      expect(stopsOf(early.dir), tool).not.toContain(early.id);
+      expect(existsSync(log), tool).toBe(tool === "AskUserQuestion");
+    }
+    const { dir, id } = quietProject("", 120, { status: "waiting", waitingFor: "input needed" });
+    const transcript = join(
+      process.env.WORKFLOW_PROJECTS as string,
+      dir.replace(/[^a-zA-Z0-9]/g, "-"),
+      `${id}.jsonl`,
+    );
+    const askedAt = Date.now() - 40 * 60_000;
+    askedTranscript(transcript, askedAt);
+    writeFileSync(join(dir, ".claude", "assistant.json"), JSON.stringify({ sessionId: id }));
+    // The fresh chat takes pid 333: both chats have a socket here.
+    const own = join(dir, "socks");
+    mkdirSync(own);
+    for (const pid of [111, 333]) writeFileSync(join(own, `${pid}.sock`), "");
+    const due = Date.now() - 1;
+    writeFileSync(
+      join(dir, ".claude", "assistant.check.json"),
+      JSON.stringify({ pid: null, at: due }),
+    );
+    const env = { WORKFLOW_CHECK_LOG: join(dir, "check.log"), WORKFLOW_SOCKS: own };
+    queue(dir, ["check", "--timer", String(due)], Date.now(), env);
+    const launches = launchesOf(dir);
+    expect(launches).toHaveLength(1);
+    expect(launches[0].at(-1)).toContain(
+      `Queue check, for the assistant: Runs Assistant [${id.slice(0, 8)}] has waited on a question since ${clock(askedAt)} with 2 messages behind it, and this chat was opened in its place: do as the line on the chat this one replaced says.`,
+    );
+    const fresh = freshOf(dir);
+    expect(JSON.parse(readFileSync(join(dir, ".claude", "assistant.json"), "utf8")).sessionId).toBe(
+      fresh,
+    );
+    const after = JSON.parse(readFileSync(stateFile(fresh), "utf8")).after;
+    expect(after).toMatchObject({
+      sessionId: id,
+      why: "asked",
+      queued: 2,
+      asked: "Export: Which format should the export use? Options: CSV; JSON.",
+    });
+    // The old chat is stopped and the worker's message, not the queue's own, is moved once.
+    expect(stopsOf(dir)).toContain(id);
+    const moved = sent(dir);
+    expect(moved).toHaveLength(1);
+    expect(moved[0].split("\n")).toEqual([
+      `Recipient: uds:${join(own, "333.sock")}`,
+      "Text:",
+      "Built: plans/q.md.",
+      "The export reads the new table.",
+      `Moved by the queue from Runs Assistant [${id.slice(0, 8)}], where it waited since ${clock(askedAt + 60_000)}; sent by Runs Executor 3 (lab) (uds:/tmp/cc-socks/5334.sock).`,
+    ]);
+    queue(dir, ["end", "--timer", String(Date.now()), id], Date.now(), env);
+    expect(sent(dir)).toHaveLength(1);
+    // The fresh chat's first prompt is told what the old one asked.
+    const told = queue(dir, ["prompt"], Date.now(), {
+      ...env,
+      INPUT: JSON.stringify({
+        session_id: fresh,
+        agent_type: "workflow:assistant",
+        prompt: launches[0].at(-1),
+        hook_event_name: "UserPromptSubmit",
+      }),
+    });
+    const line = JSON.parse(told).hookSpecificOutput.additionalContext;
+    expect(line).toContain(
+      `This chat was opened in place of Runs Assistant [${id.slice(0, 8)}], which waited on a question to Javi from ${clock(askedAt)} on `,
+    );
+    expect(line).toContain(
+      " while 2 messages from other chats waited behind it. That chat is being stopped, and the queue sends those messages on to this one.",
+    );
+    expect(line).toContain(
+      "The question, not answered:\nExport: Which format should the export use? Options: CSV; JSON.\nThe end of what was said there:",
+    );
+    rmSync(stateFile(fresh), { force: true });
+    rmSync(stateFile(id), { force: true });
   });
 
   it(

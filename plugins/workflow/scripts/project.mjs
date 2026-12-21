@@ -427,7 +427,7 @@ export function checkoutOf(dir) {
 
 /**
  * `{ name, branch, run, land, ui, sensitive, catalogue, inherits, tools, mcp, deny, executors, capped,
- * resources, written, local, projects, senders, form, reuse, daily, trial, timezone, labels, reviews, body, pullRequests, people, found }` for the project
+ * resources, written, local, projects, senders, form, reuse, daily, trial, timezone, labels, reports, reviews, body, pullRequests, people, found }` for the project
  * at `root`: the name defaults to the directory's, the branch to the
  * remote's default (else main; `plans init` writes the branch checked out
  * in a repository with no remote), `run`, `ui` and `catalogue` to none, `land` to
@@ -518,6 +518,7 @@ export function project(root) {
       daily,
       trial: front.trial,
       labels: front.labels,
+      reports: front.reports,
       timezone,
       projects: mine.projects,
       senders: mine.senders,
@@ -557,6 +558,10 @@ export function project(root) {
     // repository's own workflow writes on an issue carrying it
     // (decisions.md#label-prompt): `[{ label, prompt }]`.
     labels: labelPromptsOf(front.labels),
+    // The prompt the assistant chat is given when a job writes a file one of
+    // the paths matches (decisions.md#report-prompt): `{ prompt, paths }`, or
+    // null.
+    reports: reportsOf(front.reports),
     // Where each sibling project's queue takes a message, and whose messages
     // this project's listener takes (decisions.md#sibling-projects).
     projects: projectsOf(mine.projects),
@@ -759,6 +764,30 @@ export function labelPromptsOf(value) {
   });
 }
 
+/**
+ * Whether a `reports` path is one inside the checkout: not empty, not
+ * beginning with `/`, and with no `..` segment.
+ */
+export function reportPathFits(path) {
+  return Boolean(path) && !path.startsWith("/") && !path.split("/").includes("..");
+}
+
+/**
+ * The `reports` key as `{ prompt, paths }` (decisions.md#report-prompt): from
+ * a map only, `prompt` its items joined by a space and trimmed, `paths` each
+ * item trimmed, one that is empty, begins with `/` or has a `..` segment left
+ * out, which `plans check` says. Null with no prompt or no path left.
+ */
+export function reportsOf(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const items = (one) => (Array.isArray(one) ? one : one === undefined ? [] : [String(one)]);
+  const prompt = items(value.prompt).join(" ").trim();
+  const paths = items(value.paths)
+    .map((one) => String(one).trim())
+    .filter(reportPathFits);
+  return prompt && paths.length ? { prompt, paths } : null;
+}
+
 /** A map's one value per name, as the frontmatter gives `name: item`. */
 function mapValues(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return [];
@@ -844,6 +873,10 @@ branch: ${defaultBranch(root, { checkedOut: true })}
 # daily: /file-reports   a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 # labels:                for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file
 #   tests-failed: /plan-failures
+# reports:                  # when a file that one of the paths matches is written or rewritten, such as the report of a job that runs for hours, the assistant chat is told and does what the prompt line below says; the queue looks every five minutes
+#   prompt: /read-report
+#   paths:
+#     - "runs/**/report.md"
 # projects and senders (plans send) are one person's setup: they go in .claude/workflow.local.md, which git ignores, and timezone, executors, reuse, daily and mcp may go there too
 # reviews:               the reviews before a push, any of plan, code-review, codex, result or a plugin skill. With no reviews key: plan, code-review, codex and result; the result review runs only where the plan asks for it by a line beginning "Result review:", and of the other three a small build runs the plan review alone
 #   - code-review

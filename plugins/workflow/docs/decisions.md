@@ -1338,6 +1338,32 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   each time it answers. The note's heading holds the issue's number
   alone, the title being the workflow's words too (/code-review, Codex).
   plans/bot-issue-prompts-assistant.md.
+- `report-prompt` **When a file the project file's `reports` key names
+  is written or rewritten, the queue tells the open assistant chat
+  within five minutes, and the assistant does the key's prompt.** (Javi,
+  21 December) A research project's simulations run for hours under a
+  task queue after the build that queued them, and each writes a report
+  when it ends. Nothing told the assistant chat, whose only wake was the
+  daily prompt, so a loop of seven-hour runs lost most of a day a turn.
+  The key names its paths as GitHub Actions' `paths` filter does and its
+  own prompt as each label under `labels` does. The queue looks, and no
+  job calls it: a task queue's own hook (pueue's `callback`) fires at a
+  task's end whatever the task wrote and is one machine's setup, and a
+  look by modification time against a record on disk makes up for a
+  machine that was off, as the daily prompt's record does. Five minutes
+  is the pace of the timer that retries a message for another project,
+  small beside runs of hours. A file
+  is told once it has stood a minute unchanged, as systemd's
+  `PathChanged=` waits for the file to be closed and chokidar's
+  `awaitWriteFinish` for its size to hold. A file there when the key is
+  first read is not told, as a path unit does not fire for what already
+  exists, and a path added to the key later starts when it is added, or
+  it would bring every file it matched since the key was first read
+  (/code-review). One message a look, since each turn of the chat costs. The
+  look passes over `.git` and `node_modules`, as nodemon does. Known
+  limits: a path with a space in it is never told, since the message's
+  first line is read up to a space; one prompt a project.
+  plans/report-wakes-assistant.md.
 - `session-names` **Only the assistant's chat is a Remote Control
   chat, of one name, `<Project> Assistant`; a planner or an executor
   is a background chat named after the project and the machine, and

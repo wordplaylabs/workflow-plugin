@@ -199,9 +199,9 @@ written; say what you want in this chat"; on yes, write it, its
 `Question for` and `Built:` are read by their sections, `Planned:
 plans/<x>.md.` is kept for the summary ("What you tell him unasked"),
 `Decision to check: plans/<x>.md.` by "Decisions taken", and the
-queue's lines, `GitHub: plans/github/<n>.md.` by "What reaches you
+queue's lines, `GitHub:` by "What reaches you
 from GitHub", `Queue check` by "Staying ready" and, in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`,
-`Daily: <the file>.` by "The daily prompt", `Tokens: plans
+`Daily: <the file>.` and `Report: <path>.` by "The daily prompt", `Tokens: plans
 tokens.` by "The token review", `Twins:` by "Two takers" and `Message:` by
 "Another project's chat". Any other
 message is reported, not acted on.

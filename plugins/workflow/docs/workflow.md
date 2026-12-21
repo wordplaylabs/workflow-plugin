@@ -364,6 +364,10 @@ reuse: 200000             # the context above which a finished session retires w
 daily: /file-reports      # a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 labels:                   # for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file
   tests-failed: /plan-failures
+reports:                  # when a file that one of the paths matches is written or rewritten, such as the report of a job that runs for hours, the assistant chat is told and does what the prompt line below says; the queue looks every five minutes
+  prompt: /read-report
+  paths:
+    - "runs/**/report.md"
 reviews:                  # the reviews before a push. With no reviews key, four: plan, code-review, codex and result. The result review runs only where the plan asks for it by a line beginning "Result review:"; of the other three, a small build (see "A small build runs the plan review alone") runs the plan review alone. A project whose form is compact (the form key above) runs no review unless this key names some
   - code-review
 sensitive:                # path globs where a change of any size gets every review, such as a schema or the code that reads or writes people's data
@@ -1053,6 +1057,28 @@ on a closed issue or on a pull request gives nothing, and neither does
 any other bot's writing. The key needs what brings an issue's events to the queue, both `land:
 pull-request` and an **Issues** heading; `plans check` says so when
 either is missing. (decisions.md#label-prompt)
+
+**A file a job writes gives the assistant a prompt of the project's.**
+The project file's `reports` key names a prompt and, under `paths`, the
+files it is for, each a path from the checkout's root that may hold `*`,
+`{a,b}` and a double star for folders at any depth: the report of a job that runs for hours outside any
+chat, such as a simulation. Every five minutes the queue looks for a
+file a path matches that was written or rewritten since the assistant
+chat was last told of it. Once such a file has stood unchanged for a
+minute, the queue sends the open assistant chat `Report: <path>.` in
+one message that names every file the look found, opening the chat
+when none is open or the open one is cold. The assistant then does what the key's prompt
+says, in the way it does the daily one, with those files as what it is
+about ("The daily prompt" in `docs/handing-on.md`). A file there before
+the queue first read the key is not told, nor one there before a path
+was added to the key when only that path matches it. One written while the machine
+was off or the queue paused is told at the first look after. After five
+failed sends to one chat nothing more is sent to it until a file a path
+matches is written, the same one again or another, or another chat is
+the open one. `plans` says what was last
+told, and `plans reports` looks at once. The queue enters no folder
+named `.git` or `node_modules`, nor `.claude/worktrees`, and tells no
+file whose path holds a space. (decisions.md#report-prompt)
 
 **Only the assistant's chat is a Remote Control chat**, of one name,
 `<Project> Assistant`. A planner or an executor is a background chat

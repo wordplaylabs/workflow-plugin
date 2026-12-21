@@ -45,6 +45,7 @@ import {
   kindOf,
   labelPromptsOf,
   projectsOf,
+  reportsOf,
   REUSE_DEFAULT,
   sendersOf,
   peopleOf,
@@ -4419,6 +4420,8 @@ describe("an executor never waits on the owner", () => {
       ["GitHub: plans/github/<n>.md.", [], ["assistant"]],
       // The queue's own, sent or opened on by giveDaily (plans/daily-prompt-for-the-assistant.md).
       ["Daily: <the file>.", [], ["assistant"]],
+      // The queue's own, sent or opened on by lookReports (plans/report-wakes-assistant.md).
+      ["Report: <path>.", [], ["assistant"]],
     ];
     for (const [line, senders, readers] of lines)
       for (const agent of [...senders, ...readers]) expect(body(agent), agent).toContain(line);
@@ -5749,6 +5752,35 @@ describe("the daily prompt's key and time", () => {
     );
   });
 
+  // plans/report-wakes-assistant.md, step 1: the reports key, a prompt and its paths.
+  it("reads the reports key as a prompt and its paths", () => {
+    const root = withFront(
+      'reports:\n  prompt: /read-report   now \n  paths:\n    - "runs/**/report.md"\n    - " runs/{a,b}/causes.md "\n    - ""\n    - /etc/report.md\n    - runs/../secret.md\n',
+    );
+    expect(project(root).reports).toEqual({
+      prompt: "/read-report   now",
+      paths: ["runs/**/report.md", "runs/{a,b}/causes.md"],
+    });
+    expect(project(root).written.reports).toMatchObject({ prompt: ["/read-report   now"] });
+    // One path on the line of paths is one path.
+    expect(
+      project(withFront("reports:\n  prompt: /read-report\n  paths: runs/*/report.md\n")).reports,
+    ).toEqual({ prompt: "/read-report", paths: ["runs/*/report.md"] });
+    expect(project(withFront("")).reports).toBeNull();
+    expect(reportsOf(undefined)).toBeNull();
+    expect(reportsOf("/read-report")).toBeNull();
+    expect(reportsOf(["/read-report"])).toBeNull();
+    expect(project(withFront("reports:\n  paths:\n    - runs/report.md\n")).reports).toBeNull();
+    expect(project(withFront("reports:\n  prompt: /read-report\n")).reports).toBeNull();
+    expect(
+      project(withFront("reports:\n  prompt: /read-report\n  paths:\n    - /runs/report.md\n"))
+        .reports,
+    ).toBeNull();
+    expect(starter(dir("reports-starter-"))).toContain(
+      '# reports:                  # when a file that one of the paths matches is written or rewritten, such as the report of a job that runs for hours, the assistant chat is told and does what the prompt line below says; the queue looks every five minutes\n#   prompt: /read-report\n#   paths:\n#     - "runs/**/report.md"\n',
+    );
+  });
+
   it("a daily prompt is due once its time has passed with nothing given since", () => {
     const at = (day: number, h: number, m = 0) => new Date(2026, 10, day, h, m).getTime();
     const due = (now: number, given = 0) => dailyDue({ now, given, minutes: 420 });
@@ -6091,7 +6123,37 @@ describe("the daily prompt in the docs", () => {
       "never a `CronCreate` job of this chat, which ends with the chat.",
     );
     expect(docs("agents/assistant.md")).toContain(
-      'from GitHub", `Queue check` by "Staying ready" and, in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`, `Daily: <the file>.` by "The daily prompt", `Tokens: plans tokens.` by "The token review", `Twins:` by "Two takers" and `Message:` by "Another project\'s chat". Any other message is reported, not acted on.',
+      'from GitHub", `Queue check` by "Staying ready" and, in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`, `Daily: <the file>.` and `Report: <path>.` by "The daily prompt", `Tokens: plans tokens.` by "The token review", `Twins:` by "Two takers" and `Message:` by "Another project\'s chat". Any other message is reported, not acted on.',
+    );
+  });
+});
+
+// plans/report-wakes-assistant.md, step 6.
+describe("a report written in the docs", () => {
+  const docs = (path: string) =>
+    readFileSync(new URL(`../plugins/workflow/${path}`, import.meta.url), "utf8")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  it("the handbook, the catalogue, the step file and the agent file hold it", () => {
+    const handbook = docs("docs/workflow.md");
+    expect(handbook).toContain(
+      "**A file a job writes gives the assistant a prompt of the project's.** The project file's `reports` key names a prompt and, under `paths`, the files it is for,",
+    );
+    expect(handbook).toContain(
+      "The queue enters no folder named `.git` or `node_modules`, nor `.claude/worktrees`, and tells no file whose path holds a space. (decisions.md#report-prompt)",
+    );
+    expect(handbook).toContain(
+      "reports: # when a file that one of the paths matches is written or rewritten, such as the report of a job that runs for hours, the assistant chat is told and does what the prompt line below says; the queue looks every five minutes",
+    );
+    expect(docs("docs/decisions.md")).toContain(
+      "- `report-prompt` **When a file the project file's `reports` key names is written or rewritten, the queue tells the open assistant chat within five minutes, and the assistant does the key's prompt.** (Javi, 21 December)",
+    );
+    expect(docs("docs/handing-on.md")).toContain(
+      "On `Report: <path>.`, a message from the queue or the prompt you were opened on, a job of the project's, such as a simulation that ran for hours, has written or rewritten a file that the `reports` key of `.claude/workflow.md` names; the message names each such file.",
+    );
+    expect(docs("agents/assistant.md")).toContain(
+      '`Daily: <the file>.` and `Report: <path>.` by "The daily prompt"',
     );
   });
 });

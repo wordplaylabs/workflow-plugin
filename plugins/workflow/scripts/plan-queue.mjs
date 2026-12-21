@@ -33,6 +33,10 @@
 //                            given to the assistant chat when it is due; with
 //                            --timer, the timer that gives it with nobody
 //                            there (decisions.md#daily-prompt)
+//   plan-queue.mjs reports   `plans reports`: the files the reports key names
+//                            told to the assistant chat once written; with
+//                            --timer, the look every five minutes
+//                            (decisions.md#report-prompt)
 //   plan-queue.mjs pause | resume | sync | init
 //   plan-queue.mjs help      the usage, on stdout; any other word: named on
 //                            stderr with the usage, exit 2
@@ -76,7 +80,14 @@ import { connect } from "node:net";
 import { availableParallelism, constants, homedir, loadavg, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { agentsChoice, catalogueFiles, paragraphs, shellWrites, untiered } from "./turn-audit.mjs";
+import {
+  agentsChoice,
+  catalogueFiles,
+  globToRegExp,
+  paragraphs,
+  shellWrites,
+  untiered,
+} from "./turn-audit.mjs";
 import { locations } from "./catalogue-context.mjs";
 import {
   MESSAGE_LIMIT,
@@ -135,6 +146,7 @@ import {
   ownerReads,
   pluginAgents,
   project,
+  reportPathFits,
   REUSE_DEFAULT,
   RESOURCE_NAME,
   sessionAgent,
@@ -304,6 +316,11 @@ const files = {
   // The daily prompt's last give, its tries and its timer
   // (decisions.md#daily-prompt): `{ given, tried, timer, giving }`.
   daily: () => join(root, ".claude", "assistant.daily.json"),
+  // The files the reports key names that the assistant chat was told of, the
+  // last told, the tries since and the look's timer
+  // (decisions.md#report-prompt): `{ since, paths, added, told, last, tried,
+  // timer, looking }`.
+  reports: () => join(root, ".claude", "assistant.reports.json"),
   // The pairs of twins the assistant chat was told of, once each
   // (decisions.md#twins): `{ "<a> <b>": { at } }`.
   twinsTold: () => join(root, ".claude", "twins.told.json"),
@@ -2802,11 +2819,7 @@ export function tokensMessage({ agent = true, pluginRoot = join(here, "..") } = 
   return [
     TOKENS_PROMPT,
     `From this project's queue, not a person: this week's review of where the tokens went has something the review before did not have: a number on the wrong side of its limit, or a trial (one check left out of some builds at random) that has ended. Assistant: run the command plans tokens, read "The token review" in ${join(pluginRoot, "docs", "handing-on.md")}, and tell ${owner()} what that section says to tell.`,
-    ...(agent
-      ? []
-      : [
-          `If your instructions hold no heading "What crosses chats", this chat has the assistant's name and not its instructions: do nothing with this, and tell ${owner()} in a line that it was opened before this project's chats opened as the assistant, and that a new chat opened here has them.`,
-        ]),
+    ...(agent ? [] : [notAssistantLine()]),
   ].join("\n");
 }
 
@@ -6236,6 +6249,7 @@ export function start(paths, options = {}) {
   if (!options.dry) {
     armWebhook().catch(() => {});
     if (!options.daily) armDailySafely();
+    armReportsSafely();
     armSendSafely();
   }
   return synced ? `${synced}\n${said}` : said;
@@ -9714,6 +9728,8 @@ export function list({ all = false, live, related = true, readers = null } = {})
   if (assistants.length) out.push(sessionsLine("assistant", assistants));
   // **The daily prompt's line** (decisions.md#daily-prompt).
   if (proj().found && proj().daily) out.push(dailyLine());
+  // **The reports key's line** (decisions.md#report-prompt).
+  if (proj().found && proj().reports) out.push(reportsLine());
   const versions = versionLine(live);
   if (versions) out.push(versions);
   // **The webhook's line**, in a project with issues
@@ -12035,6 +12051,7 @@ const QUEUE_FIRST = [
   /^Tokens: plans tokens\./,
   /^Twins: \S+ and \S+ are both written/,
   /^Message: \S+\.$/,
+  /^Report: \S+\.$/,
 ];
 
 /**
@@ -12388,8 +12405,10 @@ function hook(mode, input) {
   if (mode === "session") {
     // Not awaited: the process stays up the port's check, at most 300 ms.
     armWebhook().catch(() => {});
-    // **A chat's start arms the daily prompt's timer** (decisions.md#daily-prompt).
+    // **A chat's start arms the daily prompt's timer** (decisions.md#daily-prompt),
+    // and the look for reports (decisions.md#report-prompt).
     armDailySafely();
+    armReportsSafely();
     // **A message waiting for another project is tried again** (decisions.md#another-projects-chat).
     armSendSafely();
     // One JSON object a start: the app's line waits for a start without the agent's.
@@ -14640,12 +14659,13 @@ export function dailyMessage({ agent = true, pluginRoot = join(here, "..") } = {
   return [
     dailyPrompt(),
     `From this project's queue, not a person: ${project(root).local.uses.includes("daily") ? LOCAL_FILE : "the project file"}'s \`daily\` key names a prompt this chat is given once a day. Read "The daily prompt" in ${join(pluginRoot, "docs", "handing-on.md")} and do as it says.`,
-    ...(agent
-      ? []
-      : [
-          `If your instructions hold no heading "What crosses chats", this chat has the assistant's name and not its instructions: do nothing with this, and tell ${owner()} in a line that it was opened before this project's chats opened as the assistant, and that a new chat opened here has them.`,
-        ]),
+    ...(agent ? [] : [notAssistantLine()]),
   ].join("\n");
+}
+
+/** The line a queue's message adds for a chat not seen to run the assistant's agent. */
+function notAssistantLine() {
+  return `If your instructions hold no heading "What crosses chats", this chat has the assistant's name and not its instructions: do nothing with this, and tell ${owner()} in a line that it was opened before this project's chats opened as the assistant, and that a new chat opened here has them.`;
 }
 
 function readDaily() {
@@ -14894,6 +14914,456 @@ function dailyFaults(written) {
   const value = (Array.isArray(at) ? at.join(" ") : String(at ?? "")).trim();
   if (at === undefined || /^([01]?\d|2[0-3]):[0-5]\d$/.test(value)) return [];
   return [`daily: at: ${value} is no time of day (hh:mm, 00:00 to 23:59); ${DAILY_AT} is used.`];
+}
+
+/** How often the queue looks for a file the `reports` key names (decisions.md#report-prompt). */
+const REPORTS_EVERY = 5 * MINUTE;
+/** How long a file stands unchanged before it is told: a file still being written waits. */
+const REPORT_SETTLED = MINUTE;
+/** The most files one message names, the first line's included. */
+const REPORTS_NAMED = 20;
+/** The command line of the look's timer. */
+const REPORTS_TIMER = /plan-queue\.mjs reports --timer /;
+/** The command line of a run looking: the timer's, or `plans reports`'. */
+const REPORTS_LOOKING = /(plan-queue\.mjs|plans) reports\b/;
+/** The folders the look never enters, by name, as nodemon passes them over. */
+const REPORTS_SKIP = new Set([".git", "node_modules"]);
+
+const NO_REPORTS = `No reports key here: to have the assistant chat told of a file, write the reports key in ${PROJECT_FILE}.`;
+const REPORTS_HELD =
+  "No file is looked for while the queue is paused; the assistant chat is told of one written meanwhile at the first look after the command plans resume is run.";
+const REPORTS_BUSY =
+  "Another run is looking for written files at this moment, so this one did nothing.";
+/** The end of a line once five tries to one chat are spent. */
+const REPORTS_SPENT =
+  "the chat is told of them with the next file the reports key names that is written";
+
+/** The look's record: `{ since, paths, added, told, last, tried, timer, looking }`. */
+function readReports() {
+  const record = readJson(files.reports());
+  return record && typeof record === "object" ? record : {};
+}
+
+/** Changes the record under its guard, as `patchDaily` does. */
+function patchReports(change) {
+  const guard = `${files.reports()}.guard`;
+  const guarded = takeGuard(guard);
+  try {
+    writeJson(files.reports(), change(readReports()));
+  } finally {
+    if (guarded) rmSync(guard, { force: true });
+  }
+}
+
+/** Whether the look passes over a folder: one named `.git` or `node_modules`, or `.claude/worktrees`. */
+function reportsPassOver(folder) {
+  const segments = folder.split("/");
+  return (
+    segments.some((one) => REPORTS_SKIP.has(one)) ||
+    folder === ".claude/worktrees" ||
+    folder.startsWith(".claude/worktrees/")
+  );
+}
+
+/**
+ * **The files the `reports` key's paths match** (decisions.md#report-prompt):
+ * for each path, the folder before its first segment that holds `*` or `{`
+ * walked, following no linked folder and entering none the look passes over,
+ * and no deeper than the path can match. A regular file whose path from the
+ * checkout matches and holds no whitespace is `{ path, mtime, matched }`,
+ * `matched` the key's paths that match it; each file once, oldest first.
+ */
+export function reportFiles(paths, checkout = root) {
+  const found = new Map();
+  for (const path of paths) {
+    const segments = path.split("/");
+    const first = segments.findIndex((one) => /[*{]/.test(one));
+    const base = segments.slice(0, first < 0 ? -1 : first).join("/");
+    // A `**`, or a brace holding a slash, matches at any depth.
+    const deepest = /\*\*|\{[^}]*\//.test(path) ? Infinity : segments.length - 1;
+    const pattern = globToRegExp(path);
+    const walk = (folder) => {
+      if (folder && reportsPassOver(folder)) return;
+      let entries = [];
+      try {
+        entries = readdirSync(join(checkout, folder), { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const rel = folder ? `${folder}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) {
+          if (rel.split("/").length <= deepest) walk(rel);
+        } else if (entry.isFile() && !/\s/.test(rel) && pattern.test(rel)) {
+          if (found.has(rel)) found.get(rel).matched.push(path);
+          else
+            try {
+              const mtime = statSync(join(checkout, rel)).mtimeMs;
+              found.set(rel, { path: rel, mtime, matched: [path] });
+            } catch {
+              // Removed between the read and the look: not there.
+            }
+        }
+      }
+    };
+    walk(base);
+  }
+  return [...found.values()].sort((a, b) => a.mtime - b.mtime || a.path.localeCompare(b.path));
+}
+
+/**
+ * **The files to tell** (decisions.md#report-prompt): written since the chat
+ * was last told of them, or since the key was first read (since a path was
+ * added to the key, `added`, for a file only such paths match), and
+ * unchanged for `REPORT_SETTLED`.
+ */
+export function reportsDue({ files: written, since = 0, told = {}, now, added = {} }) {
+  const from = (one) => Math.min(...(one.matched || [""]).map((path) => added[path] ?? since));
+  return written.filter(
+    (one) => one.mtime > (told[one.path] ?? from(one)) && now - one.mtime >= REPORT_SETTLED,
+  );
+}
+
+/**
+ * The record's start for the key's paths: `since`, when the key was first
+ * read, and in `added` when each path written later was, so files already
+ * there are never told; a path taken out of the key is dropped.
+ */
+function startReports(paths, now) {
+  const record = readReports();
+  const known = record.paths || [];
+  if (record.since && paths.length === known.length && paths.every((one) => known.includes(one)))
+    return;
+  patchReports((one) => {
+    const added = {};
+    if (one.since)
+      for (const path of paths)
+        if (!(one.paths || []).includes(path)) added[path] = now;
+        else if (one.added && path in one.added) added[path] = one.added[path];
+    return { ...one, since: one.since || now, paths, added };
+  });
+}
+
+/** The files of a look as a line names them: the oldest's path, and how many more. */
+function reportsWords(due) {
+  return `${due[0].path}${due.length > 1 ? ` and ${due.length - 1} more` : ""}`;
+}
+
+/**
+ * The message the assistant chat is sent, or opened on, for the files of a
+ * look, oldest first: the first line names the oldest, the second when it was
+ * written, up to nineteen more and what to read, and, to a chat the queue has
+ * not seen run the assistant's agent, the line `dailyMessage` adds.
+ */
+export function reportMessage(due, { agent = true, pluginRoot = join(here, "..") } = {}) {
+  const [first, ...rest] = due;
+  const named = rest.slice(0, REPORTS_NAMED - 1);
+  const left = rest.length - named.length;
+  const others = named.length
+    ? ` Other files the key matches, written since the last \`Report:\` message: ${named.map((one) => `${one.path} at ${atOn(one.mtime)}`).join("; ")}.`
+    : "";
+  const more = left
+    ? ` And ${left} more ${left === 1 ? "file" : "files"}, not named in this message.`
+    : "";
+  return [
+    `Report: ${first.path}.`,
+    `From this project's queue, not a person: the file named on the line above was written at ${atOn(first.mtime)}, and a path under the project file's \`reports\` key matches it.${others}${more} Read "The daily prompt" in ${join(pluginRoot, "docs", "handing-on.md")} and do as it says of a \`Report:\` line.`,
+    ...(agent ? [] : [notAssistantLine()]),
+  ].join("\n");
+}
+
+/** Arms the look and says when it is next: the time a line says it is tried again. */
+function nextLook(now) {
+  armReportsSafely({ now });
+  return hhmm(readReports().timer?.at ?? now + REPORTS_EVERY);
+}
+
+/**
+ * **The look** (decisions.md#report-prompt): the files the `reports` key
+ * names that are due, told to the open assistant chat in one message, or a
+ * chat opened on it when none is open or the open one is cold; five failed
+ * sends to one chat and none more until a file is written. The line `plans
+ * reports` prints. The project is read afresh, since a timer has slept since
+ * its start.
+ */
+export function lookReports({ now = dailyNow() } = {}) {
+  projectRead = null;
+  if (!proj().found) return NO_PROJECT;
+  if (proj().form === "compact") return COMPACT;
+  const reports = proj().reports;
+  if (!reports) return NO_REPORTS;
+  if (pausedSince()) return REPORTS_HELD;
+  // One look at a time, as one give of the daily prompt.
+  // A timer that finds another run looking arms the next look all the same.
+  const busy = () => {
+    armReportsSafely({ now });
+    return REPORTS_BUSY;
+  };
+  const guard = `${files.reports()}.guard`;
+  if (!takeGuard(guard)) return busy();
+  let another = false;
+  try {
+    const record = readReports();
+    const other = record.looking;
+    another = Boolean(
+      other && other !== process.pid && pidAlive(other) && REPORTS_LOOKING.test(commandOf(other)),
+    );
+    if (!another) writeJson(files.reports(), { ...record, looking: process.pid });
+  } finally {
+    rmSync(guard, { force: true });
+  }
+  // Armed once the guard is let go, since the arm writes under it.
+  if (another) return busy();
+  try {
+    return lookDue(reports, now);
+  } finally {
+    patchReports((one) => {
+      if (one.looking !== process.pid) return one;
+      const { looking: _looking, ...rest } = one;
+      return rest;
+    });
+    armReportsSafely({ now });
+  }
+}
+
+/** `lookReports`' look, its record written. */
+function lookDue(reports, now) {
+  // Files there before the key, or a path of it, was first read are never told.
+  startReports(reports.paths, now);
+  const record = readReports();
+  const found = reportFiles(reports.paths);
+  const there = new Set(found.map((one) => one.path));
+  const kept = (told = {}) =>
+    Object.fromEntries(Object.entries(told).filter(([path]) => there.has(path)));
+  // A file gone is forgotten, so one written again at its path is told.
+  if (Object.keys(record.told || {}).some((path) => !there.has(path)))
+    patchReports((one) => ({ ...one, told: kept(one.told) }));
+  const looked = {
+    files: found,
+    since: record.since,
+    told: kept(record.told),
+    added: record.added,
+  };
+  const due = reportsDue({ ...looked, now });
+  if (!due.length) {
+    // A file written under a minute ago is said, or the line would say none was.
+    const settling = reportsDue({ ...looked, now: Infinity });
+    return settling.length
+      ? `Reports: ${reportsWords(settling)} ${settling.length === 1 ? "was" : "were"} written less than a minute ago; the chat is told once ${settling.length === 1 ? "it has" : "they have"} stood a minute unchanged.`
+      : "Reports: no file the reports key names was written since the last look.";
+  }
+  const newest = Math.max(...due.map((one) => one.mtime));
+  let tried = record.tried;
+  // A file written since the last try is tried afresh.
+  if (tried && newest > (tried.newest || 0)) {
+    tried = null;
+    patchReports(({ tried: _tried, ...one }) => one);
+  }
+  const files_ = reportsWords(due);
+  // A try, counted when a send or a launch was made, its why kept for `plans`.
+  const tryOf = (why, session, to, counted) => {
+    const tries = (tried && tried.session === session ? tried.tries || 0 : 0) + (counted ? 1 : 0);
+    patchReports((one) => ({ ...one, tried: { session, to, tries, why, at: now, newest } }));
+    return tries;
+  };
+  const told = (to, how) => {
+    patchReports(({ tried: _tried, ...one }) => ({
+      ...one,
+      told: { ...kept(one.told), ...Object.fromEntries(due.map((f) => [f.path, f.mtime])) },
+      last: { path: due[0].path, more: due.length - 1, at: now, to, how },
+    }));
+    // A message for the open chat keeps the queue check running
+    // (decisions.md#question-moves-on).
+    try {
+      armCheck();
+    } catch {
+      // A record that cannot be written arms no check.
+    }
+  };
+  const live = liveSessions({ fresh: true });
+  if (!live)
+    return `Reports: the list of chats could not be read (the command claude agents failed); to be tried again at ${nextLook(now)}.`;
+  // **A cold chat is treated as none open** (decisions.md#cold-takes-fresh):
+  // a fresh chat is opened on the message, and the cold one is sent it only
+  // when none could be opened.
+  let chat = assistantChat(live);
+  // Five failed sends to a cold chat launch no more chats in its place
+  // either, or a launch would be tried at every look.
+  const spentOn = (one) => tried && tried.session === one && (tried.tries || 0) >= TELL_TRIES;
+  if (!chat || (coldOpen(live) && !spentOn(chat.row.sessionId))) {
+    if (!chat && tried && !tried.session && (tried.tries || 0) >= TELL_TRIES)
+      return `Reports: no assistant chat is open and none could be opened: ${tried.why}; one is opened for them with the next file the reports key names that is written.`;
+    const said = start([], { agent: "assistant", message: reportMessage(due) });
+    const opened = openedLine(said);
+    if (opened) {
+      told(opened.split(" was opened for ")[0], "opened");
+      return `Reports: ${opened}`;
+    }
+    if (chat) chat = assistantChat(liveSessions({ fresh: true }) || live);
+    if (!chat) {
+      // The start's own line: a sync's line may come before it. A refusal or
+      // a deferral made no launch, and is not counted.
+      const line = (said.trim().split("\n").at(-1) || "").trim().replace(/\.$/, "");
+      const tries = tryOf(line, "", "", / was not started: /.test(line));
+      return `Reports: no assistant chat is open and none could be opened: ${line}; ${
+        tries >= TELL_TRIES
+          ? "one is opened for them with the next file the reports key names that is written"
+          : `to be tried again at ${nextLook(now)}`
+      }.`;
+    }
+  }
+  const name = `${chat.row.name} [${String(chat.row.sessionId).slice(0, 8)}]`;
+  const session = chat.row.sessionId;
+  if (spentOn(session))
+    return `Reports: ${name} could not be told of ${files_}: ${tried.why}; ${REPORTS_SPENT}.`;
+  if (!chat.address) {
+    const why = `no address for ${chat.row.name}`;
+    tryOf(why, session, chat.row.name, false);
+    return `Reports: ${name} could not be told of ${files_}: ${why}; to be tried again at ${nextLook(now)}.`;
+  }
+  const sent = relay(chat.address, reportMessage(due, { agent: chat.agent }));
+  if (sent.ok) {
+    told(chat.row.name, "sent");
+    return `Reports: ${name} was told of ${files_}.`;
+  }
+  const tries = tryOf(sent.why, session, chat.row.name, true);
+  return `Reports: ${name} could not be told of ${files_}: ${sent.why}; ${
+    tries >= TELL_TRIES ? REPORTS_SPENT : `to be tried again at ${nextLook(now)}`
+  }.`;
+}
+
+/**
+ * **The look's timer** (decisions.md#report-prompt): `plan-queue.mjs reports
+ * --timer <at>`, detached, `REPORTS_EVERY` on, its pid and time in the
+ * record. Nothing in the compact form or while paused; with no key the timer
+ * is killed and the record removed, so a key written again starts afresh. A
+ * record with no `since` gets now, so files there already are never told. A
+ * live timer of another process is left unless its time is over a minute past
+ * (it slept through a suspend). In the tests the log records `reports at
+ * <at>` and a timer with no pid stands for a live one.
+ */
+function armReports({ now = dailyNow() } = {}) {
+  projectRead = null;
+  if (!proj().found || proj().form === "compact") return;
+  if (!proj().reports) {
+    const record = readJson(files.reports());
+    if (!record) return;
+    if (record.timer?.pid) killTimer(record.timer.pid, REPORTS_TIMER);
+    rmSync(files.reports(), { force: true });
+    return;
+  }
+  if (pausedSince()) return;
+  startReports(proj().reports.paths, now);
+  const timer = readReports().timer;
+  const logged = Boolean(process.env.WORKFLOW_STOP_LOG);
+  const alive =
+    timer &&
+    timer.pid !== process.pid &&
+    (logged ? !timer.pid : REPORTS_TIMER.test(commandOf(timer.pid)));
+  // The run looking at this moment is left, or a send could be cut off
+  // before it is recorded and made again.
+  if (alive && (now - timer.at <= MINUTE || timer.pid === readReports().looking)) return;
+  if (timer?.pid) killTimer(timer.pid, REPORTS_TIMER);
+  const at = now + REPORTS_EVERY;
+  let pid = null;
+  if (logged) appendFileSync(process.env.WORKFLOW_STOP_LOG, `reports at ${at}\n`);
+  else
+    pid = detached(
+      process.execPath,
+      [join(here, "plan-queue.mjs"), "reports", "--timer", String(at)],
+      // The timer runs as the command, so its root is said: this project's.
+      { ...process.env, WORKFLOW_ROOT: root },
+    );
+  patchReports((one) => ({ ...one, timer: { pid, at } }));
+}
+
+/** Arms the look's timer, and breaks nothing when the record cannot be written. */
+function armReportsSafely(options) {
+  try {
+    armReports(options);
+  } catch {
+    // The next chat's start, plans or start arms it.
+  }
+}
+
+/**
+ * The pause's part: the timer killed and taken out of the record, unless it is
+ * the run looking at this moment, which arms nothing while paused.
+ */
+function holdReports() {
+  const record = readReports();
+  if (!record.timer) return;
+  if (record.timer.pid !== record.looking) killTimer(record.timer.pid, REPORTS_TIMER);
+  patchReports(({ timer: _timer, ...rest }) => rest);
+}
+
+/**
+ * **What `plans` says of the `reports` key** (decisions.md#report-prompt):
+ * the paths, what the chat was last told of and when, and what comes next:
+ * the pause, the tries since a file was written, or the next look.
+ */
+export function reportsLine(now = dailyNow()) {
+  const reports = proj().reports;
+  if (!reports) return "";
+  const record = readReports();
+  const joined = reports.paths.join(", ");
+  const paths = joined.length > 60 ? `${joined.slice(0, 60)}…` : joined;
+  const last = record.last;
+  const middle = last
+    ? `${last.to} was last told at ${atOn(last.at)}, of ${last.path}${last.more ? ` and ${last.more} more` : ""}${last.how === "opened" ? ", in a chat opened for that message" : ""}`
+    : "the chat was told of no file yet";
+  const tried = record.tried;
+  let end = "";
+  if (pausedSince()) end = "not looked for while the queue is paused";
+  else if (tried) {
+    const due = reportsDue({
+      files: reportFiles(reports.paths),
+      since: record.since || now,
+      told: record.told || {},
+      added: record.added,
+      now,
+    });
+    if (due.length) {
+      const tries = tried.tries || 0;
+      const count = tries ? ` (${tries} ${tries === 1 ? "try" : "tries"})` : "";
+      end = `${due.length} ${due.length === 1 ? "file" : "files"} written that the chat was not told of: ${tried.why}${count}${
+        tries >= TELL_TRIES
+          ? "; it is told of them with the next file the reports key names that is written"
+          : `, to be tried again at ${hhmm(record.timer?.at ?? tried.at + REPORTS_EVERY)}`
+      }`;
+    }
+  }
+  end ||= `next look at ${hhmm(record.timer?.at ?? now + REPORTS_EVERY)}`;
+  return `The reports key: files matching ${paths} are looked for every five minutes, ${middle}, ${end}.`;
+}
+
+/**
+ * `plans check`'s lines for the `reports` key as written
+ * (decisions.md#report-prompt): a key that is no map, a map with no prompt
+ * or no path, a path outside the checkout, a name the key does not take.
+ */
+function reportsFaults(written) {
+  if (written === undefined || written === "" || (Array.isArray(written) && !written.length))
+    return [];
+  if (!written || typeof written !== "object" || Array.isArray(written))
+    return [
+      'reports: names no prompt and no path; write under reports a "prompt: <prompt>" line, a "paths:" line, and under paths one "- <path>" line for each path',
+    ];
+  const items = (one) => (Array.isArray(one) ? one : one === undefined ? [] : [String(one)]);
+  const lines = [];
+  if (!items(written.prompt).join(" ").trim())
+    lines.push("reports: names no prompt, so the assistant chat is told of no file");
+  const paths = items(written.paths)
+    .map((one) => String(one).trim())
+    .filter(Boolean);
+  if (!paths.length) lines.push("reports: names no path, so the assistant chat is told of no file");
+  for (const path of paths.filter((one) => !reportPathFits(one)))
+    lines.push(
+      `reports: paths: ${path} is no path inside this checkout (the path begins with / or goes up a folder with ..), so no file matches it`,
+    );
+  for (const name of Object.keys(written).filter((one) => one !== "prompt" && one !== "paths"))
+    lines.push(`reports: ${name} is not read; the key takes prompt and paths`);
+  return lines;
 }
 
 /** `plans check`'s line for the `trial` key as written (decisions.md#worth-by-trial). */
@@ -16987,7 +17457,8 @@ plans send <Project>  hand the message on standard input to another project's as
 plans send --key      print this project's public key, for the senders key of each project that takes its messages
 plans webhook [--stop]  listen for the app's webhook on this container, or stop listening
 plans github          read what GitHub has that the webhook missed, and act on it
-plans daily           give the assistant chat the project's daily prompt when it is due, and say when it was last given`;
+plans daily           give the assistant chat the project's daily prompt when it is due, and say when it was last given
+plans reports         look now, without waiting for the next five-minute look, for files the project file's reports key names that were written and that the assistant chat has not been told of; tell the chat of them, and print what the chat was last told of and when`;
 
 /** A word `main` does not take: named on stderr, the usage after it, exit 2, stdout empty. */
 function refuse(what) {
@@ -17006,6 +17477,7 @@ export function main(args = process.argv.slice(2)) {
     // **`plans` arms the daily prompt's timer** (decisions.md#daily-prompt),
     // before its line says when.
     armDailySafely();
+    armReportsSafely();
     armSendSafely();
     process.stdout.write(`${list({ all: args.includes("--all"), live })}\n`);
     return;
@@ -17032,6 +17504,31 @@ export function main(args = process.argv.slice(2)) {
     }
     const said = giveDaily();
     const line = dailyLine();
+    process.stdout.write(`${said}${line && said !== line ? `\n${line}` : ""}\n`);
+    return;
+  }
+  // **`plans reports`** (decisions.md#report-prompt): with --timer, the timer's
+  // wait and then the look, printing nothing.
+  if (mode === "reports") {
+    const at = rest.indexOf("--timer");
+    const when = at >= 0 ? Number(rest[at + 1]) : 0;
+    const other = rest.find((one, i) => !(at >= 0 && (i === at || i === at + 1)));
+    if (other !== undefined) return refuse(`unknown option "${other}"`);
+    if (at >= 0) {
+      setTimeout(
+        () => {
+          try {
+            lookReports();
+          } catch {
+            // A look that fails leaves it to the next chat's start, plans or start.
+          }
+        },
+        Math.max(0, (when || 0) - Date.now()),
+      );
+      return;
+    }
+    const said = lookReports();
+    const line = reportsLine();
     process.stdout.write(`${said}${line && said !== line ? `\n${line}` : ""}\n`);
     return;
   }
@@ -17155,6 +17652,7 @@ export function main(args = process.argv.slice(2)) {
       ...trialFaults(proj().written.trial),
       ...ledByFile("timezone", timezoneFaults(proj().written.timezone)),
       ...labelFaults(proj().written.labels, proj().written.unread),
+      ...reportsFaults(proj().written.reports),
       ...siblingFaults(proj().written.projects, proj().written.senders).map(
         (line) => `${LOCAL_FILE}: ${line}`,
       ),
@@ -17412,11 +17910,17 @@ export function main(args = process.argv.slice(2)) {
       }
       held.push(deferredWords(deferred));
     }
-    // **A pause holds the daily prompt** (decisions.md#daily-prompt).
+    // **A pause holds the daily prompt** (decisions.md#daily-prompt), and the
+    // look for reports (decisions.md#report-prompt).
     try {
       holdDaily();
     } catch {
       // A timer that fires while paused gives nothing.
+    }
+    try {
+      holdReports();
+    } catch {
+      // A timer that fires while paused looks for nothing.
     }
     writeJson(files.pause(), {
       at: new Date().toString().slice(0, 21),
@@ -17457,6 +17961,7 @@ export function main(args = process.argv.slice(2)) {
       armed.push(deferredWords(readJson(files.deferred(kind)) || deferred));
     }
     armDailySafely();
+    armReportsSafely();
     process.stdout.write(
       `The queue is running again.${armed.length ? ` Re-armed: ${armed.join("; ")}.` : ""}\n`,
     );

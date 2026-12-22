@@ -2997,6 +2997,23 @@ describe("a pull request stacked only on one it cannot be built without", () => 
     );
   });
 
+  // plans/send-by-name-skips-offline.md: a send by name skips a row the list marks
+  // offline, asks with several live rows elsewhere, and says Not sent with none.
+  it("a send by name goes to a live chat, never an offline one, and says so when none is left", () => {
+    const flat = (path: string) => read(path).replace(/\s+/g, " ");
+    const handing = flat("docs/handing-on.md");
+    expect(handing).toContain("A row marked `offline` is never sent to");
+    expect(handing).toContain("`ListAgents`, called in this turn,");
+    expect(handing).toContain("addressed as that name followed by the row's `[ref]`");
+    expect(handing).toContain("`Not sent to <Project>: <why>.");
+    expect(handing).toContain("Else send nothing and ask `<the owner>` once which chat");
+    expect(handing).not.toContain("to the `<Project> Assistant` chat `ListAgents` shows");
+    expect(flat("docs/workflow.md")).toContain("never to one it marks `offline`");
+    expect(flat("docs/decisions.md")).toContain(
+      "never to one marked offline, and is told as not sent when there is none.**",
+    );
+  });
+
   // plans/related-plans-share-a-pull-request.md: the plugin drops its own
   // grouping rule; the project's Pull requests heading says it.
   it("leaves how plans group to the project's Pull requests heading", () => {

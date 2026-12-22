@@ -469,9 +469,8 @@ input (a here-document), the name as the `projects` key of
   add it and run the command again. Until then, send this message by
   `plans start --agent assistant` run in that project's checkout on this
   machine, then one `SendMessage` to the chat that command names; with
-  no checkout here, to the `<Project> Assistant` chat `ListAgents`
-  shows; with neither, tell `<the owner>` in this turn's final message
-  that it waits and why.
+  no checkout here, by the name of that project's assistant chat; each
+  as "A send by name" below says.
 - `.claude/workflow.local.md` is yours to write, in the main checkout:
   a line under `projects` or `senders`, or one of its other five keys
   (`timezone`, `executors`, `reuse`, `daily`, `mcp`), on `<the
@@ -482,6 +481,34 @@ input (a here-document), the name as the `projects` key of
   setting there yet and have the project's `.gitignore` name it by a
   short plan. Nothing is committed. Run `plans check` after, and, when
   you changed `daily`, `plans` too, which sets when it is next given.
+
+**A send by name** is one `SendMessage` to a row that `ListAgents`,
+called in this turn, shows under the name `<Project> Assistant`,
+addressed as that name followed by the row's `[ref]`, the short id the
+list shows after it. A row
+marked `offline` is never sent to: the send answers success and
+nobody reads it. The other rows are live.
+
+- One live row: send. A send that answers an error is told as `Not
+  sent to <Project>: <that error>.` alone; else say `Sent to
+  <Project> Assistant [<ref>]: <what>.`, then where the list shows that chat and since when, and,
+  for a chat on another machine, `The message was sent, but nothing
+  confirms that the chat read it: that chat runs on another machine,
+  and a chat there sends no receipt.`
+- Two or more: with that project's checkout on this machine, send to
+  any one the list shows on this machine, as for one live row, since
+  its queue has any chat of the name pass a message on to its open
+  chat. Else send nothing
+  and ask `<the owner>` once which chat ("Asked in plain words"): each
+  live row an option, told by where it runs and since when, the one
+  started last first, three at most, and `Do not send it` last; then
+  send to the one he picks, as for one live row.
+- None: send nothing, and say `Not sent to <Project>: <why>. I keep
+  the message, and nothing sends it by itself. Write in this chat when
+  a <Project> Assistant chat is running again, and I send it then.`,
+  the why `no chat named <Project> Assistant exists anywhere I can
+  send to` or `every chat named <Project> Assistant is offline: each
+  was closed or its machine is off, so none reads a message`.
 
 Never hold a message without saying so.
 

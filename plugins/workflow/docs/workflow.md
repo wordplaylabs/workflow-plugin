@@ -303,7 +303,12 @@ from either. A message for another project's assistant chat goes by
 `plans send <Project>`, which hands it to that project's queue, on this
 machine or another; one it cannot hand over yet is kept and tried
 again, and the assistant tells the owner once that it waits ("Another
-project's chat" in `docs/handing-on.md`). (decisions.md#handed-to-the-assistant,
+project's chat" in `docs/handing-on.md`). A message sent instead by
+that chat's name, for a project `plans send` does not know yet, goes
+only to a chat the list of chats shows as running, never to one it
+marks `offline`, and one that is not sent is told to the owner as not
+sent.
+(decisions.md#handed-to-the-assistant,
 decisions.md#another-projects-chat, decisions.md#sibling-projects)
 
 **Asked in plain words.** The owner reads a question on his phone, in the

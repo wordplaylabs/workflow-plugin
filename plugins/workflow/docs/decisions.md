@@ -1774,9 +1774,12 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   chat is handed to that project's queue by `plans send`, which opens
   its assistant chat on it or sends it to the open one; one it cannot
   hand over is kept, tried again every five minutes, and told to the
-  sender's owner once.** (Javi, 12 December, and handed to the
-  queue, 19 December) A message for a project with no assistant chat
-  open waited a day in the sender's chat, and nobody was told. On 19 December one waited
+  sender's owner once; one sent by the chat's name instead goes only
+  to a chat the list shows live, never to one marked offline, and is
+  told as not sent when there is none.** (Javi, 12 December, handed
+  to the queue, 19 December, and the send by name, 22 December) A
+  message for a project with no assistant chat open waited a day in
+  the sender's chat, and nobody was told. On 19 December one waited
   again: the other checkout was on another machine, where the sender
   had no shell, and Claude Code starts no session there from a script.
   So it goes to the one process of a queue that is always there, its
@@ -1785,9 +1788,25 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   each sender's public key as SSH's `authorized_keys` does, since a
   public key is no secret, and a shared secret is a step on a
   host. It is kept once by its id, as GitHub advises for a delivery's,
-  and kept and retried as Postfix keeps deferred mail.
+  and kept and retried as Postfix keeps deferred mail. On 22 December
+  a message sent by name, to a project not yet under `projects`, went
+  to a chat of that name whose session had ended: the list marked its
+  row `offline` beside the live chat's, the send answered success, the
+  sender told its owner it was sent, and nobody read it. So a send by
+  name leaves out an offline row and says so when none is left, as an
+  XMPP server delivers a message for an account only to an available
+  resource and stores it or returns an error when there is none (RFC
+  6121, 8.5.2). With several live rows the owner is asked, unless the
+  project is on this machine, where its queue has any chat of the name
+  pass a message on (`one-chat`). A stopped chat keeps its name:
+  Claude Code names a chat at its start or from inside it, never from
+  outside, and the queue finds its assistant chats by that name, so
+  the list's own mark is what the rule reads. No script reads the
+  list's rows, which are Claude Code's to change
+  (`chat-filed-by-origin`).
   plans/assistant-cold-takes-fresh.md,
-  plans/cross-project-assistant-opens.md.
+  plans/cross-project-assistant-opens.md,
+  plans/send-by-name-skips-offline.md.
 - `queue-check` **The queue looks for its own faults every half
   hour while work is under way, outside any chat, and the assistant
   chat is sent a message only for a fault.** (Javi, 10 December)

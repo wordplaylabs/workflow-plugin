@@ -118,6 +118,14 @@ const FOREIGN_LINE =
   "~/.local/bin/plans exists and is not the workflow plugin's, so it was left as it is; the queue's command is still plans in a chat.";
 const AGENT = "Say this line to the owner in a sentence, then go on with the work.";
 
+/**
+ * At every session's start the wrapper is written when it is missing or its
+ * text changed, so a rebuilt container has it back after its first chat. A
+ * PATH without its folder is said at each start while it holds, only in a chat
+ * the owner reads; another program's file there is left alone and said. A copy
+ * the install record names that is gone is said by the wrapper itself, with
+ * the update command.
+ */
 function main() {
   const dir = binDir();
   let result;

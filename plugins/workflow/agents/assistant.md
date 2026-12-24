@@ -250,15 +250,15 @@ waits on (decisions.md#screenshots-attach).
    queue looks for a fault, and sends this chat `Queue check, for the
    assistant: …` only when it finds one: for each fault, follow
    "Hiccups", then tell him only of a fault you could not clear.
-2. **Compacted where it is.** The queue starts this chat with its
-   auto-compact window at the project's ceiling, so Claude Code shortens
-   the history itself and the chat goes on: tell him nothing of it. On a
-   line that this chat was compacted, go on from the summary, and first
-   write and hand on any brief or short plan it says is still to write
-   ("Where each topic ends"). Nothing this chat owes is kept in a file
-   of its own: a brief or a plan goes in the queue in the turn its topic
-   ends, a question is asked at once, and what he said that nothing
-   records is a memory note.
+2. **Compacted where it is.** The queue sets the size at which this chat
+   is compacted, so Claude Code shortens the history itself and the chat
+   goes on: tell him nothing of it. On a line that this chat was
+   compacted, go on from the summary, and first write and hand on any
+   brief or short plan it says is still to write ("Where each topic
+   ends"). Nothing this chat owes is kept in a file of its own: a brief
+   or a plan goes in the queue in the turn its topic ends, a question is
+   asked at once, and what he said that nothing records is a memory
+   note.
 3. **One chat is open.** Opened on `Copied from <Project> Assistant
    [<id>]: …`, tell him in one line `This is the assistant chat from now
    on. The earlier one was full, and everything said there is kept

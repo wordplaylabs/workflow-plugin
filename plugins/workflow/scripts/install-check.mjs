@@ -165,7 +165,12 @@ function installed(plugins, root) {
   }
 }
 
-/** The line said when files are missing (decisions.md#install-checks-itself). */
+/**
+ * The line said when files are missing (decisions.md#install-checks-itself).
+ *
+ * It is said in the session's first context, with `steps`, and is the first
+ * line of `plans`; it ends with the fix this copy gets (`fix`).
+ */
 export function message(root, gone, how = fix(root)) {
   return (
     `The workflow plugin's installed copy is incomplete: ${gone.length} of its ${FILES.length} ` +

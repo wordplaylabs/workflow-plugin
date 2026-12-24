@@ -495,6 +495,8 @@ function chatsWords(projects) {
 /**
  * The trial shared by two projects or more: `{ part, until, projects }`, the
  * review most of them try, its latest last day, and their names; or null.
+ *
+ * Those projects' builds are added into one result, beside each one's counts.
  */
 function sharedTrial(projects) {
   const byPart = new Map();

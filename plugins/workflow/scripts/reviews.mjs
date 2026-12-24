@@ -226,7 +226,14 @@ function sortReviews({ root, start, planText, list, project }) {
 
 const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** The one line `plans reviews` prints and "Built" carries, for `reviewsOf`'s result; `start` and `plan` as given. */
+/**
+ * The one line `plans reviews` prints and "Built" carries, for `reviewsOf`'s
+ * result; `start` and `plan` as given.
+ *
+ * It begins `Reviews:`, names the reviews that run and why (the build is
+ * small, or what about it is not), says when a trial leaves one out by lot,
+ * and whether the result review was asked for.
+ */
 export function reviewsWords(result, { start = "", plan = "" } = {}) {
   if (result.result === "alone")
     return 'Reviews: none. The list under reviews: in .claude/workflow.md names only the result review, which judges what a build gives the person who asked, and the plan has no line beginning "Result review:" to ask for it.';

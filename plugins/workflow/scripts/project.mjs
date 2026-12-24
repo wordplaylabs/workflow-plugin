@@ -771,6 +771,10 @@ export function dailyOf(value) {
  * `<code-review | codex> until <yyyy-mm-dd>`, the review a trial leaves out
  * of some builds by lot and the trial's last day, a day of the calendar.
  * Null for anything else, which `plans check` says.
+ *
+ * Only these two are ever left out, never the plan review, the project's
+ * checks, suites and `run`, a result review a plan asks for, nor the cold
+ * readers.
  */
 export function trialOf(value) {
   const text = (Array.isArray(value) ? value.join(" ") : String(value ?? "")).trim();

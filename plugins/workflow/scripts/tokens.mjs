@@ -61,6 +61,14 @@ const LOADED_AT_START =
  * that reads it (decisions.md#worth-by-trial); `setup`, what in a project's
  * setup moves the number, which `plans numbers` names when the number is past
  * its limit in some projects only (decisions.md#numbers-compared).
+ *
+ * `start`, what a chat loads at its start: the list of tool names Claude Code
+ * gives a chat, and the text its connectors add, count once in each stretch
+ * between two compactions, so again after each, at the length of their text as
+ * the model reads it, not of the transcript's JSON. `firstTurn`: the median first
+ * turn of the week's new executor chats, and of its new planner chats, each
+ * against 40,000 tokens; that turn holds the full definitions of the tools given
+ * whole too.
  */
 export const SIGNALS = [
   // 15.9%, 13.2%.
@@ -942,6 +950,14 @@ export function reviewBefore(reviews = [], since = "") {
  * review's file (`.claude/tokens.json`), for the review before and the last line;
  * `kept`, that the days are the last review's and not the command's, for a first
  * line when a newer full week exists; `owner`, the name the questions' line gives.
+ *
+ * The lines price the week the last review measured, or else the seven full
+ * days before today: by kind of token (context read again from the cache, new
+ * context written to it, output, first turns, context paid for again after a
+ * pause, compactions) and by agent, a subagent's cost added to the chat that
+ * started it; then what a plan cost to build and to plan, who paid for the
+ * pauses and the compactions, what keeping chats warm cost, and the eleven
+ * signals.
  */
 export function tokensWords(
   numbers,

@@ -2,11 +2,14 @@
 
 Two forms, in any project: the queue, where an assistant answers and
 routes, planners write plans and executors build them, as many at once
-as the project's `executors` says; and the compact form's one maker.
-The owner's part is the decisions. Each rule is named by its bold
-lead-in, which the agent files cite; they hold the steps, and why each
-rule was decided is its entry in `decisions.md`, cited at the end of
-its paragraph.
+as the project's `executors` says; and the compact form's one maker. The
+owner's part is the decisions. Each rule is named by its bold lead-in,
+which the agent files cite, and is told once, in a few lines: its steps
+are in the file it names, the one the agent that takes them reads; what
+a script does by itself is in the comment beside its function; why each
+rule was decided is its entry in `decisions.md`, cited at the end of its
+paragraph. A step several kinds of agent take and the setup a person
+reads are whole here. (decisions.md#rule-told-once)
 
 ## The agents
 
@@ -22,53 +25,21 @@ form's one chat, which decides, builds and records.
 (decisions.md#plan-then-build)
 
 **The owner talks to one chat.** `<Project> Assistant` is the only chat
-that asks him anything or tells him anything: a planner's question
-reaches him there, in the planner's words, and every plan built is said
-there. Planners and executors work behind it, in no list of his, so no
-start of one alerts his phone: when he asks what one is doing, the
-assistant reads its conversation and tells him. What he writes in one,
-from a terminal on its machine, is passed to the assistant. With none
-open, or the open one cold (no turn for 55 minutes or more, so its
-prompt cache, kept an hour, has expired or is about to), whoever has something for it opens one (`plans
-start --agent assistant`). The chat sets no scheduled prompt
-(a prompt that Claude Code sends a chat on a clock): while a plan, a brief or a
-note from GitHub waits or is worked on, the queue looks every half
-hour for a fault (a building plan whose executor is not running, an
-executor's start put off until later, a note nobody handled, the open
-chat held half an hour by a question with a message waiting behind it)
-and sends the chat a message only when it finds one; a chat held by a
-question is replaced by a fresh one, as a cold one is
-(decisions.md#queue-check, decisions.md#question-moves-on). It is compacted where it
-is: the queue starts it with Claude Code's auto-compact window, the
-setting that decides when Claude Code compacts the chat (it compacts
-about 52k tokens under it), at the `assistant` entry of the project
-file's `reuse` key (180k tokens when it gives none) until five of the
-project's assistant compactions are measured, and after that at the
-window worked out from them ("A chat is kept while it is cheaper than
-a fresh one"), never under 100k; a compaction is told
-what to keep, and the
-chat goes on with nothing said to him; nothing it owes is kept in a
-file of its own. One assistant chat is open, the one the queue started
-or he wrote in, whichever happened last (`.claude/assistant.json`): a chat of
-the name he writes in becomes the open one at that prompt and is told
-which chat it replaced; a chat over its ceiling with no
-window, opened before the queue set one or by hand, is replaced by a
-copy of itself started with the window (`claude --bg --resume`), the
-copy first and the old one stopped once the copy is listed, tried again
-each minute while it is busy; any other chat of the name sends a
-worker's message on to the open chat and, when the queue started it, is
-stopped once idle, or at once when its question was handed to the open
-chat; a chat he opened by hand is left running, and becomes the open
-chat again when he writes in it. A chat with no process is not open, so one
-is opened beside its row; none is opened while `claude agents` cannot
-be read; what the queue sends goes to the open chat, and a cold, idle
-open chat is replaced by a fresh one when a message is for it: the
-fresh chat is started first and the old one stopped once the fresh one
-is confirmed running, and an old one the queue did not start (opened in
-a terminal or the Claude app) is left running, as the queue stops only
-its own chats, and sent none of the queue's messages
-(decisions.md#cold-takes-fresh); and
-`plans end <id> --now` ends one he names. (decisions.md#one-chat)
+that asks him anything or tells him anything; planners and executors
+work behind it. One is open, the one the queue started or he wrote in,
+whichever happened last (`.claude/assistant.json`). It is cold after no
+turn for 55 minutes or more, when its prompt cache, kept an hour, has
+expired or is about to, and the next message for it then opens a fresh
+one in its place. It is compacted where it is: the queue starts it with
+Claude Code's auto-compact window, the setting that decides when Claude
+Code compacts the chat (it compacts about 52k tokens under it), at the
+`assistant` entry of the project file's `reuse` key (180k tokens when it
+gives none) until five of the project's assistant compactions are
+measured, and after that at the window worked out from them ("A chat is
+kept while it is cheaper than a fresh one"), never under 100k. Its steps
+are in `agents/assistant.md`, "Staying ready". (decisions.md#one-chat,
+decisions.md#queue-check, decisions.md#question-moves-on,
+decisions.md#cold-takes-fresh)
 
 **An agent file is the agent's instructions, and a start prompt names
 the work.** Each agent file says what the agent does, in the order it
@@ -181,63 +152,13 @@ the executor writes one test per scenario where one fits; a
 check by command (a test, a lint, a grep) stays a command.
 (decisions.md#behavior-as-scenario)
 
-**What an agent writes for another to read is read cold.** Its writer
-knows the chat, the code and the words coined on the way, so the text
-reads clearly to it whatever it says. A cold reader
+**What an agent writes for another to read is read cold.** A cold reader
 (`workflow:cold-reader`) is given the text and only the context named
-for it: no chat, no repository, no history and no handbook but where a
-header or the project file names it as a doc, since a reader judges the writing and need not know how the agents work. It
-reports the words it cannot define from what it has read so far, the
-sentences it can read two ways, and what the text asks, in its own
-words; it reports nothing on the text's header (its lines above the
-first section) or its `## Read cold` section, which are lines the queue
-reads to file the text. The writer explains or replaces the words,
-rewrites the sentences, and refuses a request for a reason or for what
-a named file holds. A round is the readers started at once on one
-version of the text; a round's rewrite is read by new readers, and the
-rounds end with the one in which no two readers flag the same thing.
-How much reading a text gets goes by who will read it. A plan, a short
-plan or a brief, before it is handed on: one reader on the model
-`sonnet`, once, with the project's `CLAUDE.md` and, for a plan or a
-short plan, the docs its header names after "Read with", each at the
-part named in parentheses after its path, or whole when no part is
-named. A doc the
-project's own agents and contributors read: two readers, on `opus` and
-`fable`, two rounds at most, when it is read whole; one, on `opus`,
-once, for the passages added or reworded in it, given with the list
-item or paragraph that holds them and no other line of the doc. What a user of the product reads (the
-strings of a plan's "The words" table and the docs the project file
-names as a user's): three readers, on `fable`, `opus` and `sonnet`,
-three rounds at most; they screen the words and do not stand in for a
-test with users. A text posted on GitHub for people to read is read
-before it is posted, its title and what is outside a collapsed block,
-the writer's own words only: by one reader on `sonnet`, once; by those
-three readers, in place of the one, only when a second person reads
-the page it is on and the text is that issue's title and body, that
-pull request's title and description or a comment on that issue or
-pull request that answers nobody's, lines added to the issue of rare
-cases keeping the one; a second person is anyone other than the owner whom the
-project file's **People** heading gives a login, who opened that issue or
-pull request, is asked to review it, has reviewed it or has commented
-on it; those three read in two rounds at
-most when the text is read whole and one when only passages of it
-are; a comment's readers are
-given the issue or pull request it goes on, a flag on what its reader
-knows is refused, no definition is added and the text is never longer
-after its reading; the readers of any text on GitHub also report each
-line that breaks the rules of `docs/github-writing.md`; what its reading found is a line of
-`plans/github/read-cold.md`, never in the text. A plan, a short plan or a brief ends with a last
-section, `## Read cold, <date>`, saying what its reading found. A plan
-or a brief is read as a draft the queue does not see, written to its
-place in `plans/` once its reading has ended; a short plan is read in
-`plans/`, where the queue keeps it from every executor until `plans
-start` names it. A project's docs are read cold
-only when its project file names them, with the context that file
-names: a doc new or rewritten from top to bottom is read whole, any
-other by the passages added or reworded, and the line the `cold-read`
-skill writes, saying what the reading found, goes in the "Built" of the
-plan that changed the doc. The steps are the
-`cold-read` skill. (decisions.md#read-cold)
+for it, and reports each word it cannot define and each sentence it
+reads two ways; the writer rewrites. A plan, a short plan or a brief is
+read before it is handed on, a text for GitHub before it is posted, and
+a project's docs only when its project file names them. Its steps are in
+`skills/cold-read/SKILL.md`. (decisions.md#read-cold)
 
 **The checkout is for reading**: the planner and the assistant read the
 project there, at the branch as of the last start; one that finds the
@@ -257,14 +178,13 @@ waits, and a dependency is written into the plan.
 (decisions.md#built-once-written)
 
 **Which session a topic goes to.** The assistant ends every topic in one
-of four exits: answered; a call for a person the project names, said in
-a line, with a message drafted only when the owner asks; a short plan
-for the executor; or a brief for the planner, which holds the four
-parts. A change described in a few sentences, inside rules the
-project holds, with at most two strings resting on a product looked up
-(any number free), no schema or privacy change and no person's rule
-reversed, is a short plan; anything else is a brief.
-(decisions.md#which-session)
+of four exits: answered; a call for a person the project names; a short
+plan for the executor; or a brief for the planner. A change described in
+a few sentences, inside rules the project holds, touching fewer than
+five files, with at most two strings resting on a product looked up, no
+schema or privacy change and no person's rule reversed, is a short plan;
+anything else is a brief. Its steps are in `agents/assistant.md`, "Where
+each topic ends". (decisions.md#which-session)
 
 **An idea is asked about before anything is written**: the assistant
 answers it, then asks the owner with the question tool whether it becomes
@@ -296,21 +216,17 @@ not acted on. (decisions.md#chat-that-heard-it)
 **Handed to the assistant** is one route for every worker's message to
 him: `plans start --agent assistant [<path>]` (the path of the plan or
 brief the message is about), run first, names one chat to send to, by
-its name and bracketed id: the open one alone, or one it opens when none is open or the
-open one is cold; then one message to that chat as named, its first line one of
-four: `Question for <owner>: plans/<x>.md.` and `Planned:
-plans/<x>.md.` from a planner, `Built: plans/<x>.md.` from an executor
-after every push, `From <owner>: said in <chat's name>, <d Month>.`
-from either. A message for another project's assistant chat goes by
-`plans send <Project>`, which hands it to that project's queue, on this
-machine or another; one it cannot hand over yet is kept and tried
-again, and the assistant tells the owner once that it waits ("Another
-project's chat" in `docs/handing-on.md`). A message sent instead by
-that chat's name, for a project `plans send` does not know yet, goes
-only to a chat the list of chats shows as running, never to one it
-marks `offline`, and one that is not sent is told to the owner as not
-sent.
-(decisions.md#handed-to-the-assistant,
+its name and bracketed id: the open one alone, or one it opens when none
+is open or the open one is cold; then one message to that chat as named,
+its first line one of five: `Question for <owner>: plans/<x>.md.` and
+`Planned: plans/<x>.md.` from a planner, `Built: plans/<x>.md.` from an
+executor after every push, `Decision to check: plans/<x>.md.` from an
+executor when the plan's planner is not there to check it ("An executor
+never waits on the owner"), `From <owner>: said in <chat's name>, <d
+Month>.` from either. A decision to check opens no chat: with none open
+it goes to nobody. A message for another project's assistant chat goes
+by `plans send <Project>`: its steps are in `docs/handing-on.md`,
+"Another project's chat". (decisions.md#handed-to-the-assistant,
 decisions.md#another-projects-chat, decisions.md#sibling-projects)
 
 **Asked only when it is costly to undo.** The assistant, for itself or
@@ -318,24 +234,22 @@ after a build, and a planner in its own plan take an open decision by
 its recommended option, and do not ask the owner, wherever a short plan
 could undo it ("Which session a topic goes to"): how a thing looks, its
 words, its place, a small behavior, and a finding the result review ends
-`As the plan says`. He is asked, whatever raised it: money; privacy or
-a legal text; the loss of anyone's data; weaker security; what cannot be
-undone or is published; whether a feature is made, and its direction or scope; the
-reversal of a rule that carries a person's name; a part that belongs to
-another person; and what he wrote in a worker's chat (a planner's or an
-executor's), before it is acted on. A doubt whether a decision is one of
-these is asked. Where no option is clearly the better, the product
-people know is looked up first, by the `design-research` skill, and its
-way is the recommended option. A planner writes each decision it takes
-on a line with no number in the plan's "Decisions for <owner>", where a
-numbered one is a question to him, and in its `Planned:` message, `Taken for <owner>: <the question, in a clause>. <The option>: <what he will see>.`
-The assistant writes each, its own and a planner's, in
-`plans/decisions-taken.md` marked `New:`; its next summary lists those
-lines, each as what he will see, and takes the mark off. A reply of his
-that names another choice is a follow-up plan. The follow-up of
-such small decisions is one plan for all that one build left, and
-carries no `Result review:` line, so a topic does not come round again.
-(decisions.md#asked-only-when-costly)
+`As the plan says`. He is asked, whatever raised it: money; privacy or a
+legal text; the loss of anyone's data; weaker security; what cannot be
+undone or is published; whether a feature is made, and its direction or
+scope; the reversal of a rule that carries a person's name; a part that
+belongs to another person; and what he wrote in a worker's chat (a
+planner's or an executor's), before it is acted on. A doubt whether a
+decision is one of these is asked. Where no option is clearly the
+better, the product people know is looked up first, by the
+`design-research` skill, and its way is the recommended option. A
+planner writes each decision it takes on a line with no number in the
+plan's "Decisions for <owner>", where a numbered one is a question to
+him, and in its `Planned:` message, `Taken for <owner>: <the question,
+in a clause>. <The option>: <what he will see>.` The assistant logs
+each, its own and a planner's, and lists it in its next summary: its
+steps are in `docs/after-a-build.md`, "Decisions taken" and
+"Follow-ups". (decisions.md#asked-only-when-costly)
 
 **Asked in plain words.** The owner reads a question on his phone, in the
 question tool's dialog, with none of the chat in front of him: first what
@@ -465,23 +379,16 @@ for a day after the last one, with nothing of the message in it.
 **`land: pull-request` lands by pull request.** A plan's author writes
 where it lands in a `Lands` line under its header paragraph; absent the
 key, the executor pushes everything to the branch and the line means
-nothing; `docs/landing.md` holds the executor's steps, and
-`docs/description.md` how a pull request's description and title are
-written.
+nothing. Its steps are in `docs/landing.md`, "The `Lands` line".
 (decisions.md#land-by-pull-request)
 
 - **A topic** (`Lands: topic <name>.`): one branch named for the topic,
-  a commit per plan, pushed after each; its pull request opens by itself
-  when a plan of it is built and no other plan of it is ready, handed
-  over or being built, and nobody marks a
-  topic ready; a plan with no `Lands` line is a topic of its own; the
-  pull request it lands in or is
-  stacked on may follow the name (`; lands in #52.`), and `plans` says a
-  `Lands` line it cannot read and the topics still waiting for a pull
-  request, each with why. (decisions.md#topic-landing)
-  A later plan joins an open pull request, however many plans it
-  holds: the description is written again, its screenshots attached with `gh pr edit --attach`, and nothing
-  is posted. (decisions.md#joined-pull-request)
+  a commit per plan; its pull request opens by itself when a plan of it
+  is built and no other plan of it is ready, handed over or being built,
+  and nobody marks a topic ready. A plan with no `Lands` line is a topic
+  of its own. (decisions.md#topic-landing) A later plan joins an open
+  pull request, its description written again and nothing posted.
+  (decisions.md#joined-pull-request)
 - **A fix** (`Lands: fix.`): where a plan lands when it joins no open
   pull request and no topic `plans` lists: the day's fixes pull
   request. Such a plan gets a topic of its own in two cases. One:
@@ -504,38 +411,27 @@ written.
 - **A refresh** (`Lands: refresh.`): the assistant's, after a merge; no
   commit of its own. (decisions.md#merge-refreshes-the-rest)
 
-**The description is a short list of what changed**: the owner's
-paragraphs when he wrote some, a `Closes` line only for an issue that
-could not be linked, `Builds on`, and one `Related` list naming each
-related pull request, issue or branch once, then `Changes`, the main changes, five bullets at most, each a
-bold lead and one plain sentence of what a person can now do or see,
-with one screenshot under a bullet only where it shows it; a bullet that
-replaces another person's call says so by name and is always among them,
-past five if need be; under them a closed `Other changes` section, the
-smaller changes a short line each and then the commits no plan here
-accounts for with their author; housekeeping, a merge of the base, a
-refresh, a test's timeout or flake, a fix to the pull request's own
-work, in neither unless it is all there is; then where to try it; on one
-screen with the section closed, pictures aside. The day's fixes are
-listed the same way. The decisions stay in the catalogue, whose diff the
-pull request shows. Its title is one sentence saying what the whole pull
-request does now, written again when a plan adds what it does not cover;
-a title a person wrote stays. (decisions.md#pull-request-title) The
-merge is the people's, and no agent merges.
+**The description is a short list of what changed**: the main changes,
+five bullets as a rule, each a bold lead and one plain sentence of what
+a person can now do or see; the smaller ones in a closed section,
+housekeeping in neither, unless it is all there is. The title is one
+sentence saying what the whole pull request does now.
+(decisions.md#pull-request-title) The merge is the people's, and no
+agent merges. Its steps are in `docs/description.md`, "The description".
 (decisions.md#short-description)
 
-**How plans group into pull requests is the project's rule, under
-`## Pull requests` in its file**, read by the author of a `Lands` line;
-the plugin suggests one in `/workflow:setup` and keeps only what the queue cannot do without: a plan that
-rests on an open draft pull request of the queue's own lands in it,
-and one that rests on another person's pull request is stacked on it, since
-the queue never pushes to another's branch. To rest on a pull request is
-to use what it adds; landing in it, the plan's `Lands` is that pull
-request's topic. Without the heading, a plan resting on the queue's own
-pull request marked ready is stacked on it, and one that shares files
-with an open pull request gets a `Related` line and lands by the test
-of "A fix". (decisions.md#stack-only-on-use,
-decisions.md#pull-requests-heading)
+**How plans group into pull requests is the project's rule, under `##
+Pull requests` in its file**, read by the author of a `Lands` line; the
+plugin suggests one in `/workflow:setup` and keeps only what the queue
+cannot do without: a plan that rests on an open draft pull request of
+the queue's own lands in it, and one that rests on another person's pull
+request is stacked on it, since the queue never pushes to another's
+branch. To rest on a pull request is to use what it adds; landing in it,
+the plan's `Lands` is that pull request's topic. Without the heading, a
+plan resting on the queue's own pull request marked ready is stacked on
+it, and one that only shares files with an open pull request gets no
+`Related` line and lands by the test of "A fix".
+(decisions.md#stack-only-on-use, decisions.md#pull-requests-heading)
 
 **A pull request takes every related plan.** A plan that would land
 in an open pull request of the queue's own lands in it however many
@@ -762,36 +658,23 @@ file a shell command wrote, are `plans check`'s.
 
 ## The queue
 
-**A plan's state is in its file**, which `plans` reads and prints: `##
-Built` (its commit, the hash after `commit` or the first in its opening
-paragraph that is no session id, seven digits or more, and a `Pull request #<n>`, `Pushed straight to
-<branch> as a fix` or `On topic <name>` line); `## Dropped, <date>`,
-written by the plan's author on the owner's word with one line of why, is
-dropped: never ready, never started, refused by path, out of the asking
-deferral; `## Building, <date>, session <id>`, the executor's while that
-session lives, named by its id or a unique start of it, eight characters
-or more; `## Draft of "Built", <date>`, the executor's record before
-`plans add` closes it, a heading that keeps the plan unbuilt; `## Handing over`, resumed first;
-`## Stopped, <date>`, written by `plans change`, holds the plan from
-every executor until it is taken out; `## Resumed, <date>, session
-<id>, at step <n>`, which an executor resuming the plan writes as the
-`## Handing over` heading's replacement, so that no Handing over section
-is left, takes the plan for that session while it lives, as a Building
-line does, when the plan has no Building line and no Handing over section; an `Issue: #<n>.` line
-with no `## Ready, <date>` is planned, waiting on GitHub; a ready or
-planned plan with a `Twin` line, the line `plans start --twice` writes,
-or one another file's `Twin` line names, is held while its twin, the
-other file of the two, is there and not dropped ("A brief can be planned
-twice, apart"); else a `Plan
-only` or `Short plan` header dated 24 October 2026 or later is ready. A
-short plan the assistant's chat writes is held from every executor
-until `plans start <path>` names it: ready, and passed over whenever
-the queue picks a plan for an executor. The hold is in
-`.claude/executor.held.json`, since `plans start` lifts the hold, not
-an edit of the plan, and `plans` says `not handed on` on the
-plan's row. (decisions.md#short-plan-held) In pull
-request mode `plans` names what each brief and plan looks related to, and
-the author answers with a `Related` line.
+**A plan's state is in its file**, which `plans` reads and prints, by
+these sections:
+- `## Building, <date>, session <id>`: that session's while it lives.
+- `## Handing over, <date>`: waits to be resumed, before any other plan.
+- `## Resumed, <date>, session <id>, at step <n>`: taken up again.
+- `## Draft of "Built", <date>`: its record, until it is closed.
+- `## Built, <date>`: built, its first line saying how it landed.
+- `## Stopped, <date>`: held from every executor until it is taken out.
+- `## Dropped, <date>`: nobody's, on the owner's word, with the why.
+- `## Ready, <date>`: what a plan with an `Issue: #<n>.` line waits for.
+A session is named by its id or a unique start of it, eight characters
+or more. With none of these, a `Plan only` or `Short plan` header dated
+24 October 2026 or later is ready, but a short plan the assistant's chat
+writes is held from every executor until `plans start <path>` names it
+(decisions.md#short-plan-held). A `Related` line answers what `plans`
+says it looks related to. Its steps are in `agents/executor.md`, "Before
+the first edit" and "Going on", and `docs/push.md`, "After".
 (decisions.md#plan-state-in-file, decisions.md#related-line)
 
 **The prompt hook gives the queue's listing whole once a session.** The
@@ -806,343 +689,142 @@ has not changed. After a compaction the listing is given whole again;
 `plans` prints it whole at any time. (decisions.md#listing-given-once)
 
 **A plan put first is built next.** On the owner's word, or, for a
-refresh plan, the assistant's on his standing word, `plans first
-<path>` writes `First: <date> <time>.` above the first `## ` section of a
-waiting plan or brief, where the queue reads it, whatever the header's
-shape; the queue puts the files so marked ahead of the
-rest, the latest marked on top, then oldest first, a handed-over plan
-still before all, and `plans` says `first since` on each. The executor
-takes it at the point between two plans and never stops the one in
-hand: the tool hook refuses a Building line on another plan while a
-ready plan put first is free, one it would not refuse as still asking. The
-planner carries a brief's line into its plan, and its tool hook
-refuses a write that drops it. The line counts only
-while its file waits; `plans first --undo <path>` takes it out.
-(decisions.md#plan-put-first)
+refresh plan, the assistant's on his standing word, `plans first <path>`
+writes a `First` line in a waiting plan or brief, and the queue takes it
+before all but a handed-over plan, never stopping the one in hand;
+`plans first --undo <path>` takes it out. The planner carries a brief's
+line into its plan. Its steps are in `docs/handing-on.md`, "A short
+plan". (decisions.md#plan-put-first)
 
 **A queue has as many executors as its project file's `executors`
-says**, or the private file's, one by default, numbered. A machine whose plugin option
-`executors` (a setting of the plugin on that machine, set with `claude
-plugin configure`) is lower runs only that many in each project's
-queue, never more than the file's; `plans`, on the line that lists the
-executors, says the option lowered the file's number
-(decisions.md#executors-per-machine). Each works
-in its own worktree, holds its number's lock
-(`.claude/executor.<n>.lock`) and builds one plan at a time, and the
-lowest-numbered free one takes the next plan it may build; a usage
-reset starts as many as are free. Its Stop hook holds the stop on a red
-or unfinished `run` of its push, or a pull request of the plans it took
-with a failed check no webhook brings to the assistant, whose fix is pushed
-where the red one was, before anything else, then names
-the next plan free for it to a session it may reuse ("A chat is kept
-while it is cheaper than a fresh one"), else
-retires it and starts the next executor in its number, judged at every
-stop while a plan waits, the plan it was named included. A plan the usage limit cuts
-off, `plans end --now` ends, or whose executor a start finds with no
-process, is handed over (work committed, a
-"Handing over" section naming the branch and the worktree, stop) and
-is resumed in the worktree it was built in; twice at the same step, or six times, it
-is written "Built" with the item and handed to the assistant. A
-cutoff by one model's limit alone (`You've hit your Fable limit · resets
-<when>`), not the whole account's, goes at once to a new Opus session:
-an executor's plan handed over as above, a planner's brief even before
-its Planning line. Until that reset each start of an agent on that model
-is on Opus, as the line of `plans` listing the planners says; a cutoff
-by Opus's limit, or the account's, waits for its reset. When
-the Stop hook retires a session whose Building line still stands on a
-plan that is not built, the hook writes that plan's "Handing over"
-section first, committing nothing: it names the branch, the worktree,
-the commits not pushed and the files left uncommitted. Only then is the
-next executor started in that worktree, on that plan, to resume it.
-When the hook cannot write the section, the session is not retired and
-nothing is started; it is told to write the section itself, and a later
-stop retires it. A "Built" section written before the plan's commit
-never makes the plan built: a section that still holds a placeholder an
-executor wrote for a value it did not have yet, such as `@@SHA@@` for
-the commit, and names no commit after the word "commit" and no pull
-request; and a section that names no commit, no pull request and no
-landing without one (a refresh, a topic, no pull request to open, a
-push refused) while a Building line stands. Every hand-over the queue
-writes renames such a section `## Draft of "Built"`, its date kept, so
-the plan stays unbuilt once the Building line is out and while it is
-resumed; an executor writes its record under that heading itself ("A
-plan is its executor's until its record is closed"). `plans` lists such a plan by its other lines:
-building while its Building line's session lives, handed over with a
-Handing over section, else ready.
-(decisions.md#executor-pool, decisions.md#model-limit-falls-back)
+says**, or the private file's, one by default, numbered. A machine whose
+plugin option `executors` (a setting of the plugin on that machine, set
+with `claude plugin configure`) is lower runs only that many in each
+project's queue, never more than the file's; `plans`, on the line that
+lists the executors, says the option lowered the file's number
+(decisions.md#executors-per-machine). Each builds one plan at a time,
+and the lowest-numbered free one takes the next plan it may build. A
+plan whose executor is cut off, ended or retired is handed over, and
+resumed in the worktree it was built in. Its steps are in
+`agents/executor.md`, "Going on". (decisions.md#executor-pool,
+decisions.md#model-limit-falls-back)
 
 **A plan waits on another** when it rests on a plan not yet built, which
 its header paragraph names, or lands on the topic of a plan being built;
-`plans` says which and why, a Building line on the waiting plan is
-refused, and the next free plan is taken meanwhile. A file two plans
-both change holds neither back: they are built at the same time, and the
-second to land merges the first one's change into its own, a conflict
-settled from the two plans and the checks run again. Landing on the
-same day's branch holds none of the day's fixes back: each is built on a
-branch of its own and lands on the day's branch, so they are built side
-by side. A plan's author
-names another as one it rests on when it uses what that plan adds or
-changes what that plan changes: the same function, rule or string, or
-something that plan moves, renames or deletes. The author judges that;
-when the plan's own file in `plans/` is written, the queue tells its
-author which plans not yet built change a code file it changes. A plan
-is claimed for the executor it is named to, so two never take one.
-(decisions.md#plan-waits-on)
+`plans` says which and why. A plan rests on another when it uses what
+that plan adds, or changes a function, rule or string it changes, not
+for a shared file. Its steps are in `docs/handing-on.md`, "A plan rested
+on". (decisions.md#plan-waits-on)
 
-**A heavy step takes a slot.** The project file's `resources` names
-what only so many executors may run at once (`browser: 1`), and a
-step of **Before the push** takes one by running as `plans hold
-<name> -- <command>`: it waits its turn, oldest first, runs, and
-frees the slot when it ends or its process dies. How many executors
-write code is `executors`; how many run a heavy step at once is the
-resource's number, so the first can be more than the machine runs of
-the second. A resource named `machine` is the machine's own, there
-without a line in the project file: one slot, or as many as the
-machine's plugin option `machine_slots` gives (see Installing); a number
-a project file gives it changes nothing. Its record of who holds a slot
-is kept in the plugin's data folder (the one Claude Code keeps for the
-plugin outside any checkout), so every queue run by the same
-operating-system user on that machine shares the slots, and no more test
-runs, builds or browser runs written `plans hold machine -- <command>`
-run at once than the machine has slots, of this project and every other
-together. On a machine given more than one slot, each such command is
-written to start fewer workers (the parallel processes a test runner or
-a bundler starts) than the machine has cores, so that the commands
-running at once share the cores rather than each filling them. `plans`
-prints a `machine:` line with the slots and how many are taken: while a
-slot is taken or waited for, and also with none taken where the option
-gives more than one. `plans` says the load average over the last five
-minutes when it is over twice the machine's cores, and `plans times` how
-long builds took from their Building line to their push. The executor
-that built a plan runs its checks and reviews and fixes what they find:
-the reviews read, each in a context of its own, and take no slot. From
-24 November a word `plans` does not know exits 2, so a step written for
-a newer copy fails on an older one rather than passing having run
-nothing; a copy from before then still passes it.
-(decisions.md#resource-slots, decisions.md#machine-slot)
+**A heavy step takes a slot.** The project file's `resources` names what
+only so many executors may run at once (`browser: 1`), and a step
+of **Before the push** takes one by running as `plans hold <name> --
+<command>`: it waits its turn, runs, and frees the slot. A resource
+named `machine` is the machine's own, there without a line in the
+project file and shared by every project's queue that one
+operating-system user runs there: one slot, or as many as the machine's
+plugin option `machine_slots` gives (see Installing); a number a project
+file gives it changes nothing. On a machine given more than one slot,
+each such command is written to start fewer parallel processes than the
+machine has cores. `plans times` says how long builds took from their
+Building line to their push. Its steps are in `docs/push.md`, "Before
+the push", step 3. (decisions.md#resource-slots,
+decisions.md#machine-slot)
 
 **A push is not waited on.** The executor runs the project's checks
 once, under **Before the push**, pushes and starts the next plan: it
-watches no pull request's checks, which repeat them. Where a pull
-request's checks run a suite whole, the project file's **Before the
-push** is written to run only the tests of what the change touched.
-A run that fails
-on a pull request of the queue's own, whatever set it off, reaches the
-assistant by the app's webhook, as `failed` in `plans/github/<n>.md`: it reads the
-failed log and the diff, reruns the failed jobs once when the diff
-does not explain the failure, and writes the fix's short plan,
-landing in that pull request, when it does or the rerun fails too.
-When the rerun fails again on a pull request behind its base, that
-pull request is refreshed in place of the fix's short plan.
-An app that is not sent an event the queue reads, with no
-Actions permission or without one of the webhook's events on its
-registration (the Issues, the Issue comment, the Pull request review
-and the Pull request review comment events are asked of it only where
-issues are on), or with the permission and events not yet accepted on
-its installation, is said at the start of the owner's own chat, once
-until what it lacks changes, and in `plans`' webhook line for as long
-as it lacks it; meanwhile, every five minutes, its listener reads what
-GitHub does not send, until GitHub sends all of it. What CI does that the local checks cannot (a deploy, a check that
-needs the hosted machine or a secret) is the project file's `run`,
-read after a push straight to the branch, and nothing else is. The
-executor's Stop hook names a failed check the webhook does not bring,
-never one still running: every one where no webhook listens (no
-secret, or its listener down), and a check by another service (a
-commit status, another app's check) where one does. It reads the
-checks with the person's token and, when GitHub refuses that, with the
-app's where the project has one; a read both are refused is said in
-`plans`, with what the token needs. Failed is a conclusion of failure,
-timed out or startup failure, or a commit status of failure or error.
-(decisions.md#push-not-waited-on)
+watches no pull request's checks, which repeat them. Where those run a
+suite whole, **Before the push** is written to run only the tests of
+what the change touched. What CI does that the local checks cannot (a
+deploy, a check that needs the hosted machine or a secret) is the
+project file's `run`, read after a push straight to the branch. A run
+that fails on a pull request of the queue's own reaches the assistant by
+the app's webhook. Its steps are in `docs/push.md`, "Before the push",
+step 5, and the assistant's in `docs/github.md`, "What reaches you from
+GitHub". (decisions.md#push-not-waited-on)
 
 **A plan is its executor's until its record is closed.** The executor
-writes its record, "Built", under `## Draft of "Built", <date>`, its
-Building line standing, and `plans add` closes it, renaming the draft
-heading to `## Built` and taking the Building line out, once the draft holds a
-line beginning `After the push:` with what the project file's **After
-the push** showed. Until then the Stop hook neither retires the session
-nor names it another plan, its worktree goes to no other executor, and
-no plan that rests on its plan is free. The first stop with the closed
-record staged and not committed is refused, and the stops after it are
-not refused for that record. A session that ends first
-hands the plan over, the hand-over naming the commit the draft names,
-and the next executor goes on from "After" in the plugin's push steps.
-(decisions.md#record-closed-by-add)
+writes its record as a draft, its Building line kept, and `plans add`
+closes it once it says what the project's **After the push** showed.
+Until then the session is neither retired nor given another plan, and no
+plan that rests on its plan is free. A session that ends first hands the
+plan over, and the next executor goes on from "After". Its steps are in
+`docs/push.md`, "After". (decisions.md#record-closed-by-add)
 
-**A free plan never waits while an executor is free**: a plan the Stop hook
-named to a session that stops without taking it goes to a fresh
-executor, the session retired on it; `plans start` gives the next free
-plan to the lowest-numbered free executor, an idle chat with room by
-the message it prints, an empty number by a fresh start; and a planner's
-or an assistant's Stop hook, a retired executor's, or the end timer
-that finds a free plan, a free executor (one listed with no process is
-free) and the queue open starts
-one under "Starts are bounded", two at one moment starting one.
-`plans` says under its executors that the next hook or timer starts one,
-or why none does. (decisions.md#plans-reach-an-executor)
+**A free plan never waits while an executor is free**: a plan named to a
+session that stops without taking it goes to a fresh executor, `plans
+start` gives the next free plan to the lowest-numbered free executor,
+and a hook or a timer that finds both free starts one; `plans` says why
+none starts. Its steps are in `agents/executor.md`, "Going on".
+(decisions.md#plans-reach-an-executor)
 
 **A chat is kept while it is cheaper than a fresh one**: a finished
 session takes the next plan or brief while its context is under the
-ceiling the queue works out for this project and agent, the wash of
-`context-cost` from inputs measured in its transcripts, raised by what
-the chat read or wrote of the files the work names (at most each
-file's size), and not raised at all for a brief or a plan the chat
-itself wrote, never over 480k, its cache still warm; the project
+ceiling the queue works out for this project and agent. The project
 file's `reuse` (200k for an executor, 160k for a planner by default)
-serves only while the project has under five sessions of the agent.
-A chat in the middle of its work is kept warm, its prompt cache kept
-from expiring: an executor with its build under way, and the open
-assistant chat while a plan, a brief or a note from GitHub waits or is
-worked on, are each sent, once quiet fifty minutes, `Keeping this
-chat warm: nothing for a person to do.` with a line saying why. The
-chat goes on with any work it can do now, or else answers `ok` and ends
-its turn. A turn inside the cache's hour reads the context for a
-fortieth of what writing the whole context again costs after the hour.
-The messages stop once those sent in a row have cost half of one such
-rewrite of the whole context (20 messages on Opus 5.5), and start again after the chat
-takes a turn of another kind. A planner, a finished executor (one with
-no build under way), the assistant chat with nothing waiting or worked
-on, and any chat with a question open are sent none. The assistant chat
-then goes cold after its hour, and the owner's next message there pays
-to write its context again; a message from the queue or a worker opens
-a fresh chat in its place instead (decisions.md#cold-takes-fresh).
-The assistant chat's auto-compact window is worked out from its own
-compactions once five are measured. The queue finds the context size
-at which compacting costs least, where reading a larger context at
-every turn costs as much as compacting more often, from what a
-compaction leaves, what it writes again and how many tokens a turn
-adds; the window is that size plus 52k tokens, since Claude Code
-compacts about 52k tokens under its window. An open assistant chat whose window is
-under four fifths of the window worked out is replaced by a copy with
-the new window. `plans cost` measures what the ceilings are worked out
-from: each session's turns, context and cost by
-agent, from the transcripts, at the prices the script names with the
-date they were read, each model at its own. `plans tokens` prices a
-week, by default the one the last weekly review measured or else the
-seven full days before today, by kind of token (context read again from the
-cache, new context written to it, output, each chat's first turn,
-context paid for again after a pause, compactions) and by agent, a
-subagent's cost added to the chat that started it, with the cost to
-build and to plan a plan, who paid for pauses and compactions and what
-keeping chats warm cost; and it checks eleven signals, each a measure of
-waste such as how little an executor's turn (one response of the
-model with its tool calls) does or the share of the week spent on
-reviews, against a limit set in `scripts/tokens.mjs`. In the signal of
-what an executor's turn does, a shell call counts by the commands it
-runs one after another (those joined by `;`, `&&`, `||` or a line
-break; a pipe is one command; `cd`, `echo`, an assignment of plain
-text and the like, which only set up or print, are none; an assignment
-that takes its value from a command, as `n=$(grep -n x a.md)` does,
-counts one, for that command; and a shell call counts one at least)
-and any other tool call counts one, since an
-executor fills a turn by chaining commands more often than by several
-calls. In the signal of
-what a chat loads at its start, the list of tool names Claude Code
-gives a chat, and the text its connectors add, count once in each
-stretch between two compactions, so again after each compaction, at
-the length of their text as the model reads it, not of the
-transcript's JSON. Another signal checks the median first turn of the
-week's new executor chats, and of its new planner chats, against a
-limit of 40,000 tokens: that turn holds everything a chat is given at
-its start, the full definitions of the tools given to it whole
-included. Once a week the
-queue measures the same, its weekly token review, with no model call:
-`plans cost --summary`, which the queue already starts in the
-background to measure the reuse inputs again, does it when the last
-review is seven days old. It sends the assistant's chat `Tokens: plans
-tokens.` only when a signal is past its limit and was not past it in
-the review before ("The token review" in `docs/handing-on.md`). (decisions.md#context-cost,
+serves only while the project has under five sessions of the agent. A
+chat quiet in the middle of its work is sent `Keeping this chat warm:
+nothing for a person to do.` with a line saying why: it goes on with any
+work it can do now, or answers `ok`. `plans cost` says what the ceilings
+rest on, `plans tokens` what a week cost. Its steps are in
+`docs/handing-on.md`, "The token review". (decisions.md#context-cost,
 decisions.md#shared-is-what-is-held, decisions.md#reuse-check-cheap,
 decisions.md#token-review, decisions.md#kept-warm,
 decisions.md#compaction-window)
 
-**Starts are bounded**: at most `executors` at a time; none while the five-hour
-window is above 80 percent or the seven-day above 95, deferred to the
-reset; none after a quick death; none once the last five of a kind, in
-a day, ended with nothing built, planned or written, however many
-started and pushed before them; `plans pause` and `plans resume` on the
-owner's "pause the queue" and "resume the queue". After a quick death
-or five with nothing the owner decides: on his yes, the assistant runs `plans start --owner-said "<his words>"`,
-which starts one more and logs the words. No hook and no executor
-passes it, and it passes nothing else.
+**Starts are bounded**: at most `executors` at a time; none while a
+usage window is nearly spent; none after a quick death or five in a row
+that ended with nothing done; `plans pause` and `plans resume` on the
+owner's word. After a quick death or five with nothing he decides: on
+his yes, the assistant runs `plans start --owner-said "<his words>"`,
+which starts one more; no hook and no executor passes it. Its steps are
+in `agents/assistant.md`, "What you may and may not do".
 (decisions.md#starts-bounded)
 
 **A daily prompt is the queue's, never a chat's.** The `daily` key, in
 the project file or in `.claude/workflow.local.md`, names a prompt, and
 the queue gives it to the open assistant chat once a day, at 07:00 by
-the machine's clock or the key's `at`, opening the chat when none is
-open or the open one is cold: `Daily: <the file>.`, the file whose key
-is used, on which the assistant reads the key and does what it says by
-its own rules ("The daily prompt" in
-`docs/handing-on.md`). A time that passed while the machine was off,
-the queue paused or no chat could be reached is made up once, at the
-next chat's start, `plans` or start, however many days went by. `plans`
-says when it was last given, and `plans daily` gives it when it is due.
-A scheduled prompt a chat keeps ends with that chat, so nothing that
-must run every day is one. (decisions.md#daily-prompt)
+the machine's clock or the key's `at`; one missed is made up once.
+`plans` says when it was last given, and `plans daily` gives it when it
+is due. A chat's own scheduled prompt ends with the chat. Its steps are
+in `docs/handing-on.md`, "The daily prompt". (decisions.md#daily-prompt)
 
 **An issue from a GitHub Actions workflow gives the assistant a prompt
-of the project's.** The project file's `labels` key names a prompt for
-a label, `<label>: <prompt>` a line. When one of the repository's own
-GitHub Actions workflows, writing as `github-actions[bot]`, opens an
-issue that carries the label, or comments on an open issue that
-carries it, the queue notes it as it notes any event from GitHub: it
-writes a line beginning `prompt` and naming the label in
-`plans/github/<n>.md`, the file it keeps for that issue's events. The
-assistant then does what the label's prompt says, in the way it does
-the daily one, and once for each label, however many of that label's
-`prompt` lines the file holds that it has not handled yet. A comment
-on a closed issue or on a pull request gives nothing, and neither does
-any other bot's writing. The key needs what brings an issue's events to the queue, both `land:
-pull-request` and an **Issues** heading; `plans check` says so when
-either is missing. (decisions.md#label-prompt)
+of the project's.** The project file's `labels` key names a prompt for a
+label, `<label>: <prompt>` a line. When one of the repository's own
+workflows, writing as `github-actions[bot]`, opens an issue that carries
+the label, or comments on an open one, the assistant does what the
+prompt says. The key needs `land: pull-request` and an **Issues**
+heading, which `plans check` checks. Its steps are in `docs/github.md`,
+"What reaches you from GitHub". (decisions.md#label-prompt)
 
 **A file a job writes gives the assistant a prompt of the project's.**
 The project file's `reports` key names a prompt and, under `paths`, the
-files it is for, each a path from the checkout's root that may hold `*`,
-`{a,b}` and a double star for folders at any depth: the report of a job that runs for hours outside any
-chat, such as a simulation. Every five minutes the queue looks for a
-file a path matches that was written or rewritten since the assistant
-chat was last told of it. Once such a file has stood unchanged for a
-minute, the queue sends the open assistant chat `Report: <path>.` in
-one message that names every file the look found, opening the chat
-when none is open or the open one is cold. The assistant then does what the key's prompt
-says, in the way it does the daily one, with those files as what it is
-about ("The daily prompt" in `docs/handing-on.md`). A file there before
-the queue first read the key is not told, nor one there before a path
-was added to the key when only that path matches it. One written while the machine
-was off or the queue paused is told at the first look after. After five
-failed sends to one chat nothing more is sent to it until a file a path
-matches is written, the same one again or another, or another chat is
-the open one. `plans` says what was last
-told, and `plans reports` looks at once. The queue enters no folder
-named `.git` or `node_modules`, nor `.claude/worktrees`, and tells no
-file whose path holds a space. (decisions.md#report-prompt)
+files it is for, such as the report of a job that runs for hours: each a
+path from the checkout's root, with no space, that may hold `*`, `{a,b}`
+and a double star for folders at any depth. The queue looks every five
+minutes, and at once on `plans reports`; for each one written or
+rewritten since, the assistant does what the prompt says. Its steps are
+in `docs/handing-on.md`, "The daily prompt".
+(decisions.md#report-prompt)
 
 **Only the assistant's chat is a Remote Control chat**, of one name,
-`<Project> Assistant`. A planner or an executor is a background chat
-on its machine, named after the project and the machine, `<Project>
-Executor 2 (lab)`, and started without Remote Control. The Claude app
-lists a Remote Control chat in the folder of the repository Claude Code
-reads from the checkout's git remote `origin`; a remote whose host is
-an IP address or a name with no dot, or no `origin`, gives no
-repository: "No folder". The project, not the plugin, ends "No
-folder": give `origin` a host name it holds, with a dot, end the
-assistant's chat, start a new one. Seen for GitHub's and, on 2
-December, a project's own server, its old address kept by
-`git config url.<old address>.insteadOf <new address>`.
-(decisions.md#session-names, decisions.md#chat-filed-by-origin)
+`<Project> Assistant`; a planner or an executor is a background chat on
+its machine, `<Project> Executor 2 (lab)`. The Claude app lists the
+first in the folder of the repository Claude Code reads from the
+checkout's git remote `origin`, and under "No folder" with none, or with
+a host that is an IP address or a name with no dot. To end "No folder",
+a person gives `origin` a host name with a dot (`git config url.<old
+address>.insteadOf <new address>` keeps the old address), ends the
+assistant's chat and starts a new one. (decisions.md#session-names,
+decisions.md#chat-filed-by-origin)
 
 **A finished chat ends an hour after it goes quiet**, by `claude stop`,
-which keeps its conversation; a replaced one three minutes after its
-successor starts; one with a question or a prompt open never, except
-an earlier assistant chat whose question was handed to the open chat,
-which is stopped at once; the
-assistant's never for going quiet ("The owner talks to one chat"); a
-chat in the middle of its work is kept warm instead ("A chat is kept
-while it is cheaper than a fresh one"). `plans end` ends this queue's finished chats now, `plans end <id>` one
-of them.
-(decisions.md#chat-ends-after-an-hour)
+which keeps its conversation; never the open assistant chat, nor one
+with a question or a prompt open, unless the open chat took its question
+over. `plans end` ends this queue's finished chats now, `plans end <id>`
+one of them. Its steps are in `agents/assistant.md`, "What you may and
+may not do". (decisions.md#chat-ends-after-an-hour)
 
 **A chat waits for the owner only while a question or a prompt is open
 in it**: `plans` says `waiting for input` from the prompt Claude Code
@@ -1181,26 +863,13 @@ start past the owner's word this way. (decisions.md#hiccups-fixed)
 `plans end` does. (decisions.md#archiving)
 
 **An executor builds in its own worktree**,
-`.claude/worktrees/executor-<n>`, which the queue makes with git,
-starts the executor's chat in and keeps between plans; `plans/` in it
-is a link to the checkout's, a project that tracks
+`.claude/worktrees/executor-<n>`, which the queue makes and keeps;
+`plans/` in it is a link to the checkout's. A project that tracks
 `.claude/settings.local.json` in git is refused, and the git-ignored
-files it needs come by `.worktreeinclude`, the `.env` files with none,
-and an untracked project file always; any of these files that changed
-in the checkout after its last copy is copied again whenever the queue
-starts an executor's chat in that worktree. Where `plans/` is kept in git
-the worktree leaves it out, the link in its place, and `plans add
-<path>` stages a plan's files from the checkout for the executor's
-commit. The queue's files stay in the checkout, which nobody builds
-in: `plans start` moves it to `origin/<branch>` when it holds no
-commit of its own, carrying its edits as git does, and stays, naming
-them, for an edited file the branch changed or an untracked file the
-move would overwrite; a file under `plans/` never holds it and is left
-as it reads. The executor's number is `WORKFLOW_EXECUTOR` in its chat,
-set in the worktree's `.claude/settings.local.json`, for the project's
-ports and databases; it edits only its worktree and `plans/`, a brief
-for another project's `plans/` and its memory notes aside.
-(decisions.md#executors-in-worktrees)
+files a build needs are those `.worktreeinclude` lists, or, without that
+file, the `.env` files. Its number is `WORKFLOW_EXECUTOR`, for the
+project's ports and databases. Its steps are in `agents/executor.md`,
+"Before the first edit", step 4. (decisions.md#executors-in-worktrees)
 
 **Each project's queue runs apart from every other, in parallel**: a
 change to the workflow goes through the plugin's own queue; a queue's
@@ -1217,92 +886,46 @@ taken by the planner's `## Planning, <date>, session <id>` line; `plans
 start --agent planner` starts a planner under the executor's bounds.
 (decisions.md#briefs-queued)
 
-**A planner with room left takes the next brief**: the oldest brief it
-is under its ceiling for, in a session it may reuse ("A chat is kept
-while it is cheaper than a fresh one"); else it retires. A brief a
-planner took, and a plan or a draft it wrote, is its work in hand until
-its `Planned:` message hands the plan on. A planner with work in hand is
-neither named a brief nor retired at a stop, and a start that opens a
-fresh planner opens it beside that one, never in its place. `plans`
-lists each `plans/<topic>/draft.md` with no `plans/<topic>.md` under
-`Draft files not yet made into a plan`: with the planner working on it,
-or, when none is, as the assistant's to delete or make into its plan.
-`plans start`, whoever runs it, hands a brief to a live planner only
-when that planner is under its ceiling for the brief and not waiting on
-a question, by message when it is idle and by its Stop hook when it is
-busy. Either way the brief is leased to that planner, held for it alone
-for thirty minutes, each brief its own lease: `plans` says
-who holds it and until when, the holder's Planning line in it ends the lease, a brief
-sent by message is named by no other planner's stop while its lease
-lasts and its holder lives, a brief a fresh planner is started on is leased to it the same
-way from the start, so no other start takes it before that planner's
-Planning line, and at the lease's end a timer the queue sets with the lease starts a fresh planner on it
-unless its holder is still busy with room, which takes it at its stop
-while the lease renews for another thirty minutes, each time it ends
-with its holder still busy with room (decisions.md#brief-leased).
+**A planner with room left takes the next brief**: the oldest it is
+under its ceiling for; else it retires. What it took or wrote is its
+work in hand until its `Planned:` message hands the plan on, and until
+then it is neither named a brief nor retired. A brief handed to it is
+its alone for thirty minutes (decisions.md#brief-leased). A draft no
+planner is working on is the assistant's to delete or make into its
+plan. Its steps are in `agents/planner.md`, "After the hand-off".
 (decisions.md#planner-takes-next-brief,
 decisions.md#in-hand-until-handed-on, decisions.md#draft-seen)
 
 **A brief can be planned twice, apart.** For a change that matters, the
-owner may have one brief planned by two planners, neither of which sees
-the other's work. The assistant runs `plans start --twice --agent planner
-plans/<x>.md`, which renames the brief to `plans/<x>-a.md`, copies it to
-`plans/<x>-b.md`, writes in each `Twin: plans/<other>.md, planned
-apart.` above its first `## ` section, and starts a new planner on each.
-The two copies are twins. A twin brief goes only to a planner started on
-it: no live planner is sent it, the queue waits for none to take it, and
-no planner's stop names it. The plan written into a twin keeps the line
-and is held while the other twin is there and not dropped: no start
-takes it, with no path or with its path, the tool hook refuses a
-Building line on it, and `plans` lists it under "Two plans of one brief,
-waiting for <owner> to choose". Once both twins are plans and neither is
-still asking the owner ("Asked once"), the queue sends the assistant
-`Twins: plans/<a>.md and plans/<b>.md are both written and wait for
-<owner> to choose the one to build.`, once. The assistant has a
-`workflow:reviewer`, which wrote neither, compare the two, asks the
-owner which to keep, and writes `## Dropped` in the other. That drop
-lets the kept plan go like any other plan; there is no command to free
-it (handing-on.md, "Two takers"). (decisions.md#twins)
+owner may have one brief planned by two planners, neither seeing the
+other's work: `plans start --twice --agent planner plans/<x>.md` makes
+two copies of it, twins, each for a new planner. Both plans are held
+until the owner chooses one and the other is dropped. Its steps are in
+`docs/handing-on.md`, "Two takers". (decisions.md#twins)
 
 **Asked once.** A decision a plan leaves to the owner is asked for its
 planner by the assistant, once, by the planner's `Question for` message,
-and by nobody else; a question a plan did not
-foresee is decided by its executor, never asked ("An executor never
-waits on the owner"). For thirty minutes from the
-question the plan is the planner's: `plans` lists it under "Asking
-<owner>", no executor takes it, by default or by path, unless the owner
-says to the assistant to build it now (his word goes in "Decided" first), and
-the tool hook refuses a Building line on it. The planner writes "Decided"
-only once every decision is answered, which lets the plan go at once, and
-sends it to the executor. Talking does not restart the window; another
-question does. Past it, or once the planner's chat has ended, the executor
-builds each undecided decision by its recommended option and writes it in
-"Decided" as taken for the owner, unanswered, which the assistant lists
-in the log; a later, different answer is
-a follow-up plan. A planner the owner opened himself holds nothing.
-(decisions.md#asked-once)
+and by nobody else; a question a plan did not foresee is decided by its
+executor, never asked ("An executor never waits on the owner"). For
+thirty minutes from the question the plan is the planner's and no
+executor takes it, unless the owner says to the assistant to build it
+now (his word goes in "Decided" first). The planner writes "Decided"
+only once every decision is answered, which lets the plan go at once,
+and sends it to the executor. Past that time, or once the planner's chat
+has ended, the executor builds each undecided decision by its
+recommended option and writes it in "Decided" as taken for the owner,
+unanswered, which the assistant lists in the log; a later, different
+answer is a follow-up plan. A planner the owner opened himself holds
+nothing. (decisions.md#asked-once)
 
-**An executor never waits on the owner.** It has no question tool, and
-no step of a build waits for his word. A question it would put to him (a
-decision the plan leaves open, one the plan did not foresee, a choice
-inside the plan that the build or a review turns up) it decides: by the
-plan's recommended option, or with none by the one the plan, the docs
-and the catalogue ground best, the cheapest to undo where they are
-silent. It sends the decision to be checked, `Decision to check:
-plans/<x>.md.`, to the plan's planner while `plans` lists that chat as
-holding the plan and not waiting for input, else to the assistant's
-chat, and goes on; the answer, `Checked: plans/<x>.md.`, read before the
-plan's commit, agrees or names another of its options, which is built
-instead. Each decision is a `Taken on <owner>'s standing word` line of
-"Built" and a line of the project's `plans/decisions-taken.md`, which
-the assistant keeps for the owner to read when he likes, checking itself
-any that went unchecked; a different word from him is a follow-up plan.
-Never decided this way: a merge, a push to the default or a production
-branch, a forced push, the reversal of a rule with a person's name, a
-change outside the plan; each is a "Needs a decision" item for the
-assistant. The assistant still asks him, for itself and for a planner,
-what "Asked only when it is costly to undo" leaves to him.
-(decisions.md#executor-never-waits)
+**An executor never waits on the owner.** It has no question tool: a
+question it would put to him it decides, by the plan's recommended
+option, has it checked and goes on; it is a line of "Built" and of
+`plans/decisions-taken.md`, and a different word from him is a follow-up
+plan. Never decided this way: a merge, a push to the default or a
+production branch, a forced push, the reversal of a rule with a person's
+name, a change outside the plan. Its steps are in `agents/executor.md`,
+"A question is decided, not asked". (decisions.md#executor-never-waits)
 
 **The group's message.** A change to another person's part (a rule whose
 tier carries their name, or a thing **People** gives them) is built as
@@ -1357,113 +980,40 @@ section, comments folded by whose call each is; the issue's stage is one
 (decisions.md#ready-before-built)
 
 **What people with write access write on GitHub reaches the queue by the
-app's webhook**: `plans webhook` listens on the container behind the
-host's reverse proxy, checks each delivery's signature, notes each event in
-`plans/github/`, starts the assistant on it, or sends the open one its
-line, and closes each issue a merged pull request is linked to,
-names in a `Closes` line or its plans carry; a close that fails, and
-links it could not read, are noted for the assistant, as a failed run
-is; a comment from a person **People** names by login
-is an event on any issue or pull request, another writer's only where it
-mentions the app, where it is on an issue a plan carries or names `Related`, or where it is on one of the queue's own
-pull requests; a failed run and a merge arrive the same way in
-any project with `land: pull-request`; a box a named person ticks in
-the app's offer is an event too, and no other edit of a comment is; a delivery the queue takes nothing from is answered and
-not kept; `plans github` reads what was missed, says any list GitHub would not give it,
-in its own output and in `plans` until a read gets everything, and does
-not move its line past what it missed; `plans` says when it last heard
-GitHub and when none listened; a listener an older copy of the
-plugin started is replaced by the first start that finds it; the assistant
-answers as the app, writes the brief, or writes Ready and starts the
-build, and acts without the owner on a task put to the queue by a
-person **People** names, asking him only what is plainly his; what such a
-person writes of the work on an issue no plan carries, without putting
-it to the queue, gets an eyes reaction at once and then one reply as
-the app, which gives a second look and offers to take the work on, with
-a box to tick for yes, and nothing is started until they say yes, by
-the box or in words. A comment on an
-issue a brief or a plan carries or names goes where the plan is, to
-the planner that holds it or into a follow-up once it is being
-built, and its writer is answered once as the app; once the plan is
-written, the planner answers again, as the app too, when the plan
-changed on their word or differs from what they asked. What corrects or
-settles something a comment of the queue's own already says is written
-into that comment, and something new and different is a comment of its
-own (decisions.md#comment-answered).
-(decisions.md#github-webhook, decisions.md#note-sent-to-open-chat,
+app's webhook**: `plans webhook` notes each event in `plans/github/` and
+gives it to the assistant, which answers as the app and acts without the
+owner on a task a person **People** names puts to the queue. When a pull
+request merges, the queue closes the issues linked to it. `plans github`
+reads what was missed. Its steps are in `docs/github.md`, "What reaches
+you from GitHub". (decisions.md#comment-answered,
+decisions.md#github-webhook, decisions.md#note-sent-to-open-chat,
 decisions.md#people-act-on-github)
 
 **The day's fixes.** With `land: pull-request`, the day's `Lands: fix.`
-plans are batched in one pull request, `Small fixes, <d Month yyyy>`, from
-`fixes-<yyyy-mm-dd>`, opened ready with the first fix and rewritten with
-each next one, with no comment. Each fix is built on a branch of its own
-and lands on the day's branch by a fast-forward push, its commit moved
-onto any fix that landed while it was built, and the description is
-written by one
-executor at a time. It lists each fix's commit title and screenshots,
-and under `Already on <branch>` the fixes pushed straight.
-A fix after the day's pull request was merged or closed opens the day's
-next part at once, `Small fixes, <d Month yyyy>, part two` from
-`fixes-<yyyy-mm-dd>-2` (then part three from `-3`), and later fixes join
-it; none waits for another day. The day is the owner's: by the `timezone` key, else the
-machine's clock. `plans fixes` says the day's branch, its pull request
-or the title one opens with, and each fixes branch left without one,
-for which the next plan's start opens one.
-(decisions.md#days-fixes, decisions.md#owners-day,
-decisions.md#fixes-side-by-side)
+plans are batched in one pull request, `Small fixes, <d Month yyyy>`,
+from `fixes-<yyyy-mm-dd>`, opened with the first and marked ready; one
+after it was merged or closed opens the day's next part. Each is built
+on a branch of its own and lands on the day's branch. The day is the
+owner's, by the `timezone` key. `plans fixes` says the day's branch. Its
+steps are in `docs/landing.md`, "A fix". (decisions.md#days-fixes,
+decisions.md#owners-day, decisions.md#fixes-side-by-side)
 
-**The executor works in one thread**: a subagent only for the reviews
-(`workflow:reviewer` against the plan, `workflow:result-reviewer` of the
-result), a sweep that would flood its context (`Explore`), a failure
-unexplained after two attempts, or one long verbose read
-(`general-purpose`), at most four a plan in all, never during a suite,
-each with a four-part brief; beside them only the cold readers of the
-docs a plan changed, where the project file asks for them, and of what
-it posts on GitHub ("What an agent writes for another to read is read
-cold"); never a second executor; `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`
-is 1. Each response of the model takes in the whole context again, so in
-each response the executor does all that waits on no result still to
-come, as several tool calls or one chained command: it reads the outline
-of every file a plan names before the ranges of any, from then on finds
-and reads a function or a passage by one command, writes a step's edits
-together before it runs their tests, starts together the build's
-reviews that wait on no other, takes few responses for what follows a build's push, and cuts
-a command's long output before it comes back. It has no
-`ScheduleWakeup`, Claude Code's tool that sends a chat its prompt again
-after a delay: a command or an agent it left running brings it back
-when that ends, so it does not wait by `sleep`.
+**The executor works in one thread**: a subagent only for the reviews, a
+sweep that would flood its context, a failure unexplained after two
+attempts or one long verbose read, at most four a plan, each with a
+four-part brief, and beside them only the cold readers; never a second
+executor. Each response takes in the whole context again, so it does all
+that waits on no result still to come. Its steps are in
+`agents/executor.md`, "Subagents" and "Building".
 (decisions.md#one-thread, decisions.md#reads-together)
 
-**A small build runs the plan review alone.** Once a plan's work is
-committed, the executor runs `plans reviews <start> plans/<topic>.md`,
-`<start>` being the commit just before the plan's own first commit, as
-step 2 of push.md's "Before the push" gives it, resumed plans included,
-so the diff holds this plan's commits alone. The command decides from
-the diff which of the reviews the project file's `reviews` key names the
-build runs (`plan`, the review of the diff against the plan;
-`code-review`, Claude Code's `/code-review` skill; `codex`, the second
-model below; `result`, "The result review") and prints one line,
-beginning `Reviews:`, that names them; the executor runs those. A build
-is small when it changes 30 lines or fewer, added and deleted together,
-`plans/`, lockfiles and `*.snap` files not counted; when every file it
-changes is text, none of them binary such as an image; when no changed
-path matches a `ui` or a `sensitive` glob of the checkout's project file
-or of the one in the build's own worktree, so a glob the build adds in
-its own commits counts, and one it drops still counts; and when its
-plan's "The words" section has no table row, so the plan changes no
-string a person reads. A small build runs every review the `reviews` key
-names but `code-review` and `codex`: the plan review, and a plugin skill
-the list names, such as `writing:review`; any other build runs the whole
-list, as does one whose diff or plan cannot be read; but `result` runs
-only where the plan asks ("The result review"). A list without `plan`,
-or with neither `code-review` nor `codex`, is run as it is, whatever the
-size, `result` still only where the plan asks. "Built" carries the line,
-so which builds were small is a grep. A project's `trial` key leaves the
-code review or Codex out of some larger builds by lot, and the line says
-so ("A part is worth what builds lose without it"). The 30-line rule rests on 840 built plans
-of two projects: at 30 lines or fewer, 74 percent of Codex's runs and 63
-percent of the code review's fixed nothing, and a finding the code
-review fixed cost $1.68 there against $0.50 above it.
+**A small build runs the plan review alone.** `plans reviews <start>
+plans/<topic>.md` decides from the diff which of the reviews the project
+file's `reviews` key names a build runs. A build is small when it
+changes 30 lines or fewer, all text, on no `ui` or `sensitive` path, and
+its plan changes no string a person reads: `code-review` and `codex` are
+left out, unless the list has no `plan`, and then all of it runs. Its
+steps are in `docs/push.md`, "Before the push", step 2.
 (decisions.md#reviews-by-size)
 
 **A second model reviews a plan's diff.** Codex reads the branch in a
@@ -1489,28 +1039,19 @@ review: <why, in a clause>.` above its first section, written by the
 planner; a fix (`Lands: fix.` or not) carries it only when it changes
 how such a thing behaves for the person, and the clause says so. The
 owner's word, passed on by the assistant, adds it to any plan; a short
-plan carries it only on that word. A follow-up made only of
-small decisions a build left ("Asked only when it is costly to undo")
-carries none. `plans reviews` reads the line
-whatever the build's size and names `result` last in its `Reviews:` line
-when the `reviews` key names it, as the default list does; a project's
-own list names it to have it. The executor runs it last, before the
-suites: `workflow:result-reviewer` is given the plan, each screenshot
-with what it shows and, where **Before the push** gives one, the command
-that opens the running result, never the diff or how it was built. It
-asks, in order, whether the result does what was asked, whether it works
-as the products the plan names do, a difference the plan itself chose
-included, and whether anything is odd, missing or surprising. Each
-finding ends `Not as the plan says.`, fixed in the build; `As the plan
-says: <its reason>.`, left as built and a "Needs a decision" item, which
-the assistant takes and does not ask, unless its kind is one that
-"Asked only when it is costly to undo" leaves to him: kept as built, and always so where it is rare, the plan weighed
-the product's way and says why it left it, or the choice is the owner's
-own in "Decided"; changed, in the build's one follow-up, only where a
+plan carries it only on that word. A follow-up made only of small
+decisions a build left ("Asked only when it is costly to undo") carries
+none. It runs last, where the `reviews` key names `result`, as the
+default list does, by an agent never given the diff. A finding that ends
+`As the plan says: <its reason>.` is left as built and is a "Needs a
+decision" item, which the assistant takes and does not ask, unless its
+kind is one that "Asked only when it is costly to undo" leaves to him:
+kept as built, and always so where it is rare, the plan weighed the
+product's way and says why it left it, or the choice is the owner's own
+in "Decided"; changed, in the build's one follow-up, only where a
 product the plan names or a catalogue entry speaks for the change and
-none of these holds; none goes to the rare list;
-or `The plan does not say.`, decided by the executor.
-(decisions.md#result-review)
+none of these holds; none goes to the rare list. Its steps are in
+`docs/push.md`, "Before the push", step 2. (decisions.md#result-review)
 
 **Each review reads the plan's own commits.** Codex, the plan review
 and `/code-review` are each given the range from the commit the plan's
@@ -1527,52 +1068,28 @@ rare ones go into the project's one standing issue for later, or a
 line of the summary in a project without issues, and become a plan only on the
 owner's word. (decisions.md#findings-by-impact)
 
-**A part is worth what builds lose without it.** A part of a build, here,
-is one of its reviews or its cold readers. `plans worth` reports,
-from the record of every build the queue keeps in `.claude/builds.json`,
-what each part costs a build, from the transcripts, and what each review
-found and fixed, from the plan's "Built"; the weekly token review and
-the command itself bring the record up to date. A build came back when
-its `run` failed (a `Run failed:` line in its "Built"), or when a later
-plan's `Follows:` line names it with the cause `run` (its `run` failed
-on what it pushed), `later` (a fault found after its push) or `owner`
-(the owner asked for what it made to be changed) and `plans start`
-recorded that line within seven days of the build's push;
-handing-on.md, "A plan that corrects a built one", says when a plan
-carries the line. Of what the
-owner says, only his own request for a change counts, as `owner`; his
-silence, or a vague "it's okay", counts for nothing, and he rates no
-build. A project file's `trial: <code-review | codex> until
-<yyyy-mm-dd>` leaves that review out, by lot, of half of the builds of
-31 to 300 changed lines that touch no `sensitive` path and whose plan
-has no `Touches` line and no `Result review:` line; `plans reviews`
-draws the lot, and a plan gets the same half at every call. Never left
-out: the plan review, the project's checks, suites and `run`, the result
-review a plan asks for, the cold readers of what a user reads, and
-those of a text a second person reads on GitHub.
-`plans tokens` lists every limit of the weekly token review as not yet
-tested; a later plan marks a limit tested only once a finished trial's
-result has settled it.
-(decisions.md#worth-by-trial)
+**A part is worth what builds lose without it.** A part of a build,
+here, is one of its reviews or its cold readers. `plans worth` says what
+each costs, what it caught and how many builds came back with it and
+without it. The owner rates no build: only his own request for a change
+counts, his silence for nothing. A project file's `trial: <code-review |
+codex> until <yyyy-mm-dd>` leaves that review out, by lot, of half of
+the builds of 31 to 300 changed lines that touch no `sensitive` path and
+whose plan has no `Touches` line and no `Result review:` line. A limit
+of `plans tokens` is marked tested only by a plan, once a finished
+trial's result has settled it. Its steps are in `docs/handing-on.md`,
+"What a part is worth". (decisions.md#worth-by-trial)
 
 **What every project shows changes the plugin; what one shows changes
-its setup.** Once a week each project writes the numbers of `plans
-tokens`, `plans times`, `plans cost` and `plans worth`, with the dates
-they cover and the project's and machine's names, and no text of the
-project, to `~/.claude/workflow-numbers/mine/<project>/<machine>.json`.
-A program the owner sets up to copy files across machines brings
-every machine's files to `~/.claude/workflow-numbers/all/`; the plugin
-sends nothing and names no server. `plans numbers` compares every
-project's last four weeks; a project is judged once it has two weeks.
-A limit of `plans tokens` past in every project judged points at the
-workflow, so the fix is in the plugin; past in some only, at what
-those projects set up differently, so the fix is in their setup. With
-fewer than two projects measuring a number, or fewer than two judged,
-no fix is named for it. The figure for all projects together weighs
-each by its dollars, so it follows the biggest spender, and gives no
-verdict. Two projects' builds under a trial of one review are added
-into one result, beside each one's counts.
-(decisions.md#numbers-compared)
+its setup.** Once a week each project writes its numbers, and no text of
+the project, to
+`~/.claude/workflow-numbers/mine/<project>/<machine>.json`. A program
+the owner sets up to copy files across machines brings every machine's
+to `~/.claude/workflow-numbers/all/`; the plugin sends nothing and names
+no server. `plans numbers` compares every project's last four weeks: a
+limit exceeded in every one is the plugin's to fix, in some only, those
+projects'. Its steps are in `docs/handing-on.md`, "What the projects
+show". (decisions.md#numbers-compared)
 
 ## Changing the workflow
 
@@ -1682,29 +1199,17 @@ machine's, for all its projects, and `.claude/workflow.local.md` is one
 checkout's: `executors` there replaces the project file's number, and
 the option still lowers it; `machine_slots` is the option's alone.
 
-**The plugin checks its own install at every session's start.** An
-installed copy missing any of the plugin's files is said in the
-session's first context and `plans`'s first line, with the files and
-the fix (the files put back from the marketplace's clone at the copy's
-commit, or the newer version installed when there is one; nothing is
-deleted; a copy loaded from a folder, or an older version than the
-installed one, gets no command, only a new chat). The session's context
-carries the line and the steps the check writes for it: the agent says
-the line to the owner first, asks once whether to install again, runs
-the fix and the check again on yes, and does nothing else in that chat;
-each agent file keeps one sentence pointing at the line.
-(decisions.md#install-checks-itself)
+**The plugin checks its own install at every session's start.** A copy
+missing any of its files is said in the session's first context and
+`plans`'s first line. The agent says the line, asks once whether to
+install again, on yes runs the fix and the check, and does nothing else
+in that chat: its steps come with the line, from
+`scripts/install-check.mjs`. (decisions.md#install-checks-itself)
 
 **`plans` is a command in the owner's terminal too.** A SessionStart
-hook writes `~/.local/bin/plans`, where Claude Code's own installer puts
-`claude`, a shell wrapper that runs the installed copy named by Claude
-Code's install record at each call, so a plugin update changes what it
-runs with no step from anyone, and a rebuilt container has it back after
-its first chat. A PATH without `~/.local/bin` is said in the owner's
-own chats at each start while it holds, with the line to add, and never
-in a chat the queue started, which nobody reads; a copy the record names
-that is gone is said by the wrapper, with the update command; a file
-there that is not the plugin's is left alone and said.
+hook writes `~/.local/bin/plans`, which runs the copy installed now, so
+an update or a rebuilt container asks no step of anyone. A PATH without
+`~/.local/bin` is said in his own chats, with the line to add.
 (decisions.md#plans-in-the-terminal)
 
 **A push needs a token in the container**: a fine-grained `GH_TOKEN` on
@@ -1734,12 +1239,11 @@ out of every other program's environment. (decisions.md#push-token)
 
 **Screenshots on a pull request** or an issue are uploaded with the
 owner's own gh login and written into text the project's app posts, by
-`plans gh pr create --attach`, `plans gh pr edit --attach` and the
-same for an issue: a stored image is the one thing under his name,
-never a post. A picture that does not go up posts nothing, and `plans
-gh` says why. A project with no app attaches with gh's own flag under
-the person's login, which needs gh 2.99 or newer (from GitHub's apt
-repository; Debian's is 2.23). (decisions.md#screenshots-attach)
+`--attach` on `plans gh pr create`, `plans gh pr edit` and the same for
+an issue; a picture that does not go up posts nothing. With no app, gh's
+own flag attaches them, which needs gh 2.99 or newer (from GitHub's apt
+repository; Debian's is 2.23). Its steps are in `docs/landing.md`, "The
+screenshots, when `--attach` fails". (decisions.md#screenshots-attach)
 
 The research-writing skills are a second plugin, `writing@workflow`, that
 a project turns on in its `.claude/settings.json`.

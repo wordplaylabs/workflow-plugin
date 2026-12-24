@@ -2668,6 +2668,17 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   out as unused: `plans full`, and the answer to the scheduled prompt
   that assistant chats set themselves until 10 December.
   plans/queue-timers-and-commands-shorter.md.
+- `rule-told-once` **A step's whole text is in one file, the one the
+  agent that takes it reads; the handbook gives each rule once, in a
+  few lines, and names that file; what a script does with no agent
+  acting is told beside its function.** (Javi, 24 December) He asked
+  for nothing to be told twice. The handbook had grown to 1,702 lines,
+  most of its long rules told again, more fully, in an agent file, a
+  step file or a skill, and two tellings drift: four places had come to
+  say different things. A step several kinds of agent take, each sent
+  to it by its rule's name, and the setup a person reads stay whole in
+  the handbook, so each still has one place. An agent file is full at
+  15,000 characters, so nothing moves into one.
 
 ## Installing
 

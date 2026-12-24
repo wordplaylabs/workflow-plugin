@@ -552,6 +552,9 @@ const RELATED_ITEM = "(?:#\\d+|branch\\s+[\\w-]+(?:[/.][\\w-]+)*)";
  * read as `landsOf` reads `Lands`, from the text before the first `## `, past
  * the status sections and outside a fenced block; a list of `{ kind: "pull",
  * number }` and `{ kind: "branch", name }`, or null with none.
+ *
+ * `plans` names what a brief or a ready plan looks related to until its author
+ * answers with this line.
  */
 export function relatedOf(text = "") {
   const head = headOf(text);
@@ -855,6 +858,19 @@ function sessionIdSource(sessionId) {
  * A plan's place in the queue, read from its text. `live` is the live
  * sessions' ids, or null when they could not be listed, which counts every
  * Building line as live: the safe side.
+ *
+ * **What each section of a plan means**, the first that holds deciding: `##
+ * Dropped` is dropped: never ready, never started, refused by path, out of the
+ * asking deferral; `## Built` is built, but one `draftBuilt` calls a draft; a
+ * Building line, or a Resumed heading with no Handing over or Stopped section
+ * left, is building while its session lives; `## Stopped` is ready, `stopped`,
+ * which every pick passes over until the section is out; `## Handing over` is
+ * handed, resumed before any other; a header dated before `QUEUE_SINCE` is old;
+ * an `Issue` line with no `## Ready` section is planned; else a `Plan only` or
+ * `Short plan` header is ready. `stuck` is a plan resumed `MAX_HANDOVERS` times,
+ * or twice in a row at one step. A held twin, a plan still asking and a short
+ * plan not handed on are ready or planned here, and marked where the plans are
+ * read together (`linkTwins`, `askingIn`, `heldPlans`).
  */
 export function stateOf(text, { mtime = 0, live = null } = {}) {
   // **A plan is a plan before it is a brief**: its header is read first, and
@@ -1535,6 +1551,10 @@ const SESSION_NAME = /^(?:(.+) )?(Executor|Planner) (\d+)(?: \(([\w.-]+)\))?$/;
  * The name the queue gives a session it starts; the assistant's is one
  * name, `<Project> Assistant`, with no number and no machine
  * (decisions.md#one-chat).
+ *
+ * A planner's or an executor's is the project, the agent, its number and the
+ * machine, `<Project> Executor 2 (lab)`: a background chat, started without
+ * Remote Control, so it is in no list of the owner's.
  */
 export function sessionName(kind, n, { project = "", machine = "" } = {}) {
   if (kind === "assistant") return [project, "Assistant"].filter(Boolean).join(" ");
@@ -2753,6 +2773,10 @@ export function costCommand(
  * `tokensMessage` through `relay`, and `told` set once it is sent. No chat
  * open, or a send that fails: tried at the next refresh. `form: compact`
  * sends nothing. What it did, for the tests: "ran", "told", "" or a why.
+ *
+ * It also brings the record of the builds up to date (`recordBuilds`) and
+ * writes this project's weekly numbers where every project's are compared
+ * (`keepNumbers`).
  */
 export function weeklyReview({
   now = dailyNow(),
@@ -3061,7 +3085,12 @@ function twinWords(path) {
   return `${path} is held: this plan is one of two plans of one brief, and neither is built until ${owner()} chooses one. Do nothing more with it now: once both plans are written the queue tells the assistant chat, so you need send no message.`;
 }
 
-/** The end of a twin's row in `plans`. */
+/**
+ * The end of a twin's row in `plans`.
+ *
+ * A held twin is listed under "Two plans of one brief, waiting for <owner> to
+ * choose", and this names the other of the two.
+ */
 function twinRow(plan) {
   return plan.twin ? `, the other copy is ${plan.twin.path}` : "";
 }
@@ -3207,6 +3236,9 @@ function outOfTurnWords(path, ahead) {
  * "plans/x.md asks Javi through the assistant chat until 14:32: ...", the
  * start's refusal of a held plan: he answers only in the assistant chat
  * (decisions.md#one-chat), not in the planner's, which he cannot open.
+ *
+ * Until then `plans` lists the plan under "Asking <owner>", and no executor
+ * takes it, by default or by path.
  */
 function askingWords(plan) {
   return `${plan.path} asks ${owner()} through the assistant chat until ${hhmm(plan.askingIn.until)}: he answers in the assistant chat, or the executor takes it then and decides by the recommended options.`;
@@ -3355,6 +3387,11 @@ export function decideWarm({
  * whose last turn (`usage.at`, `since`) is more than `WARM` old, the reading
  * `usageWords` prints; else `{ cold: false, why }`. A last turn that cannot
  * be read counts as warm, as the reuse rule keeps a chat with no usage.
+ *
+ * The fresh chat is started first, and the old one stopped once the fresh one
+ * is confirmed running. An old chat the queue did not start, opened in a
+ * terminal or the Claude app, is left running, since the queue stops only its
+ * own chats, and is sent none of the queue's messages.
  */
 export function decideCold({ row, usage = null, now = Date.now() }) {
   if (!row?.pid || statusOf(row) === "not running")
@@ -3422,6 +3459,15 @@ export function warmCap(model) {
  * or null to pass. With plans waiting, the reuse verdict comes first, on all
  * of them, told or not; a plan told and still waiting then retires the
  * session; the plans not yet told are named only when it says yes.
+ *
+ * **In this order**: a red or unfinished `run` of the session's own push, or a
+ * failed check on a pull request of the plans it took that no webhook brings,
+ * is fixed before anything else, pushed where the red one was; then a brief
+ * its plan owes another project; then a closed record staged and not
+ * committed. The run is refused at the first stop of each turn, and again in
+ * that turn only for another run; the other two once each, by `told`. A
+ * session whose plan's record is still open (`current`) is neither retired nor
+ * named another plan. The rest is judged at every stop while a plan waits.
  */
 export function decideStop({
   waiting = [],
@@ -3642,6 +3688,15 @@ function windowOver(usage, now = Date.now()) {
  * unretired sessions of the kind, `taken` the names of this machine's live
  * sessions, `machine` this machine's label. The usage windows and the
  * pause are shared.
+ *
+ * **The bounds** (decisions.md#starts-bounded): deferred to the reset while
+ * the five-hour window is over `FIVE_HOUR_MAX`, 80 percent, or the seven-day
+ * one over `SEVEN_DAY_MAX`, 95; refused after a quick death, or once the last
+ * `LOOP_RUN` executors or planners of a day ended with nothing done, unless
+ * `said` holds the owner's word. A planner alive with room for the brief
+ * refuses the start, since the brief is handed to it; one over its ceiling for
+ * the brief, or with a question open, does not: an idle one with nothing in
+ * hand is replaced, any other is started beside.
  */
 export function canStart({
   kind = "executor",
@@ -4411,6 +4466,11 @@ export function limitWait(model, held = heldLimits()) {
  * The model a session of an agent whose file names `model` is started on:
  * Opus while that model's own limit is held and Opus's is not; "" for the
  * agent file's own.
+ *
+ * So a session its model's own limit cut off goes on at once in a new Opus
+ * one: an executor's plan handed over first, a planner's brief even before its
+ * Planning line. Every start of an agent on that model is on Opus until the
+ * reset, and the line of `plans` that lists the planners says so.
  */
 export function fallbackModel(model, held = heldLimits()) {
   return model && model !== FALLBACK_MODEL && held[model] && !held[FALLBACK_MODEL]
@@ -5422,6 +5482,12 @@ function moveQueued(old, open, live) {
  * it is doing, its plan or brief under way handed over first. One line either
  * way: `Ended <name> [<8 hex>]: done, <usage>.` or `Not ended: <name> [<8
  * hex>], <why>.`; `ended` says which.
+ *
+ * In this order: an assistant chat named with `immediate` is stopped with
+ * nothing in its place; one marked for a copy is replaced by it once idle, the
+ * copy started first; an earlier assistant chat is stopped once idle, or at
+ * once when its question was handed to the open one; any other is
+ * `decideEnd`'s.
  */
 function endSession(
   sessionId,
@@ -5995,6 +6061,11 @@ function writeLeases(table) {
  * replaces the first. A fresh planner's start writes `by: "start"`, with the
  * session's `name` and the time it was `started`
  * (plans/planner-start-holds-its-brief.md).
+ *
+ * **At a lease's end** its timer starts a fresh planner on the brief, unless
+ * the holder is still busy with room for it, when the lease is renewed for
+ * another thirty minutes, each time it ends so. The holder's Planning line
+ * ends the lease.
  */
 export function lease(path, { until, why, holder = "", held = false, by, name, started }) {
   writeLeases({
@@ -6072,6 +6143,10 @@ function leaseLines(deferred) {
  * its name) and that session is not retired. It is not asked whether the
  * row is a planner's: the queue launched it as one, and its state may not
  * be written yet.
+ *
+ * **A brief planned twice is named by no stop** (decisions.md#twins): with
+ * `self`, the planner whose stop asks, a twin is left out, and `canStart`
+ * sends one to no planner already alive.
  */
 export function freeBriefs(
   plans,
@@ -6518,7 +6593,11 @@ export function freePlans(plans, { claims = {}, own = {} } = {}) {
   });
 }
 
-/** The words for a plan that waits, as `plans start <path>` says them. */
+/**
+ * The words for a plan that waits, as `plans start <path>` says them.
+ *
+ * The next free plan is taken meanwhile.
+ */
 function waitsWords(plan) {
   return `${plan.path} waits on ${plan.waitsOn.path} (${plan.waitsOn.why}): it is taken once that one is built.`;
 }
@@ -6581,6 +6660,10 @@ function patchHeld(change, { checkout = root, force = false } = {}) {
 /**
  * Holds `path` of `checkout` for `sessionId`, at the write that makes it a
  * short plan, before the file is there: an entry already there is kept.
+ *
+ * Until `plans start` names it the plan is ready, passed over whenever the
+ * queue picks one for an executor, and its row in `plans` says `not handed
+ * on`.
  */
 function holdPlan(path, sessionId, { checkout = root, now = Date.now() } = {}) {
   return patchHeld((kept) => ({ ...kept, [path]: kept[path] || { holder: sessionId, at: now } }), {
@@ -6854,16 +6937,18 @@ function readyForExecutor(plans) {
 /**
  * **Ready plans never wait with no executor**
  * (decisions.md#plans-reach-an-executor): a planner's or an assistant's Stop
- * hook, a retired executor's, and the end timer start one when plans are
- * ready and none is alive. A cheap gate first, no sessions read: the project
- * found and not compact, the queue not paused, a ready or handed plan on
- * disk, or one whose Building line may be a dead session's, and the lock
- * absent, released, or held by a pid that is dead or unknown (a lock with no
- * pid is judged by the sessions, in `canStart`). Then a marker created
- * exclusively, its stale one reclaimed under a guard, so two hooks at one
- * moment start one executor, and `start` with its bounds ("Starts are
- * bounded"). The line `start` returns when it started one, else "": a refusal
- * or a deferral is said by `plans`, not at every stop.
+ * hook, a retired executor's, and the end timer start one when a plan is free
+ * and so is an executor, one listed with no process among the free. A cheap
+ * gate first, no sessions read: the project found and not compact, the queue
+ * not paused, a ready or handed plan on disk, or one whose Building line may
+ * be a dead session's, and, with one executor, its lock absent, released, or
+ * held by a pid that is dead or unknown (a lock with no pid is judged by the
+ * sessions, in `canStart`; with several executors an idle one may hold its
+ * lock, so `start` reads the sessions). Then a marker created exclusively, its
+ * stale one reclaimed under a guard, so two hooks at one moment start one
+ * executor, and `start` with its bounds ("Starts are bounded"). The line
+ * `start` returns when it started one, else "": a refusal or a deferral is
+ * said by `plans`, not at every stop.
  */
 function startOnReady({ now = Date.now(), alive = pidAlive } = {}) {
   if (!proj().found || proj().form === "compact" || pausedSince()) return "";
@@ -7629,6 +7714,20 @@ function rereadPlans(gone, live, before, lately = []) {
   return withAsking(plans.sort(queueOrder), live);
 }
 
+/**
+ * **One start, for `start`**: the plan, the brief or the chat it is for,
+ * whether it may (`canStart`, every limit on starts), and the launch; the line
+ * it says either way. With no path an executor takes the first plan free for
+ * it, in the lowest free number, and a planner the oldest brief free. **Work
+ * goes to a chat already alive when one has room**: a plan to an idle executor
+ * by the message the line gives; a brief, whoever runs the command, to a
+ * planner under its ceiling for it with no question open, by message when it
+ * is idle and at its next stop when it is busy, the brief leased to it for
+ * thirty minutes (`lease`). A fresh session takes the next number and holds
+ * its name until the start is logged (`holdName`, decisions.md#session-names);
+ * the brief it is started on is leased to it from then (`leaseStart`), and a
+ * timer set with the lease starts another planner if it is never taken.
+ */
 function startHere(
   paths,
   {
@@ -9045,6 +9144,9 @@ function appendLines(file, text, lines) {
  * --bg` hands the chat to a process started before the launch, with the
  * daemon's environment, which is why a tracked one refuses the start: the
  * worktree would start dirty. The path, or the refusal's line.
+ *
+ * A carried file changed in the checkout after its last copy is copied again,
+ * at every start of an executor in that worktree.
  */
 function ensureTree(n) {
   // Git's paths, with `/` on every system.
@@ -9138,6 +9240,11 @@ function ensureTree(n) {
  * path for the checkout's copy. A folder gives its files git does not ignore
  * in the checkout; a file named outright that git ignores, or that is missing,
  * stages nothing. `{ said, status }`.
+ *
+ * First it closes the record of each plan named (`closeRecord`), of every one
+ * or of none; a refused one stages nothing. Where `plans/` is not kept in git
+ * that is all it does. In the middle of a rebase the record is staged as it
+ * reads, and the line says it is still to be closed.
  */
 function addCommand(args = [], { cwd = process.cwd() } = {}) {
   if (!proj().found) return { said: NO_PROJECT, status: 1 };
@@ -10219,6 +10326,9 @@ function pullChecks({ brought = false, only = null } = {}) {
  * }`, `out` null when both failed and `why` the first failure's reason. Eight
  * seconds each, so both fit the Stop hook's ninety in hooks.json with the
  * rest of the hook.
+ *
+ * A read both are refused is kept as the seen file's `checksUnread`, which
+ * `plans` says with what the token needs.
  */
 function checksRead(args) {
   const person = ghAsk(args, 8000);
@@ -11562,6 +11672,11 @@ function stagedRecord(tree) {
  * failed}`: the plans handed, to start first, but one stuck by its
  * hand-overs, which an executor's stop sends to the assistant (Codex C6);
  * and the words for a section that could not be written, "" when all were.
+ *
+ * Nothing is committed for the session. Only once the section is written is
+ * the next executor started, in that worktree and on that plan. With a section
+ * that could not be written the session is not retired and nothing is started:
+ * it is told to write the section itself, and a later stop retires it.
  */
 function handOverHeld(plans, sessionId, input, why, live = null) {
   const holds = (text, state) =>
@@ -11702,12 +11817,6 @@ function firstDropped(input) {
   return `${path} is first (${firstWords({ first }).replace(/^first /, "")}): keep its line, ${line}, above the first ## section. Only ${owner()}'s word takes it out: plans first --undo ${path}.`;
 }
 
-/**
- * **The executor's tool hook refuses a Building line on a plan still asking**
- * (decisions.md#asked-once): an Edit, Write or MultiEdit to a plan whose new
- * text adds a Building line, while `askingIn` holds the plan. The live
- * sessions are read only then, so every other edit costs nothing.
- */
 /** The refusal of a second plan to a session building one. */
 function oneAtATime(path, other) {
   return `${path} is not taken: this session is building ${other}, and an executor builds one plan at a time.`;
@@ -11746,6 +11855,19 @@ function takenWords(path, plans, live, sessionId) {
     : "";
 }
 
+/**
+ * **The executor's tool hook refuses a Building line written out of turn**: an
+ * Edit, Write or MultiEdit whose new text adds a line that takes the plan, a
+ * Building line or a Resumed heading. Refused on a plan stopped for a change,
+ * dropped, planned and not Ready, held as a twin, not handed on or still
+ * asking (`heldFromBuilding`, decisions.md#asked-once); while a free ready
+ * plan put first is ahead of it, one still asking not counted (`firstAhead`,
+ * decisions.md#plan-put-first); and on one built already, being built or
+ * claimed by another session, or waiting on another plan (`takenWords`,
+ * decisions.md#plan-waits-on). The words of the refusal, "" when the line may
+ * stand. The live sessions are read only when such a line is added, so every
+ * other edit costs nothing.
+ */
 function buildingRefusal(input, statePath) {
   if (!["Edit", "Write", "MultiEdit"].includes(input.tool_name)) return "";
   const path = planPath(input.tool_input?.file_path);
@@ -11878,6 +12000,10 @@ export function appLine(lacks) {
  * while the listener's record says it lacks something; said again only when
  * what it lacks changes. As `sayAgent` says its line; any failure says
  * nothing.
+ *
+ * `plans`' webhook line says it for as long as it holds, and the listener
+ * reads every five minutes what GitHub does not send, until GitHub sends all
+ * of it.
  */
 function sayApp(input) {
   try {
@@ -11987,6 +12113,10 @@ const QUEUE_CHECK = "Queue check, for the assistant:";
  * waiting; `faults` what the owner is told: a building plan whose executor is
  * not running, a start deferred, a note from GitHub waiting unhandled over
  * ten minutes.
+ *
+ * Two faults more: a short plan written thirty minutes ago or more that nobody
+ * handed on, and the open assistant chat held half an hour by a question with
+ * a message waiting behind it (`stuck`, its row).
  */
 function workState({ plans = null, live = liveSessions(), deferred = null } = {}) {
   const read = withAsking(plans || readPlans(join(root, "plans"), liveIds(live)), live);
@@ -12075,6 +12205,10 @@ function armCheck(at = Date.now() + CHECK_EVERY) {
  * and the open assistant chat's next stop arms one. With work under way the
  * next is armed first, then a fault is sent to the open chat through `relay`;
  * with no chat or no address nothing is sent, and the next check tries.
+ *
+ * A chat held by a question, and one gone cold, is replaced by a fresh one
+ * opened on the fault. With none opened, the cold chat is sent it, and the
+ * held one is tried again at the next check.
  */
 function queueCheck(at) {
   if (readJson(files.assistantCheck())?.at !== at) return;
@@ -12274,6 +12408,10 @@ function earlierOf(sessionId, live, record = readJson(files.assistant())) {
  * **The open chat, when `sessionId` is another chat of the assistant's
  * name** (decisions.md#one-chat): as `earlierOf`, for a row of any kind,
  * so a chat he opened by hand sends on a worker's message too.
+ *
+ * Such a chat the queue started is stopped once idle, or at once when its
+ * question was handed to the open chat; one he opened by hand is left running,
+ * and is the open chat again when he writes in it.
  */
 function openFor(sessionId, live, record = readJson(files.assistant())) {
   if (!record?.sessionId || !live || sameSession(record.sessionId, sessionId)) return null;
@@ -13577,6 +13715,10 @@ export function webhookLine(record = webhookAlive(), last = readJson(files.webho
  * a pull request reaches the assistant by it (decisions.md#github-webhook),
  * when none is alive, a detached `plans webhook --serve`. `plans start` and
  * the session's start call it; it says nothing.
+ *
+ * A live listener that an older copy of the plugin started is replaced by the
+ * first start that finds it. `plans` says when the listener last heard GitHub,
+ * and when none listens.
  */
 async function armWebhook(env = process.env) {
   if (!proj().found || proj().land !== "pull-request" || !secret("WORKFLOW_WEBHOOK_SECRET", env))
@@ -14700,6 +14842,10 @@ function dailyNow() {
  * the latest instant of that time of day at or before `now`, built by the
  * calendar so a clock change keeps the hour; `next` is `now` when due, else
  * the same time a calendar day after `last`. Never given, it is due at once.
+ *
+ * So a time that passed while the machine was off, the queue was paused or no
+ * chat could be reached is made up once, at the next chat's start, `plans` or
+ * start, however many days went by.
  */
 export function dailyDue({ now, given = 0, minutes }) {
   const day = new Date(now);
@@ -15733,6 +15879,10 @@ export function readBudget({ inbox = false } = {}) {
  * comments, the queue's own open pull requests' comments and reviews, and
  * the pull requests merged since; then the inbox's own deliveries; all
  * through `githubEvents`.
+ *
+ * **It does not move its line past what it missed**: a list GitHub would not
+ * give is said by its name and reason, here and in `plans` until a read gets
+ * every list, and the time the next read begins from stays where it was.
  */
 async function githubRead({
   budget,
@@ -17333,6 +17483,9 @@ function dropOwn(path) {
  * `plans hold <name> [--wait <minutes>] -- <command>`: the command's exit
  * code, 75 when no slot came free in the wait, 2 for a line it cannot read.
  * The queue's own lines go to stderr, so the command's output is its own.
+ *
+ * The command waits its turn, oldest first, for as long as `--wait` says; the
+ * slot is freed when the command ends or this process dies.
  */
 async function holdCommand(args) {
   const dash = args.indexOf("--");

@@ -44,8 +44,8 @@
     "repo": "plugin",
     "kind": "code",
     "prompt": "Which function turns a glob from the project file's ui list into a regular expression, and in which file is it defined?",
-    "expect": ["\\bglobToRegExp\\b", "turn-audit\\.mjs"],
-    "oracle": "globToRegExp, defined in plugins/workflow/scripts/turn-audit.mjs"
+    "expect": ["\\bglobToRegExp\\b", "project\\.mjs"],
+    "oracle": "globToRegExp, defined in plugins/workflow/scripts/project.mjs"
   },
   {
     "id": "plugin-docs-1",

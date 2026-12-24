@@ -56,12 +56,7 @@ import {
   sessionAgent,
   starter,
 } from "../plugins/workflow/scripts/project.mjs";
-import {
-  agentsChoice,
-  globToRegExp,
-  reasonFor,
-  untiered,
-} from "../plugins/workflow/scripts/turn-audit.mjs";
+import { agentsChoice, untiered } from "../plugins/workflow/scripts/catalogue.mjs";
 import { endLeftovers } from "./global-setup";
 
 // The end timer and the stops are recorded here, so no hook a test runs
@@ -1071,55 +1066,6 @@ describe("the plugin's queue in any project", () => {
   });
 });
 
-describe("the turn audit's UI rule", () => {
-  const ui = ["apps/*/src/{components,app}/**"].map(globToRegExp);
-  it("asks for the catalogue only when the project names the paths and the catalogue", () => {
-    const changed = ["apps/web/src/components/Button.tsx"];
-    expect(reasonFor(changed, "x", "", { ui, catalogue: "docs/patterns" })).toContain(
-      "nothing under docs/patterns did",
-    );
-    expect(reasonFor(changed, "x", "", { ui, catalogue: "" })).toBe("");
-    expect(reasonFor(changed, "x", "", {})).toBe("");
-    expect(
-      reasonFor([...changed, "docs/patterns/buttons.md"], "x", "", {
-        ui,
-        catalogue: "docs/patterns",
-      }),
-    ).not.toContain("a user sees");
-  });
-});
-
-describe("the turn audit's readers", () => {
-  it("never judges the planner or the assistant, by a scoped name or a bare one", () => {
-    const root = dir("audit-");
-    execFileSync("git", ["init", "-q"], { cwd: root });
-    mkdirSync(join(root, ".claude"));
-    writeFileSync(join(root, ".claude", "workflow.md"), "---\nname: A\nbranch: test\n---\n");
-    const audit = join(scripts, "turn-audit.mjs");
-    for (const agent_type of ["workflow:planner", "planner", "workflow:assistant"]) {
-      const session_id = `reader-${agent_type.replace(":", "-")}-${process.pid}`;
-      const env = { ...process.env, CLAUDE_PROJECT_DIR: root };
-      const run = (mode: string, input: object) =>
-        execFileSync("node", [audit, mode], {
-          input: JSON.stringify(input),
-          encoding: "utf8",
-          env,
-        });
-      run("prompt", { session_id, agent_type, prompt: "Plan it." });
-      for (const file of ["a.md", "b/c.md"]) {
-        mkdirSync(join(root, file, ".."), { recursive: true });
-        writeFileSync(join(root, file), "x\n");
-        run("tool", {
-          session_id,
-          tool_name: "Write",
-          tool_input: { file_path: join(root, file) },
-        });
-      }
-      expect(run("stop", { session_id, agent_type })).toBe("");
-    }
-  });
-});
-
 describe("the status line's copy", () => {
   it("copies itself into the data directory once, and again when it changes", () => {
     const target = dir("data-");
@@ -1362,6 +1308,19 @@ describe("the two forms", () => {
       existsSync(new URL("../plugins/workflow/skills/design-research/SKILL.md", import.meta.url)),
     ).toBe(true);
   });
+
+  // plans/one-reply-a-turn.md: a turn ends with one reply, which says a decision in plain words.
+  it("has the maker say a recorded decision in plain words, and no doc asks for a decisions line", () => {
+    const top = new URL("../", import.meta.url).pathname;
+    const maker = readFileSync(join(top, "plugins/workflow/agents/maker.md"), "utf8");
+    expect(maker.replace(/\s+/g, " ")).toContain("a decision recorded in the catalogue this turn");
+    const files = readdirSync(join(top, "plugins"), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name));
+    expect(files.length).toBeGreaterThan(30);
+    for (const file of [...files, join(top, "README.md"), join(top, "INSTALL.md")])
+      expect(readFileSync(file, "utf8").includes("decisions: none"), file).toBe(false);
+  });
 });
 
 describe("every string rests on what produced it", () => {
@@ -1385,19 +1344,6 @@ describe("every string rests on what produced it", () => {
     expect(readFileSync(join(plugin, "agents", "maker.md"), "utf8")).toContain(
       "a new screen or flow is asked about",
     );
-  });
-
-  it("the audit's tier hint offers the tiers that stand, never the retired agent's choice", () => {
-    const hint = reasonFor(["docs/patterns/a.md"], "", "", {
-      catalogue: "docs/patterns",
-      texts: { "docs/patterns/a.md": "- **No tier.**\n" },
-      day: "27 October",
-      who: "Javi",
-    });
-    expect(hint).toContain(
-      "(Javi, 27 October), (as GitHub does, 27 October) or (per <source>, 27 October).",
-    );
-    expect(hint).not.toContain("the agent's choice");
   });
 });
 
@@ -1432,14 +1378,13 @@ describe("the handbook holds every rule the plugin cites", () => {
     "Before the push",
     "Briefs are queued like plans",
     "Handed to the assistant",
-    "The audit's checks",
     "The catalogue is the record",
     "The checkout is for reading",
+    "What an agent must hear about the catalogue is said at the edit",
     "What he writes in a worker's chat is passed on",
     "The group's message",
     "The plans account for the queue's commits",
     "The tier says who may change a rule",
-    "The turn audit",
     "Which session a topic goes to",
     "While working",
     "`land: pull-request` lands by pull request",
@@ -1754,7 +1699,7 @@ describe("a message for another person only when the owner asks", () => {
   });
 });
 
-describe("the audit's tier check", () => {
+describe("the catalogue's tier check", () => {
   it("finds a rule without its tier and passes one with each of the three", () => {
     const text = `# Buttons
 
@@ -1773,57 +1718,6 @@ describe("the audit's tier check", () => {
     expect(
       untiered("- **A rule.** (Mary Jane, 27 October)\n- **Another.** (José, 2 May)\n"),
     ).toEqual([]);
-  });
-
-  it("checks the README's rules, not its prose, and suggests a tier the check accepts", () => {
-    const rule = {
-      catalogue: "docs/patterns",
-      texts: {
-        "docs/patterns/README.md":
-          "# Patterns\n\nThe rules for everywhere.\n\n| File | Governs |\n| --- | --- |\n| a.md | buttons |\n\n- **Bare.**\n",
-        "docs/patterns/a.md": "- **No tier.**\n",
-      },
-      day: "27 October",
-    };
-    expect(reasonFor(["docs/patterns/README.md"], "", "", rule)).toContain(
-      'docs/patterns/README.md has 1 rule without a tier and date: "**Bare.**"',
-    );
-    const prose = { ...rule, texts: { "docs/patterns/README.md": "# Patterns\n\nProse only.\n" } };
-    expect(reasonFor(["docs/patterns/README.md"], "", "", prose)).toBe("");
-    expect(reasonFor(["docs/patterns/a.md"], "", "", { ...rule, who: "the owner" })).toContain(
-      "(<a person's name>, 27 October)",
-    );
-    expect(reasonFor(["docs/patterns/a.md"], "", "", { ...rule, who: "Javi" })).toContain(
-      "(Javi, 27 October)",
-    );
-  });
-
-  it("refuses a stop once when a catalogue file changed with an untiered rule", () => {
-    const root = dir("tiers-");
-    execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
-    mkdirSync(join(root, ".claude"));
-    mkdirSync(join(root, "docs", "patterns"), { recursive: true });
-    writeFileSync(
-      join(root, ".claude", "workflow.md"),
-      '---\nname: Tiers\nui:\n  - "src/**"\ncatalogue: docs/patterns\n---\n',
-    );
-    const audit = join(scripts, "turn-audit.mjs");
-    const run = (mode: string, input: object) =>
-      execFileSync("node", [audit, mode], {
-        input: JSON.stringify(input),
-        encoding: "utf8",
-        env: { ...process.env, CLAUDE_PROJECT_DIR: root, CLAUDE_PLUGIN_OPTION_OWNER: "Javi" },
-      });
-    const id = `tiers-${process.pid}`;
-    run("prompt", { session_id: id, prompt: "Record the rule" });
-    const file = join(root, "docs", "patterns", "buttons.md");
-    writeFileSync(file, "# Buttons\n\n- **A button with no tier.**\n");
-    run("tool", { session_id: id, tool_name: "Write", tool_input: { file_path: file } });
-    const first = run("stop", { session_id: id, stop_hook_active: false });
-    expect(JSON.parse(first).reason).toContain(
-      'docs/patterns/buttons.md has 1 rule without a tier and date: "**A button with no tier.**". Every rule ends with who it rests on and when: (Javi,',
-    );
-    expect(run("stop", { session_id: id, stop_hook_active: true })).toBe("");
   });
 });
 
@@ -2193,59 +2087,6 @@ describe("the catalogue follow-up", () => {
     // The several-value flags come first, so the owner's words follow a flag of one value.
     expect(out.indexOf('"--agent"')).toBeGreaterThan(out.lastIndexOf('"--add-dir"'));
     expect(out.trim().endsWith('"Change slide 3"')).toBe(true);
-  });
-
-  it("refuses a turn that called a writing tool and recorded nothing, once, and passes decisions: none", () => {
-    const root = dir("calls-");
-    execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
-    mkdirSync(join(root, ".claude"));
-    mkdirSync(join(root, "decisions"));
-    writeFileSync(
-      join(root, ".claude", "workflow.md"),
-      '---\nname: Calls\ncatalogue: decisions\ntools:\n  - "mcp__p__ppt_set_.*"\n---\n',
-    );
-    const audit = join(scripts, "turn-audit.mjs");
-    const run = (mode: string, input: object) =>
-      execFileSync("node", [audit, mode], {
-        input: JSON.stringify(input),
-        encoding: "utf8",
-        env: { ...process.env, CLAUDE_PROJECT_DIR: root },
-      });
-    const turn = (id: string, last: string) => {
-      run("prompt", { session_id: id, prompt: "Make the title bigger" });
-      run("tool", { session_id: id, tool_name: "mcp__p__ppt_set_text", tool_input: {} });
-      run("tool", { session_id: id, tool_name: "mcp__p__ppt_get_slide", tool_input: {} });
-      return run("stop", { session_id: id, stop_hook_active: false, last_assistant_message: last });
-    };
-    const first = turn(`calls-a-${process.pid}`, "Done.");
-    expect(JSON.parse(first).reason).toBe(
-      "1 call to mcp__p__ppt_set_text was made, and nothing under decisions did. Add or update the entry in decisions in this turn, as the Decisions rules say, or say why not in your final message with the line: decisions: none (why). A free detail, one nobody decided for a reason, gets no entry: decisions: none (free: <the rule it follows>).",
-    );
-    expect(run("stop", { session_id: `calls-a-${process.pid}`, stop_hook_active: true })).toBe("");
-    expect(turn(`calls-b-${process.pid}`, "decisions: none (a bug)")).toBe("");
-    expect(turn(`calls-c-${process.pid}`, "decisions: none (free: tooltips are short)")).toBe("");
-  });
-
-  it("audits a writing call in a project with no git", () => {
-    const root = dir("nogit-");
-    mkdirSync(join(root, ".claude"));
-    writeFileSync(
-      join(root, ".claude", "workflow.md"),
-      '---\nname: NoGit\nform: compact\ncatalogue: decisions.md\ntools:\n  - "mcp__p__ppt_set_.*"\n---\n',
-    );
-    const audit = join(scripts, "turn-audit.mjs");
-    const run = (mode: string, input: object) =>
-      execFileSync("node", [audit, mode], {
-        input: JSON.stringify(input),
-        encoding: "utf8",
-        env: { ...process.env, CLAUDE_PROJECT_DIR: root },
-      });
-    const id = `nogit-${process.pid}`;
-    run("prompt", { session_id: id, prompt: "Bigger title" });
-    run("tool", { session_id: id, tool_name: "mcp__p__ppt_set_text", tool_input: {} });
-    expect(run("stop", { session_id: id, stop_hook_active: false })).toContain(
-      "1 call to mcp__p__ppt_set_text was made",
-    );
   });
 });
 
@@ -3855,6 +3696,87 @@ describe("the hooks manifest", () => {
     manifest.hooks[event]
       .filter((entry: { matcher?: string }) => entry.matcher === matcher)
       .flatMap((entry: { hooks: { command: string }[] }) => entry.hooks.map((h) => h.command));
+
+  // plans/one-reply-a-turn.md: the audit's three hooks are gone and none took their place.
+  it("starts three processes at a prompt and at an edit, two at a shell command and at an MCP call, one at a stop", () => {
+    type Entry = { matcher?: string; hooks: { command: string }[] };
+    const started = (tool: string) =>
+      [...manifest.hooks.PreToolUse, ...manifest.hooks.PostToolUse]
+        .filter(({ matcher }: Entry) => new RegExp(`^(?:${matcher})$`).test(tool))
+        .flatMap((entry: Entry) => entry.hooks).length;
+    const tools = ["Edit", "Write", "MultiEdit", "Bash", "NotebookEdit", "mcp__x__y", "Read"];
+    expect(Object.fromEntries(tools.map((tool) => [tool, started(tool)]))).toEqual({
+      Edit: 3,
+      Write: 3,
+      MultiEdit: 3,
+      Bash: 2,
+      NotebookEdit: 1,
+      mcp__x__y: 2,
+      Read: 1,
+    });
+    expect(commands("UserPromptSubmit")).toHaveLength(3);
+    expect(commands("Stop")).toEqual(['node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-queue.mjs" stop']);
+  });
+
+  it("When a maker's turn changed several files, one of them a user sees, then no Stop hook says anything", () => {
+    const root = dir("one-reply-");
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    mkdirSync(join(root, ".claude"));
+    mkdirSync(join(root, "docs"));
+    mkdirSync(join(root, "src"));
+    writeFileSync(
+      join(root, ".claude", "workflow.md"),
+      '---\nname: One\nform: compact\nui:\n  - "src/**"\ncatalogue: docs/decisions.md\n---\n',
+    );
+    writeFileSync(join(root, "docs", "decisions.md"), "- `a` **One.** (Javi, 24 December)\n");
+    const env = {
+      ...process.env,
+      CLAUDE_PROJECT_DIR: root,
+      CLAUDE_PLUGIN_ROOT: new URL("../plugins/workflow", import.meta.url).pathname,
+      WORKFLOW_DATA: dir("one-reply-data-"),
+      WORKFLOW_LIVE: "[]",
+    };
+    const input = {
+      session_id: `one-reply-${process.pid}`,
+      agent_type: "workflow:maker",
+      cwd: root,
+    };
+    const hook = (command: string, more: object) =>
+      execFileSync("sh", ["-c", command], {
+        cwd: root,
+        env,
+        encoding: "utf8",
+        input: JSON.stringify({ ...input, ...more }),
+      });
+    for (const command of commands("UserPromptSubmit"))
+      hook(command, { hook_event_name: "UserPromptSubmit", prompt: "Rename the button" });
+    const wrote = manifest.hooks.PostToolUse.filter(({ matcher }: { matcher: string }) =>
+      new RegExp(`^(?:${matcher})$`).test("Write"),
+    ).flatMap((entry: { hooks: { command: string }[] }) => entry.hooks.map((h) => h.command));
+    for (const [file, content] of [
+      ["src/Button.tsx", "export const Button = () => <b>Save</b>;\n"],
+      ["notes.md", "Renamed.\n"],
+    ]) {
+      const file_path = join(root, file);
+      writeFileSync(file_path, content);
+      for (const command of wrote)
+        hook(command, {
+          hook_event_name: "PostToolUse",
+          tool_name: "Write",
+          tool_input: { file_path, content },
+        });
+    }
+    const stops = commands("Stop");
+    expect(stops.length).toBeGreaterThan(0);
+    for (const command of stops)
+      expect(
+        hook(command, {
+          hook_event_name: "Stop",
+          stop_hook_active: false,
+          last_assistant_message: "The button says Save.",
+        }),
+      ).toBe("");
+  });
 
   it("checks every question to the owner, and resets the count at each prompt", () => {
     expect(commands("PreToolUse", "AskUserQuestion")).toEqual([

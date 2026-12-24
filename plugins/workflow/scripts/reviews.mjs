@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
-import { globToRegExp } from "./turn-audit.mjs";
+import { globToRegExp } from "./project.mjs";
 
 /**
  * The most lines, added and deleted together, a small build changes. Measured
@@ -54,7 +54,7 @@ export function changesWords(planText) {
   return rule > 0 && lines.slice(rule + 1).some((line) => line.startsWith("|"));
 }
 
-/** Whether a glob of `globs` matches `path`, as the turn audit reads `ui`. */
+/** Whether a glob of `globs` matches `path`, as the edit-time hook reads `ui`. */
 const matched = (globs, path) => globs.some((glob) => globToRegExp(glob).test(path));
 
 /**

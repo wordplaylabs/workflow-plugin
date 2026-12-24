@@ -887,7 +887,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   bold list item with its tier and date, read there and nowhere else.**
   (Javi, 27 October) What is not there was not decided, as far as the
   next agent can tell; one place to read a tier means one reader for the
-  audit, the hook and the lint. An entry is rewritten when its rule
+  hook and the lint. An entry is rewritten when its rule
   changes (Javi, 24 November): in a month the plugin's own catalogue had
   grown to 61 KB, a quarter of it dated notes telling how each fix was
   reached, which no agent needs to follow the rule.
@@ -960,9 +960,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/sizes-and-decisions.md.
 - `recognized-three-places` **A decision is recognized in a plan's
   Decided section, an edit under `ui` and the chat.** (Javi, 27 October)
-  The audit cannot read the chat, so it watches the effect: a turn that
-  changed what a person sees and recorded nothing is asked once.
-  plans/sizes-and-decisions.md.
+  No hook can read the chat, so the edit is where a script can speak:
+  before an edit under `ui` the edit-time hook shows the entries that
+  cover it or, when it draws a control, says that none does and what
+  then gets an entry.
+  plans/sizes-and-decisions.md, plans/one-reply-a-turn.md.
 - `found-three-ways` **A decision is found again by the everywhere rules
   loaded always, the edit-time hook and the `design-research` skill.**
   (Javi, 27 October) A rule the agent never sees before the edit is a
@@ -973,12 +975,28 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   keywords never reach is one the executor breaks, bounded as every loop
   over model calls is. plans/sizes-and-decisions.md,
   plans/catalogue-hook-and-audit.md, plans/catch-inconsistent-ui-at-build.md.
-- `audit-checks` **The audit's checks are refused once each, and the
-  second stop passes.** (Javi, 27 October) A check that refuses forever
-  loops; once is enough to make the agent look. A catalogue counts as
-  written to only when an entry was added, changed or removed, since a
-  frontmatter or prose line is no decision. plans/sizes-and-decisions.md,
-  plans/log-only-decisions-with-a-reason.md, plans/catalogue-hook-and-audit.md.
+- `said-at-the-edit` **What an agent must hear about the catalogue is
+  said at the edit, beside the tool's result, and no check at a turn's
+  end asks for a second reply.** (Javi, 24 December) Each refusal of a
+  stop made the chat write a second message, which the owner scrolled
+  past to find the first. The assistant counted, in one machine's chat
+  logs from November to 24 December, 1,339 refusals: 1,328 answered
+  with words alone, 8 with another edit, 2 with a revert and 1 with a
+  catalogue entry, in about 970,000 characters of second replies.
+  Claude Code adds a hook's `additionalContext` beside the tool's
+  result and shows it as no chat message, and a fault is cheapest to
+  fix where it is written. Only what the edit itself writes is named,
+  so no session is pushed to sort an entry it did not write; the hook
+  that runs before the edit says it, so an edit starts no process
+  more. A build's reviews look for changes outside its plan, and a
+  maker's diff is read by `/code-review`.
+  code.claude.com/docs/en/hooks. plans/one-reply-a-turn.md.
+  - ~~The turn audit asks once per turn why each file was needed and
+    where the decision went.~~ (Javi, 27 October; retired 24 December,
+    its answers being words in a second reply)
+  - ~~The audit's checks are refused once each, and the second stop
+    passes.~~ (Javi, 27 October; retired 24 December, a rule's faults
+    said at the edit in their place)
 
 ## The queue
 
@@ -2581,13 +2599,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   sjsu.edu/faculty/gerstman/StatPrimer/stratified.PDF.
   plans/workflow-tuned-from-all-projects.md,
   plans/numbers-alone-says-past-limit.md.
-- `turn-audit` **The turn audit asks once per turn why each file was
-  needed and where the decision went.** (Javi, 27 October) A turn that
-  changed what a person sees and recorded nothing is how a catalogue
-  falls behind. A turn a background task's notification starts is judged
-  against the owner's last request, not the notification (Javi, 3
-  December). plans/sizes-and-decisions.md,
-  plans/turn-audit-skips-task-notifications.md.
 
 ## Changing the workflow
 

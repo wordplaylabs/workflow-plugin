@@ -431,6 +431,7 @@ export function lockHeldByOther(
   sessionId: string,
   alive?: (pid?: number | null) => boolean,
 ): boolean;
+export function shellWrites(command: string): boolean;
 export function allowedWhileLocked(command: string): boolean;
 export function decideStop(facts: {
   waiting?: Waiting[];

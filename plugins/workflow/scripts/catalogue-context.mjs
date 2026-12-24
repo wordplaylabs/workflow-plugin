@@ -35,8 +35,15 @@
 //
 // It prints the rules a person decided first, each once per session, and its
 // instruction once per session, then how many more there are and where.
-// Nothing blocked: the agent reads it as context. It prints nothing for a file outside the
-// project's `ui` paths, a call outside its `tools`, or nothing matching.
+// Nothing blocked: the agent reads it as context. It prints nothing of these for a file
+// outside the project's `ui` paths, a call outside its `tools`, or nothing matching.
+//
+// Before an Edit, a Write or a MultiEdit of a catalogue's own file, `ui` or
+// not, it also reads the file as the edit will leave it and says how many rules
+// the edit writes without their tier and date and how many entries at the
+// retired tier, the agent's choice, quoting the first of each (docs/workflow.md, "What an agent must hear
+// about the catalogue is said at the edit"). A fault the file held already is
+// `plans check`'s.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -48,10 +55,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, isAbsolute, join, normalize, relative, resolve } from "node:path";
-import { catalogueFiles, globToRegExp, paragraphs, tierOf } from "./turn-audit.mjs";
+import { basename, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
+import { agentsChoice, catalogueFiles, paragraphs, tierOf, untiered } from "./catalogue.mjs";
 import { data } from "./plan-queue.mjs";
-import { checkoutOf, kindOf, matches, owner, project } from "./project.mjs";
+import { checkoutOf, globToRegExp, kindOf, matches, owner, project } from "./project.mjs";
 
 const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const MAX_RULES = 8; // rules listed in full
@@ -120,9 +127,9 @@ function readCatalogue(locations) {
       const sectionAt = (index) => sections[index] || "";
       const entries = [];
       // Each rule as its first paragraph, its continuation lines joined, so a
-      // rule whose bold text wraps is read as the audit reads it.
+      // rule whose bold text wraps is read as `plans check` reads it.
       for (const { item, line } of paragraphs(text)) {
-        // An entry is a rule with its tier, read as the audit reads it.
+        // An entry is a rule with its tier, read as `plans check` reads it.
         const m = tierOf(item);
         if (m)
           entries.push({
@@ -323,7 +330,7 @@ function nothingCovers(catalogue, who, executor) {
     : "a new screen or flow is asked about first, by the skill";
   return [
     `No recorded design decision covers what you are writing here (nothing in ${catalogue} matches this file, its name, or the text).`,
-    `It is free unless it carries a decision. Did ${who} say how it should work and look? Then it is their call: build it and record it under their name. A control, flow or string people know from a product is looked up (the design-research skill: name the product, match the nearest pattern this project has, keep its look) and recorded as that product's; ${newScreen}. Anything else, a tooltip's words, an icon among a set, spacing, a line kept or cut, is free: build it by the catalogue's everywhere rules and the nearest pattern, record nothing, ask nothing, and end the turn with the line decisions: none (free: <the rule it follows>).`,
+    `It is free unless it carries a decision. Did ${who} say how it should work and look? Then it is their call: build it and record it under their name. A control, flow or string people know from a product is looked up (the design-research skill: name the product, match the nearest pattern this project has, keep its look) and recorded as that product's; ${newScreen}. Anything else, a tooltip's words, an icon among a set, spacing, a line kept or cut, is free: build it by the catalogue's everywhere rules and the nearest pattern, record nothing, ask nothing.`,
   ].join("\n");
 }
 
@@ -339,6 +346,64 @@ export function stem(signalSource) {
     .replace(/^[<\\]+/, "")
     .replace(/[^\w].*$/, "");
   return word.length > 5 ? word.slice(0, 5) : word;
+}
+
+/**
+ * The text an Edit, a Write or a MultiEdit leaves in a file that holds
+ * `before`, or null when an edit's old text is not there, or is there more
+ * than once with no `replace_all`: that call fails, so nothing is said of it.
+ */
+export function afterCall(before, name, args) {
+  if (name === "Write") return args.content ?? "";
+  let text = before;
+  for (const edit of name === "MultiEdit" ? args.edits || [] : [args]) {
+    const { old_string: old = "", new_string: next = "", replace_all: all } = edit;
+    const found = old ? text.split(old).length - 1 : Number(!text);
+    if (!found || (found > 1 && !all)) return null;
+    // By a function, so a `$` in the new text is not read as a pattern.
+    if (!old) text = next;
+    else text = all ? text.replaceAll(old, () => next) : text.replace(old, () => next);
+  }
+  return text;
+}
+
+/** Today as a catalogue entry writes it: "27 October". */
+function entryDay(now = new Date()) {
+  return now.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+}
+
+/** What a rule is known by across an edit of its words: its id, else its bold statement. */
+const ruleKey = (rule) => /^(?:`[\w.-]+`|\*\*(?:[^*]|\*(?!\*))+\*\*)/.exec(rule)?.[0] ?? rule;
+
+/**
+ * **What an agent must hear about the catalogue is said at the edit**
+ * (decisions.md#said-at-the-edit): the rules without a tier and date, and the
+ * entries at the agent's choice, that `after` holds and `before` did not (a
+ * rule whose body alone was reworded is the same rule), so no session is pushed to sort an entry it did not write; "" for none.
+ */
+export function faultsNote(file, before, after, { who = "the owner", day = entryDay() } = {}) {
+  const written = (read) => {
+    const held = new Set(read(before).map(ruleKey));
+    return read(after).filter((rule) => !held.has(ruleKey(rule)));
+  };
+  const short = (rule) => (rule.length > 80 ? `${rule.slice(0, 77)}...` : rule);
+  const notes = [];
+  const bare = written(untiered);
+  if (bare.length) {
+    // The name the tier suggests is one the check accepts.
+    const person = /^\p{Lu}[\p{L}'-]+(?: \p{Lu}[\p{L}'-]+)*$/u.test(who)
+      ? who
+      : "<a person's name>";
+    notes.push(
+      `This edit writes ${bare.length} rule${bare.length === 1 ? "" : "s"} without a tier and date into ${file}: "${short(bare[0])}". Every rule ends with who it rests on and when: (${person}, ${day}), (as GitHub does, ${day}) or (per <source>, ${day}).`,
+    );
+  }
+  const retired = written(agentsChoice);
+  if (retired.length)
+    notes.push(
+      `This edit writes ${retired.length} entr${retired.length === 1 ? "y" : "ies"} at the agent's choice into ${file}: "${short(retired[0])}". The catalogue holds only well-formed opinions, a person's call or a product or source followed; a detail nobody decided is free, changed on sight and not recorded. Take the entry out, or tier it by what it followed (as <product> does, per <source>, observed in <x>).`,
+    );
+  return notes.join("\n\n");
 }
 
 /** Every string value of a tool call's input, joined by newlines, as the matching text. */
@@ -394,7 +459,7 @@ function contextFor(
   // Files found by the text's signals or by path come first, then those
   // whose rules name the file; the project's before the inherited at the
   // same rank; the rules listed follow the same order. **One list, in the
-  // project file** (decisions.md#audit-checks): the project's own
+  // project file** (decisions.md#found-three-ways): the project's own
   // catalogue, when it is one `.md` file with no `paths`, governs every
   // `ui` path, which `rel` is already inside by here; a directory's files
   // are found by their own `paths`.
@@ -467,7 +532,7 @@ function contextFor(
   return lines.join("\n");
 }
 
-/** The entries this session has been shown in full, in the OS temp directory as the audit keeps its state; none without a session. */
+/** The entries this session has been shown in full, in the OS temp directory; none without a session. */
 function shownPath(sessionId) {
   return sessionId ? join(tmpdir(), `workflow-catalogue-${sessionId}.json`) : "";
 }
@@ -499,6 +564,39 @@ export function locations(proj, dir = root, home = dir) {
       return false;
     }
   });
+}
+
+/**
+ * The faults an edit writes into `file` when it is a file of one of the
+ * catalogues at `places`, or of one the project file names that is not there
+ * yet, whose first file this edit may be; "" for none.
+ */
+function catalogueFaults(file, places, proj, name, args) {
+  const at = resolve(root, file);
+  if (!at.endsWith(".md")) return "";
+  const named = [proj.catalogue, ...proj.inherits].filter(Boolean);
+  const under = (path) => at === resolve(root, path) || at.startsWith(resolve(root, path) + sep);
+  if (![...places.map(({ path }) => path), ...named].some(under)) return "";
+  let before = "";
+  try {
+    // Line endings as the editing tools give them, whatever the file's.
+    before = readFileSync(at, "utf8").replaceAll("\r\n", "\n");
+  } catch {
+    // Not there yet: every rule in it is this edit's.
+  }
+  const after = afterCall(before, name, args);
+  if (after === null) return "";
+  const rel = relative(root, at).replaceAll("\\", "/");
+  return faultsNote(rel.startsWith("..") ? file : rel, before, after, { who: owner() });
+}
+
+/** Prints the context's parts that are not empty; nothing when all are. */
+function say(...parts) {
+  const additionalContext = parts.filter(Boolean).join("\n\n");
+  if (!additionalContext) return;
+  process.stdout.write(
+    JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext } }),
+  );
 }
 
 /**
@@ -556,11 +654,15 @@ function main() {
   const args = input.tool_input || {};
   let rel = "";
   let text = "";
+  let note = "";
+  let places;
   if (["Edit", "Write", "MultiEdit"].includes(input.tool_name)) {
     const file = args.file_path;
     if (!file) return;
+    places = locations(proj, root, checkoutOf(root));
+    note = catalogueFaults(file, places, proj, input.tool_name, args);
     rel = relative(root, file).replaceAll("\\", "/");
-    if (rel.startsWith("..")) return;
+    if (rel.startsWith("..")) return say(note);
     // A Write's content, an Edit's new_string, or every MultiEdit replacement.
     text =
       args.content ??
@@ -572,12 +674,13 @@ function main() {
     const name = String(input.tool_name || "");
     if (!matches(proj.tools, name)) return;
     text = flatten(args);
+    places = locations(proj, root, checkoutOf(root));
   }
   let files;
   try {
-    files = readCatalogue(locations(proj, root, checkoutOf(root)));
+    files = readCatalogue(places);
   } catch {
-    return;
+    return say(note);
   }
   const statePath = shownPath(input.session_id);
   // `{shown, calls, answers}`.
@@ -605,12 +708,7 @@ function main() {
   } catch {
     // No state: the next call shows them again, and asks again.
   }
-  if (!context) return;
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: context },
-    }),
-  );
+  say(context, note);
 }
 
 if (process.argv[1] && import.meta.url.endsWith(basename(process.argv[1]))) main();

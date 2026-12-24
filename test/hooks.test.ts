@@ -1,6 +1,6 @@
 // The design catalogue's hooks (docs/contributing.md):
-// the edit-time context and the once-per-turn audit, run as the real scripts
-// against a throwaway git repository.
+// the edit-time context, run as the real scripts against a throwaway git
+// repository.
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHmac, createVerify, generateKeyPairSync, type KeyObject } from "node:crypto";
 import {
@@ -44,16 +44,7 @@ import {
   readPool,
   weeksAdded,
 } from "../plugins/workflow/scripts/pool.mjs";
-import {
-  listToJudge,
-  recordTool,
-  shellWrites,
-  agentsChoice,
-  isSystemPrompt,
-  reasonFor,
-  treeFiles,
-  untiered,
-} from "../plugins/workflow/scripts/turn-audit.mjs";
+import { agentsChoice, untiered } from "../plugins/workflow/scripts/catalogue.mjs";
 import {
   KEEP_WARM,
   costWords,
@@ -211,6 +202,7 @@ import {
   fixesTitle,
   ownersDay,
   tokensMessage,
+  shellWrites,
 } from "../plugins/workflow/scripts/plan-queue.mjs";
 import { statusFrom } from "../plugins/workflow/scripts/statusline.mjs";
 import {
@@ -242,7 +234,6 @@ import {
 } from "../plugins/workflow/scripts/github-webhook.mjs";
 
 const here = new URL("../plugins/workflow/scripts/", import.meta.url).pathname;
-const audit = join(here, "turn-audit.mjs");
 
 // The plugin's `owner` option, as Claude Code exports it to a hook.
 process.env.CLAUDE_PLUGIN_OPTION_OWNER = "Javi";
@@ -250,15 +241,6 @@ process.env.CLAUDE_PLUGIN_OPTION_MACHINE = "lab";
 // The end timer and the stops are recorded here, so no hook a test runs
 // leaves a timer sleeping for an hour (plans/idle-chats-end.md).
 process.env.WORKFLOW_STOP_LOG = join(tmpdir(), `workflow-stops-hooks-${process.pid}.log`);
-
-/** What the session's own Write tool did, as `PostToolUse` reports it. */
-function wrote(sessionId: string, path: string) {
-  run(audit, ["tool"], {
-    session_id: sessionId,
-    tool_name: "Write",
-    tool_input: { file_path: join(repo, path) },
-  });
-}
 
 let repo: string;
 
@@ -495,281 +477,6 @@ signals:
 
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
-describe("turn-audit", () => {
-  const session = { session_id: "t1" };
-
-  it("lets a turn that changed one file stop, after it changed the catalogue too", () => {
-    run(audit, ["prompt"], { ...session, prompt: "Fix the keypad" });
-    writeFileSync(join(repo, "packages/player/src/components/Keypad.tsx"), "export {}\n");
-    writeFileSync(
-      join(repo, "docs/patterns/chat.md"),
-      "# The chat box\n\n- **Keys are big.** (Javi, 15 October)\n",
-    );
-    wrote("t1", "packages/player/src/components/Keypad.tsx");
-    wrote("t1", "docs/patterns/chat.md");
-    const out = run(audit, ["stop"], {
-      ...session,
-      stop_hook_active: false,
-      last_assistant_message: "Done.",
-    });
-    expect(JSON.parse(out).reason).toContain("changed 2 files");
-    expect(JSON.parse(out).reason).not.toContain("nothing under docs/patterns");
-  });
-
-  /**
-   * **A turn a background task's notification starts is judged against the
-   * owner's last request** (plans/turn-audit-skips-task-notifications.md).
-   */
-  const twoFiles = (id: string) => {
-    for (const path of ["packages/player/src/components/Keypad.tsx", "docs/patterns/chat.md"]) {
-      writeFileSync(join(repo, path), `// ${id} ${Date.now()}\n`);
-      wrote(id, path);
-    }
-    const out = run(audit, ["stop"], {
-      session_id: id,
-      stop_hook_active: false,
-      last_assistant_message: "Done.",
-    });
-    return JSON.parse(out).reason as string;
-  };
-
-  /** The two files `twoFiles` writes, as they were, to put back after. */
-  const restorable = () =>
-    ["docs/patterns/chat.md", "packages/player/src/components/Keypad.tsx"].map((path) =>
-      existsSync(join(repo, path)) ? readFileSync(join(repo, path), "utf8") : "",
-    );
-
-  it("a task notification keeps the owner's request", () => {
-    const [chat, keypad] = restorable();
-    try {
-      run(audit, ["prompt"], { session_id: "n1", prompt: "fix the button" });
-      run(audit, ["prompt"], {
-        session_id: "n1",
-        prompt:
-          "\n<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>",
-      });
-      const reason = twoFiles("n1");
-      expect(reason).toContain('The request was: "fix the button"');
-      expect(reason).not.toContain("task-notification");
-      expect(isSystemPrompt("  <task-notification>x")).toBe(true);
-      expect(isSystemPrompt("fix the <task-notification> parser")).toBe(false);
-    } finally {
-      writeFileSync(join(repo, "docs/patterns/chat.md"), chat);
-      writeFileSync(join(repo, "packages/player/src/components/Keypad.tsx"), keypad);
-    }
-  });
-
-  it("the turn audit keeps the owner's request at a keep-warm message", () => {
-    const [chat, keypad] = restorable();
-    try {
-      run(audit, ["prompt"], { session_id: "n3", prompt: "fix the button" });
-      run(audit, ["prompt"], {
-        session_id: "n3",
-        prompt: `Another Claude session sent a message:\n<cross-session-message from="uds:/tmp/q.sock">\n${KEEP_WARM.join("\n")}\n</cross-session-message>`,
-      });
-      const reason = twoFiles("n3");
-      expect(reason).toContain('The request was: "fix the button"');
-      expect(reason).not.toContain("Keeping this chat warm");
-      expect(isSystemPrompt(KEEP_WARM.join("\n"))).toBe(true);
-      // An owner quoting its first line asks something of his own (Codex C5).
-      expect(isSystemPrompt(`Why did I see "${KEEP_WARM[0]}"?`)).toBe(false);
-      // The relay's model may retype the second line; the first on a line of its own still holds.
-      expect(isSystemPrompt(`<cross-session-message>\n${KEEP_WARM[0]}\nFrom the queue.`)).toBe(
-        true,
-      );
-    } finally {
-      writeFileSync(join(repo, "docs/patterns/chat.md"), chat);
-      writeFileSync(join(repo, "packages/player/src/components/Keypad.tsx"), keypad);
-    }
-  });
-
-  it("an owner's prompt replaces the request", () => {
-    const [chat, keypad] = restorable();
-    try {
-      run(audit, ["prompt"], { session_id: "n2", prompt: "fix the button" });
-      run(audit, ["prompt"], { session_id: "n2", prompt: "now widen the keypad" });
-      const reason = twoFiles("n2");
-      expect(reason).toContain('The request was: "now widen the keypad"');
-      expect(reason).not.toContain("fix the button");
-    } finally {
-      writeFileSync(join(repo, "docs/patterns/chat.md"), chat);
-      writeFileSync(join(repo, "packages/player/src/components/Keypad.tsx"), keypad);
-    }
-  });
-
-  it("refuses once when a UI file changed and the catalogue did not, then lets the second stop pass", () => {
-    run(audit, ["prompt"], { session_id: "t2", prompt: "Make the chat box taller" });
-    writeFileSync(join(repo, "packages/player/src/components/ChatBox.tsx"), "export {}\n");
-    wrote("t2", "packages/player/src/components/ChatBox.tsx");
-    const first = run(audit, ["stop"], {
-      session_id: "t2",
-      stop_hook_active: false,
-      last_assistant_message: "Done.",
-    });
-    const reason = JSON.parse(first).reason as string;
-    expect(reason).toContain("nothing under docs/patterns did");
-    expect(reason).not.toContain("changed 1 files");
-    expect(run(audit, ["stop"], { session_id: "t2", stop_hook_active: true })).toBe("");
-    expect(run(audit, ["stop"], { session_id: "t2", stop_hook_active: false })).toBe("");
-  });
-
-  /**
-   * **A catalogue is written to when an entry is** (plans/catalogue-hook-and-audit.md):
-   * a frontmatter, heading or prose line is no decision; an entry added or
-   * changed is.
-   */
-  it("refuses once a UI change whose catalogue edit touched only frontmatter or prose", () => {
-    const file = join(repo, "docs/patterns/buttons.md");
-    const before = readFileSync(file, "utf8");
-    try {
-      run(audit, ["prompt"], { session_id: "e1", prompt: "Widen the composer" });
-      writeFileSync(join(repo, "apps/forum/src/components/Wide.tsx"), "export {}\n");
-      writeFileSync(
-        file,
-        `---\npaths:\n  - "apps/**"\n---\n\n${before}\nA note on buttons, no rule.\n`,
-      );
-      wrote("e1", "apps/forum/src/components/Wide.tsx");
-      wrote("e1", "docs/patterns/buttons.md");
-      const out = run(audit, ["stop"], {
-        session_id: "e1",
-        stop_hook_active: false,
-        last_assistant_message: "Done.",
-      });
-      expect(JSON.parse(out).reason).toContain("nothing under docs/patterns did");
-    } finally {
-      writeFileSync(file, before);
-    }
-  });
-
-  it("lets a UI change stop whose catalogue edit added an entry or changed one's text", () => {
-    const file = join(repo, "docs/patterns/buttons.md");
-    const before = readFileSync(file, "utf8");
-    try {
-      for (const [id, after] of [
-        ["e2", `${before}- **Text buttons say what they do.** (Javi, 2 November)\n`],
-        ["e3", before.replace("carry a tooltip", "carry a short tooltip")],
-      ]) {
-        writeFileSync(file, before);
-        run(audit, ["prompt"], { session_id: id, prompt: "Label the buttons" });
-        writeFileSync(join(repo, `apps/forum/src/components/${id}.tsx`), "export {}\n");
-        writeFileSync(file, after);
-        wrote(id, `apps/forum/src/components/${id}.tsx`);
-        wrote(id, "docs/patterns/buttons.md");
-        const out = run(audit, ["stop"], {
-          session_id: id,
-          stop_hook_active: false,
-          last_assistant_message: "Done.",
-        });
-        expect(out ? JSON.parse(out).reason : "", id).not.toContain("nothing under docs/patterns");
-      }
-    } finally {
-      writeFileSync(file, before);
-    }
-  });
-
-  it("never takes an edit of the catalogue itself for a change to record, though ui covers it", () => {
-    const d = "plugins/docs/decisions.md";
-    const reason = reasonFor([d], "Fix a typo in the intro", "Done.", {
-      ui: [/^plugins\//],
-      catalogue: d,
-      texts: { [d]: "# Decisions\n\nThe intro, fixed.\n\n- **A rule.** (Javi, 2 November)\n" },
-      entries: { [d]: ["- **A rule.** (Javi, 2 November)"] },
-    });
-    expect(reason).toBe("");
-  });
-
-  it("accepts a decisions: none line in the final message", () => {
-    run(audit, ["prompt"], { session_id: "t3", prompt: "Fix a typo" });
-    writeFileSync(join(repo, "apps/forum/src/components/Composer.tsx"), "export {}\n");
-    wrote("t3", "apps/forum/src/components/Composer.tsx");
-    const out = run(audit, ["stop"], {
-      session_id: "t3",
-      stop_hook_active: false,
-      last_assistant_message: "decisions: none (a typo)",
-    });
-    expect(out).toBe("");
-  });
-
-  it("stays quiet for a turn that changed nothing", () => {
-    run(audit, ["prompt"], { session_id: "t4", prompt: "Explain the keypad" });
-    expect(run(audit, ["stop"], { session_id: "t4", stop_hook_active: false })).toBe("");
-  });
-
-  /**
-   * **The agent's choice is retired** (plans/log-only-decisions-with-a-reason.md):
-   * today's entry at it, bare or reasoned, is asked once to be taken out or
-   * tiered by what it followed; one dated an earlier day is the check's, and
-   * a person's or a product's passes.
-   */
-  it("asks once to take out or re-tier an entry at the agent's choice dated today", () => {
-    const root = mkdtempSync(join(tmpdir(), "workflow-reasons-"));
-    execFileSync("git", ["init", "-q"], { cwd: root });
-    mkdirSync(join(root, ".claude"));
-    mkdirSync(join(root, "docs", "patterns"), { recursive: true });
-    writeFileSync(
-      join(root, ".claude", "workflow.md"),
-      '---\nname: Reasons\nui:\n  - "src/**"\ncatalogue: docs/patterns\n---\n',
-    );
-    const day = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long" });
-    const file = join(root, "docs", "patterns", "words.md");
-    const turn = (id: string, entry: string) => {
-      run(
-        audit,
-        ["prompt"],
-        { session_id: id, prompt: "Record the word" },
-        { CLAUDE_PROJECT_DIR: root },
-      );
-      writeFileSync(file, `# Words\n\n${entry}\n`);
-      run(
-        audit,
-        ["tool"],
-        { session_id: id, tool_name: "Write", tool_input: { file_path: file } },
-        { CLAUDE_PROJECT_DIR: root },
-      );
-      return run(
-        audit,
-        ["stop"],
-        { session_id: id, stop_hook_active: false, last_assistant_message: "Done." },
-        { CLAUDE_PROJECT_DIR: root },
-      );
-    };
-    const id = `reasons-${process.pid}`;
-    const first = turn(id, `- **Save, not Submit.** (the agent's choice, ${day})`);
-    const refusal = (entry: string) =>
-      `docs/patterns/words.md has 1 entry at the agent's choice dated today: "${entry}". The catalogue holds only well-formed opinions, a person's call or a product or source followed; a detail nobody decided is free, changed on sight and not recorded. Take the entry out, or tier it by what it followed (as <product> does, per <source>, observed in <x>).`;
-    expect(JSON.parse(first).reason).toContain(
-      refusal(`**Save, not Submit.** (the agent's choice, ${day})`),
-    );
-    expect(
-      run(
-        audit,
-        ["stop"],
-        { session_id: id, stop_hook_active: true },
-        { CLAUDE_PROJECT_DIR: root },
-      ),
-    ).toBe("");
-    expect(
-      JSON.parse(
-        turn(`${id}-tag`, `- **Save.** (the agent's choice, ${day}, GitHub and Gmail differ)`),
-      ).reason,
-    ).toContain(refusal(`**Save.** (the agent's choice, ${day}, GitHub and Gmail differ)`));
-    expect(
-      JSON.parse(turn(`${id}-after`, `- **Save.** (the agent's choice, ${day}) Gmail differs.`))
-        .reason,
-    ).toContain(refusal(`**Save.** (the agent's choice, ${day}) Gmail differs.`));
-    expect(turn(`${id}-person`, `- **Save, not Submit.** (Javi, ${day})`)).toBe("");
-    expect(turn(`${id}-product`, `- **Save, not Submit.** (as GitHub does, ${day})`)).toBe("");
-    // Forty days back is never today.
-    const earlier = new Date(Date.now() - 40 * 86_400_000).toLocaleDateString("en-GB", {
-      day: "numeric",
-      month: "long",
-    });
-    expect(turn(`${id}-old`, `- **Save, not Submit.** (the agent's choice, ${earlier})`)).toBe("");
-    rmSync(root, { recursive: true, force: true });
-    // Nineteen hook runs, each a node process.
-  }, 40_000);
-});
-
 describe("agentsChoice", () => {
   const text = `# Words
 
@@ -790,26 +497,6 @@ describe("agentsChoice", () => {
       "**With a sentence.** (the agent's choice, 29 October) GitHub and Gmail differ.",
       "**Bare and older.** (the agent's choice, 2 May)",
       "**Bare in ISO.** (the agent's choice, 2026-10-29)",
-    ]);
-  });
-
-  it("with a day, only those dated that day, in either way of writing it", () => {
-    expect(agentsChoice(text, "29 October")).toEqual([
-      "**Bare today.** (the agent's choice, 29 October)",
-      "**With a clause.** (the agent's choice, 29 October, nothing found in GitHub or Gmail)",
-      "**With a sentence.** (the agent's choice, 29 October) GitHub and Gmail differ.",
-    ]);
-    expect(agentsChoice(text, ["2 May", "2026-10-29"])).toEqual([
-      "**Bare and older.** (the agent's choice, 2 May)",
-      "**Bare in ISO.** (the agent's choice, 2026-10-29)",
-    ]);
-    const withYears =
-      "- **This year.** (the agent's choice, 29 October 2026)\n- **Last year.** (the agent's choice, 29 October 2025, a reason)\n";
-    expect(agentsChoice(withYears, ["29 October", "29 October 2026"])).toEqual([
-      "**This year.** (the agent's choice, 29 October 2026)",
-    ]);
-    expect(agentsChoice(withYears, ["29 October 2025"])).toEqual([
-      "**Last year.** (the agent's choice, 29 October 2025, a reason)",
     ]);
   });
 
@@ -868,104 +555,6 @@ describe("agentsChoice", () => {
       "# Decisions\n\nAn entry looks like this:\n\n```md\n- **Example.** (the agent's choice, 29 October)\n- **No tier.**\n```\n\n- **Real.** (the agent's choice, 29 October)\n";
     expect(agentsChoice(readme)).toEqual(["**Real.** (the agent's choice, 29 October)"]);
     expect(untiered(readme)).toEqual([]);
-  });
-});
-
-/**
- * **A session answers only for its own writes** (docs/contributing.md): the
- * planner and the assistant read beside a building executor in one checkout,
- * and were asked about the executor's files.
- */
-describe("turn-audit, whose files they are", () => {
-  const fresh = () => ({ files: {}, wrote: [] as string[], shell: false });
-
-  it("remembers the path an Edit wrote, relative to the project", () => {
-    const state = recordTool(
-      fresh(),
-      { tool_name: "Edit", tool_input: { file_path: "/repo/apps/forum/src/a.ts" } },
-      "/repo",
-    );
-    expect(state.wrote).toEqual(["apps/forum/src/a.ts"]);
-    expect(state.shell).toBe(false);
-  });
-
-  it("takes a reading shell command as writing nothing", () => {
-    const state = recordTool(fresh(), {
-      tool_name: "Bash",
-      tool_input: { command: "cat docs/editor.md | grep -n R3 && git diff --stat" },
-    });
-    expect(state.shell).toBe(false);
-  });
-
-  it("takes sed -i as writing the tree", () => {
-    const state = recordTool(fresh(), {
-      tool_name: "Bash",
-      tool_input: { command: "sed -i 's/a/b/' apps/forum/src/a.ts" },
-    });
-    expect(state.shell).toBe(true);
-  });
-
-  it("judges nothing when its tools wrote nothing, though the tree changed", () => {
-    const state = { ...fresh(), files: {} };
-    expect(listToJudge(state, { "apps/forum/src/a.ts": [1, 1] })).toEqual([]);
-  });
-
-  it("judges only the changed files its editing tools wrote", () => {
-    const state = { ...fresh(), wrote: ["a.ts"] };
-    expect(listToJudge(state, { "a.ts": [1, 1], "b.ts": [1, 1] })).toEqual(["a.ts"]);
-  });
-
-  it("judges the whole tree after a writing shell command", () => {
-    const state = { ...fresh(), shell: true };
-    expect(listToJudge(state, { "a.ts": [1, 1], "b.ts": [1, 1] })).toEqual(["a.ts", "b.ts"]);
-  });
-
-  it("lets a stop pass for a session whose tools wrote nothing beside another's changes", () => {
-    run(audit, ["prompt"], { session_id: "t5", prompt: "Plan the next change" });
-    writeFileSync(join(repo, "apps/forum/src/components/Feed.tsx"), "export {}\n");
-    writeFileSync(join(repo, "apps/forum/src/components/Nav.tsx"), "export {}\n");
-    run(audit, ["tool"], {
-      session_id: "t5",
-      tool_name: "Bash",
-      tool_input: { command: "git status --short" },
-    });
-    expect(run(audit, ["stop"], { session_id: "t5", stop_hook_active: false })).toBe("");
-  });
-
-  it("never audits the planner or the assistant", () => {
-    for (const [id, agent] of [
-      ["t6", "planner"],
-      ["t6a", "assistant"],
-    ]) {
-      run(audit, ["prompt"], { session_id: id, prompt: "Write the plan", agent_type: agent });
-      writeFileSync(join(repo, "apps/forum/src/components/Plan.tsx"), "export {}\n");
-      wrote(id, "apps/forum/src/components/Plan.tsx");
-      run(audit, ["tool"], {
-        session_id: id,
-        tool_name: "Bash",
-        tool_input: { command: "npm run build" },
-      });
-      expect(run(audit, ["stop"], { session_id: id, stop_hook_active: false })).toBe("");
-    }
-  });
-
-  it("takes tools run at once each into account", () => {
-    run(audit, ["prompt"], { session_id: "t7", prompt: "Two files at once" });
-    writeFileSync(join(repo, "apps/forum/src/components/One.tsx"), "export {}\n");
-    writeFileSync(join(repo, "apps/forum/src/components/Two.tsx"), "export {}\n");
-    wrote("t7", "apps/forum/src/components/One.tsx");
-    wrote("t7", "apps/forum/src/components/Two.tsx");
-    const out = run(audit, ["stop"], {
-      session_id: "t7",
-      stop_hook_active: false,
-      last_assistant_message: "decisions: none (a test)",
-    });
-    expect(JSON.parse(out).reason).toContain("changed 2 files");
-  });
-
-  it("stays quiet for a tool event and a stop with no prompt before them", () => {
-    wrote("t8", "apps/forum/src/components/Stray.tsx");
-    expect(run(audit, ["stop"], { session_id: "t8", stop_hook_active: false })).toBe("");
   });
 });
 
@@ -6348,25 +5937,6 @@ describe("the queue's faults, closed", () => {
       expect(pushedBranches({ run, base: "test", now, deadline: Date.now() - 1 })).toEqual([]);
       expect(seen.filter((args) => args[0] === "diff")).toHaveLength(0);
     });
-  });
-
-  it("snapshots a rename by its new path, with no cut-short entry", () => {
-    const dir = temp("queue-rename-");
-    g(dir, "init", "-q");
-    writeFileSync(join(dir, "old-name.md"), "one\n");
-    g(dir, "add", ".");
-    g(dir, "commit", "-q", "-m", "one");
-    g(dir, "mv", "old-name.md", "new-name.md");
-    expect(Object.keys(treeFiles(dir))).toEqual(["new-name.md"]);
-    // A rename in the worktree column: an intent-to-add file and its source deleted.
-    g(dir, "reset", "-q", "--hard");
-    g(dir, "mv", "old-name.md", "tmp.md");
-    g(dir, "commit", "-q", "-m", "two");
-    execFileSync("mv", ["tmp.md", "third.md"], { cwd: dir });
-    g(dir, "add", "-N", "third.md");
-    const paths = Object.keys(treeFiles(dir));
-    expect(paths).toContain("third.md");
-    expect(paths.every((path) => existsSync(join(dir, path)) || path === "tmp.md")).toBe(true);
   });
 
   describe("stateOf", () => {

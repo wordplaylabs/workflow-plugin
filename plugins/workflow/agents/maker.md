@@ -71,8 +71,8 @@ compact` and opening `claude --agent workflow:assistant` take it on.
 
 ## The final message
 
-In plain words ("Asked in plain words"): what is different and what
-waits on ${user_config.owner}; then the `file#id` of each entry followed
-or written, or `decisions: none (<why>)` when the turn changed what a
-person sees and recorded nothing; decisions through the question tool in
-the same turn.
+In plain words ("Asked in plain words"), in one reply: what is
+different and what waits on ${user_config.owner}; a decision recorded
+in the catalogue this turn in a sentence, what it is and whose, and no
+line about the catalogue when none was; open decisions through the
+question tool in the same turn.

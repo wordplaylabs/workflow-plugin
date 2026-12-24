@@ -349,7 +349,7 @@ branch: test              # the branch the executor pushes, fast-forward
 run: checks.yml           # the workflow that does what the local checks cannot (a deploy), read after a push straight to the branch; omit when CI only repeats them
 land: pull-request        # a pull request per topic, and one more for each day's small fixes (once that day's pull request is merged, the day's later small fixes get a new pull request); omit to push everything
 timezone: Europe/Madrid   # the project owner's time zone, by its name in the IANA time zone database: the day a small fix belongs to, and the date in the title of that day's pull request, are that zone's; omit to use the machine's clock
-ui:                       # paths a user sees, for the turn audit and the edit-time hook; a one-file catalogue with no paths governs them all
+ui:                       # paths a user sees, for the edit-time hook; a one-file catalogue with no paths of its own governs them all
   - "src/components/**"
 catalogue: docs/patterns  # the design catalogue: a directory or one file; omit for none
 inherits:                 # catalogues this one overrides by id, farthest first
@@ -705,9 +705,11 @@ answers; a plan that deletes a thing lists the rules resting on it.
 (decisions.md#reason-gone-ask)
 
 **A decision is recognized in three places**: a plan's "Decided" and the
-entries it drafts; an edit under `ui`, where the audit asks for the
-entry; and the chat, where the owner's correction is recorded under his
-name in the same turn. (decisions.md#recognized-three-places)
+entries it drafts; an edit under `ui`, where the edit-time hook shows the
+entries that cover it or, when it draws a control, says that none does;
+and the chat, where the owner's correction is recorded under his name in
+the same turn.
+(decisions.md#recognized-three-places)
 
 **A decision is found again in three ways**: the README's everywhere
 rules, loaded always; a catalogue file's `paths` and `signals` (a one-file
@@ -721,11 +723,16 @@ seconds each, a log line per call; none without a catalogue); and the
 `design-research` skill, when nothing covers a thing.
 (decisions.md#found-three-ways)
 
-**The audit's checks**: a `ui` path changed or a `tools` call made with no
-entry added or changed in the catalogue, answered by the entry or a
-`decisions: none (<why>)` line; a rule without its tier and date; an entry
-at the agent's choice dated today. Each is refused once.
-(decisions.md#audit-checks)
+**What an agent must hear about the catalogue is said at the edit**,
+beside the tool's result and unseen by the owner; no hook refuses a
+stop to ask what a turn changed or recorded, so a turn ends with one
+reply. The hook that runs before an edit,
+`scripts/catalogue-context.mjs`, reads a catalogue file as the edit
+will leave it and says how many rules the edit writes without their
+tier and date and how many entries at the retired tier, the agent's
+choice, quoting the first of each. A rule the file held already, and a
+file a shell command wrote, are `plans check`'s.
+(decisions.md#said-at-the-edit)
 
 ## The queue
 
@@ -1534,12 +1541,6 @@ each by its dollars, so it follows the biggest spender, and gives no
 verdict. Two projects' builds under a trial of one review are added
 into one result, beside each one's counts.
 (decisions.md#numbers-compared)
-
-**The turn audit** (`scripts/turn-audit.mjs`): once per turn, a session
-that changed more than one file says at its Stop why each was needed,
-and "The audit's checks" apply where the project names `ui` and its
-catalogue; a session answers only for its own writes, and the planner and
-the assistant are never audited. (decisions.md#turn-audit)
 
 ## Changing the workflow
 

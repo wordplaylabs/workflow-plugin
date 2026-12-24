@@ -33,6 +33,8 @@ export const FILES = [
   "docs/workflow.md",
   "hooks/hooks.json",
   "scripts/catalogue-context.mjs",
+  "scripts/catalogue.d.mts",
+  "scripts/catalogue.mjs",
   "scripts/codex-review.sh",
   "scripts/cost.mjs",
   "scripts/github-app.mjs",
@@ -54,8 +56,6 @@ export const FILES = [
   "scripts/times.mjs",
   "scripts/tokens.mjs",
   "scripts/tool-denials.mjs",
-  "scripts/turn-audit.d.mts",
-  "scripts/turn-audit.mjs",
   "scripts/worth.mjs",
   "skills/change/SKILL.md",
   "skills/cold-read/SKILL.md",
@@ -181,7 +181,7 @@ const QUESTION =
 export function steps(root, how = fix(root)) {
   const stop =
     "Then stop: nothing else is done in this chat, since without the plugin's hooks there is " +
-    "no lock, no audit and no Stop hook; the plan or brief this chat was started on waits for a new chat.";
+    "no lock and no Stop hook; the plan or brief this chat was started on waits for a new chat.";
   if (!how.startsWith("The fix: ")) return `Say this line to the owner in its own words. ${stop}`;
   const git = how.startsWith("The fix: git ");
   const { plugins, marketplace, plugin } = cache(root);

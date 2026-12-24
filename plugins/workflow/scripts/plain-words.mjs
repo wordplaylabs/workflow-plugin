@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { owner } from "./project.mjs";
 
-/** Refusals in one turn; the next call passes, as the turn audit passes its second stop. */
+/** Refusals in one turn; the next call passes, so nothing loops. */
 const MAX_REFUSALS = 2;
 
 /** The turn's count, in the OS temp directory as `agentPath` keeps the agent; none without a session. */

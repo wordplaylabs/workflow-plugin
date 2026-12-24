@@ -80,14 +80,7 @@ import { connect } from "node:net";
 import { availableParallelism, constants, homedir, loadavg, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  agentsChoice,
-  catalogueFiles,
-  globToRegExp,
-  paragraphs,
-  shellWrites,
-  untiered,
-} from "./turn-audit.mjs";
+import { agentsChoice, catalogueFiles, paragraphs, untiered } from "./catalogue.mjs";
 import { locations } from "./catalogue-context.mjs";
 import {
   MESSAGE_LIMIT,
@@ -137,6 +130,7 @@ import {
   couldNameMcp,
   everyTool,
   executorsOf,
+  globToRegExp,
   ignoreQueueFiles,
   init,
   kindOf,
@@ -1897,6 +1891,30 @@ export function lockHeldByOther(lock, sessionId, alive = pidAlive) {
   return Boolean(lock && !lock.released && lock.sessionId !== sessionId && alive(lock.pid));
 }
 
+/**
+ * A command that writes nothing: a list, not a parser, and anything it does
+ * not know counts as writing, which only keeps an executor that may not build
+ * from running it.
+ */
+const READ_ONLY =
+  /^(cd|pwd|echo|cat|head|tail|sed -n|grep|rg|ls|wc|find|sort|uniq|cut|tr|jq|git(?: -C \S+| --no-pager)* (status|log|diff|show|fetch|merge-base|rev-parse|ls-files|grep)|npm (ls|view))\b|^git(?: -C \S+| --no-pager)* branch(?: --show-current| --list| -[avr]+| --contains \S+| --merged)?\s*$/;
+// What runs other code or writes by a flag also counts as writing: command
+// substitution and process substitution, `eval`, `exec`, `source` and `.`,
+// `--output`, `sort -o`, and find's `-execdir`, `-ok` and `-fprint`; `node`
+// is not on the list at all, since it runs whatever it is given.
+const WRITES =
+  />|\|\s*(tee|sed -i)|\bsed -i\b|\bmv |\bcp |\brm |-delete\b|-exec\b|-execdir\b|-ok(dir)?\b|-fprint|\$\(|`|<\(|\beval\b|\bexec\b|\bsource\b|^\s*\.\s|--output|\bsort\b[^|;&\n]*\s-o\b|\bnpm (run|install|ci)\b|\bnpx\b|\bgit (add|commit|push|switch|checkout|reset|rebase|stash|worktree)\b/m;
+
+/** Whether a shell command could write to the tree: every command of a pipeline or a list must read only. */
+export function shellWrites(command) {
+  if (WRITES.test(command)) return true;
+  const parts = command
+    .split(/\|\||&&|;|\||\n/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return !parts.every((part) => READ_ONLY.test(part));
+}
+
 /** A shell command a retired or locked-out executor may still run: one that writes nothing, or the queue's own list. */
 export function allowedWhileLocked(command) {
   if (/^\s*(plans(\s+(--all|list))?\s*$|node \S*plan-queue\.mjs list\b)/.test(command)) return true;
@@ -3481,8 +3499,7 @@ export function decideStop({
     };
   }
   // **A brief for the project a plan came from is written before the stop**
-  // (decisions.md#leave-back-as-brief), refused once per section, as "The
-  // audit's checks" are.
+  // (decisions.md#leave-back-as-brief), refused once per section.
   const owed = carry.find((one) => one.missing && !told.includes(`for:${one.path}:${one.file}`));
   if (owed)
     return {
@@ -4732,7 +4749,7 @@ const TEMP_FILE =
  * **`plans` sweeps the plugin's per-session temp files**
  * (decisions.md#shared-is-what-is-held, decisions.md#reuse-check-cheap): every
  * file in `dir` named `workflow-<kind>-<id>.<ext>` of the plugin's own kinds
- * (the queue's state, the seen log, the turn audit's, the plain-words count,
+ * (the queue's state, the seen log, the retired turn audit's, the plain-words count,
  * the catalogue's, the tool denials', the test runs' stop logs) older than
  * `age` whose id is no live session's, of any project, is removed, since
  * nothing else removes one. A folder is never removed, an error passes that file over. A

@@ -11,7 +11,13 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { kindsFor, menuOf, nameWords } from "../plugins/workflow/scripts/catalogue-context.mjs";
+import {
+  afterCall,
+  faultsNote,
+  kindsFor,
+  menuOf,
+  nameWords,
+} from "../plugins/workflow/scripts/catalogue-context.mjs";
 
 /**
  * **The catalogue's hook** (`catalogue-context.mjs`, docs/workflow.md,
@@ -172,7 +178,7 @@ describe("catalogue-context", () => {
     const ctx = JSON.parse(out).hookSpecificOutput.additionalContext as string;
     expect(ctx).toContain("No recorded design decision covers");
     expect(ctx).toContain(
-      "It is free unless it carries a decision. Did Javi say how it should work and look? Then it is their call: build it and record it under their name. A control, flow or string people know from a product is looked up (the design-research skill: name the product, match the nearest pattern this project has, keep its look) and recorded as that product's; a new screen or flow is asked about first, by the skill. Anything else, a tooltip's words, an icon among a set, spacing, a line kept or cut, is free: build it by the catalogue's everywhere rules and the nearest pattern, record nothing, ask nothing, and end the turn with the line decisions: none (free: <the rule it follows>).",
+      "It is free unless it carries a decision. Did Javi say how it should work and look? Then it is their call: build it and record it under their name. A control, flow or string people know from a product is looked up (the design-research skill: name the product, match the nearest pattern this project has, keep its look) and recorded as that product's; a new screen or flow is asked about first, by the skill. Anything else, a tooltip's words, an icon among a set, spacing, a line kept or cut, is free: build it by the catalogue's everywhere rules and the nearest pattern, record nothing, ask nothing.",
     );
     expect(ctx).not.toContain("make your own call");
     expect(ctx).not.toContain("the agent's choice");
@@ -779,6 +785,172 @@ describe("the kinds a small model names", () => {
       expect(ctx).not.toContain("destructive button is red");
     } finally {
       rmSync(one, { recursive: true, force: true });
+    }
+  });
+});
+
+/**
+ * **What an agent must hear about the catalogue is said at the edit**
+ * (plans/one-reply-a-turn.md): the faults an edit writes into a catalogue file
+ * are named beside that edit's result, and nothing is refused.
+ */
+describe("a catalogue file's faults, said at the edit", () => {
+  const day = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  const contextOf = (out: string) =>
+    out ? (JSON.parse(out).hookSpecificOutput.additionalContext as string) : "";
+  const untieredNote = (file: string, first: string, who = "Javi", on = day) =>
+    `This edit writes 1 rule without a tier and date into ${file}: "${first}". Every rule ends with who it rests on and when: (${who}, ${on}), (as GitHub does, ${on}) or (per <source>, ${on}).`;
+
+  it("When a Write puts a rule with no tier and date into a catalogue file, then the context names it and the tiers that stand, and nothing is refused", () => {
+    const file = join(repo, "docs", "patterns", "buttons.md");
+    const before = readFileSync(file, "utf8");
+    const out = run(context, [], {
+      tool_name: "Write",
+      tool_input: { file_path: file, content: `${before}- **A button with no tier.**\n` },
+    });
+    expect(contextOf(out)).toBe(
+      untieredNote("docs/patterns/buttons.md", "**A button with no tier.**"),
+    );
+    expect(JSON.parse(out)).not.toHaveProperty("decision");
+    expect(out).not.toContain("permissionDecision");
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  it("says nothing of a rule the file already held without its tier", () => {
+    const file = join(repo, "docs", "patterns", "held.md");
+    writeFileSync(file, "# Held\n\n- **An old rule.**\n");
+    try {
+      const out = run(context, [], {
+        tool_input: {
+          file_path: file,
+          old_string: "- **An old rule.**\n",
+          new_string: "- **An old rule.**\n- **A new one.** (Javi, 24 December)\n",
+        },
+      });
+      expect(out).toBe("");
+      // Nor of one whose body is reworded, in a file with Windows line endings.
+      writeFileSync(file, "# Held\r\n\r\n- **An old rule.** Teh body.\r\n- **Two.**\r\n");
+      const reworded = run(context, [], {
+        tool_input: {
+          file_path: file,
+          old_string: "Teh body.\n- **Two.**",
+          new_string: "The body.\n- **Two.**\n- **Bare.**",
+        },
+      });
+      expect(contextOf(reworded)).toBe(untieredNote("docs/patterns/held.md", "**Bare.**"));
+      // A rule that loses its tier in the edit is this edit's.
+      expect(
+        faultsNote("a.md", "- **A.** (Javi, 2 May)\n", "- **A.**\n", { who: "Javi", day: "2 May" }),
+      ).toBe(untieredNote("a.md", "**A.**", "Javi", "2 May"));
+    } finally {
+      rmSync(file);
+    }
+  });
+
+  it("names an entry the edit writes at the agent's choice, not the one already there", () => {
+    const old = "- **Keys are drawn as a grid.** (the agent's choice, 17 September)\n";
+    const out = run(context, [], {
+      tool_input: {
+        file_path: join(repo, "docs", "patterns", "chat.md"),
+        old_string: old,
+        new_string: `${old}- **Keys are round.** (the agent's choice, 2 May)\n`,
+      },
+    });
+    expect(contextOf(out)).toBe(
+      "This edit writes 1 entry at the agent's choice into docs/patterns/chat.md: \"**Keys are round.** (the agent's choice, 2 May)\". The catalogue holds only well-formed opinions, a person's call or a product or source followed; a detail nobody decided is free, changed on sight and not recorded. Take the entry out, or tier it by what it followed (as <product> does, per <source>, observed in <x>).",
+    );
+  });
+
+  it("reads an Edit, a replace_all and a MultiEdit as they leave the file, and says nothing when the old text is not there", () => {
+    expect(afterCall("a b a", "Write", { content: "c" })).toBe("c");
+    expect(afterCall("a b", "Edit", { old_string: "a", new_string: "$&$1" })).toBe("$&$1 b");
+    // Old text there twice with no replace_all is refused by the tool.
+    expect(afterCall("a b a", "Edit", { old_string: "a", new_string: "c" })).toBeNull();
+    expect(
+      afterCall("a b a", "Edit", { old_string: "a", new_string: "$&", replace_all: true }),
+    ).toBe("$& b $&");
+    const edits = [
+      { old_string: "a", new_string: "c", replace_all: true },
+      { old_string: "c b", new_string: "d" },
+    ];
+    expect(afterCall("a b a", "MultiEdit", { edits })).toBe("d c");
+    expect(afterCall("", "Edit", { old_string: "", new_string: "new" })).toBe("new");
+    expect(afterCall("a", "Edit", { old_string: "", new_string: "new" })).toBeNull();
+    expect(afterCall("a", "Edit", { old_string: "z", new_string: "- **Bare.**" })).toBeNull();
+    expect(
+      afterCall("a", "MultiEdit", { edits: [edits[0], { old_string: "a", new_string: "b" }] }),
+    ).toBeNull();
+    const out = run(context, [], {
+      tool_input: {
+        file_path: join(repo, "docs", "patterns", "buttons.md"),
+        old_string: "not in the file",
+        new_string: "- **Bare.**",
+      },
+    });
+    expect(out).toBe("");
+  });
+
+  it("reads the README's rules, not its prose, and suggests a tier the check accepts", () => {
+    const on = "27 October";
+    const readme = "docs/patterns/README.md";
+    const prose =
+      "# Patterns\n\nThe rules for everywhere.\n\n| File | Governs |\n| --- | --- |\n| a.md | buttons |\n";
+    const note = (after: string, who: string) => faultsNote(readme, "", after, { who, day: on });
+    expect(note(prose, "Javi")).toBe("");
+    const hint = note(`${prose}\n- **Bare.**\n`, "Javi");
+    expect(hint).toBe(untieredNote(readme, "**Bare.**", "Javi", on));
+    // The hint offers the tiers that stand, never the retired agent's choice.
+    expect(hint).not.toContain("the agent's choice");
+    expect(note("- **Bare.**\n", "the owner")).toBe(
+      untieredNote(readme, "**Bare.**", "<a person's name>", on),
+    );
+    // Several of each: the counts, the first of each list, cut to 80 characters.
+    const long = `**${"x".repeat(90)}.**`;
+    const both = note(
+      `- ${long}\n- **Two.**\n- **A.** (the agent's choice, 2 May)\n- **B.** (the agent's choice, 2 May)\n`,
+      "Javi",
+    ).split("\n\n");
+    expect(both).toHaveLength(2);
+    expect(both[0]).toContain(
+      `This edit writes 2 rules without a tier and date into ${readme}: "${long.slice(0, 77)}...".`,
+    );
+    expect(both[1]).toContain(
+      `This edit writes 2 entries at the agent's choice into ${readme}: "**A.** (the agent's choice, 2 May)".`,
+    );
+  });
+
+  it("names a fault written into an inherited catalogue outside the project", () => {
+    const ws = mkdtempSync(join(tmpdir(), "catalogue-faults-"));
+    try {
+      const talk = join(ws, "talk");
+      mkdirSync(join(talk, ".claude"), { recursive: true });
+      mkdirSync(join(ws, "shared"));
+      writeFileSync(
+        join(talk, ".claude", "workflow.md"),
+        "---\nname: Talk\ninherits:\n  - ../shared\n---\n",
+      );
+      const write = (file: string) =>
+        run(
+          context,
+          [],
+          { tool_name: "Write", tool_input: { file_path: file, content: "- **Bare.**\n" } },
+          { CLAUDE_PROJECT_DIR: talk },
+        );
+      const file = join(ws, "shared", "title.md");
+      expect(contextOf(write(file))).toBe(untieredNote(file, "**Bare.**"));
+      // A catalogue the project file names is one before its first file is there.
+      writeFileSync(
+        join(talk, ".claude", "workflow.md"),
+        "---\nname: Talk\ncatalogue: docs/decisions.md\ninherits:\n  - ../shared\n---\n",
+      );
+      expect(contextOf(write(join(talk, "docs", "decisions.md")))).toBe(
+        untieredNote("docs/decisions.md", "**Bare.**"),
+      );
+      // A file outside the project that is no catalogue's is not the hook's.
+      expect(write(join(ws, "notes.md"))).toBe("");
+      expect(write(join(ws, "shared-too.md"))).toBe("");
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
     }
   });
 });

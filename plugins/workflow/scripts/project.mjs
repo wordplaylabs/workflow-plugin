@@ -237,6 +237,42 @@ export function matches(patterns, name) {
   return patterns.some((pattern) => compiles(pattern) && new RegExp(`^(?:${pattern})$`).test(name));
 }
 
+const escape = (text) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+
+/** A path glob (`*`, `**`, `{a,b}`) as a regular expression over repository paths. */
+export function globToRegExp(glob) {
+  let re = "";
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === "*") {
+      if (glob[i + 1] === "*") {
+        i++;
+        if (glob[i + 1] === "/") {
+          i++;
+          re += "(?:.*/)?";
+        } else re += ".*";
+      } else re += "[^/]*";
+    } else if (c === "{") {
+      const end = glob.indexOf("}", i);
+      // A brace never closed is a character, or the loop would start over.
+      if (end < 0) {
+        re += escape(c);
+        continue;
+      }
+      re +=
+        "(?:" +
+        glob
+          .slice(i + 1, end)
+          .split(",")
+          .map(escape)
+          .join("|") +
+        ")";
+      i = end;
+    } else re += escape(c);
+  }
+  return new RegExp("^" + re + "$");
+}
+
 /**
  * One alternative at the top of a `deny` pattern widened to its connector's
  * every tool, when it names a connector alone, the old `disallowedTools`
@@ -853,9 +889,9 @@ branch: ${defaultBranch(root, { checkedOut: true })}
 # run: checks.yml        the workflow that does what the local checks cannot (a deploy), read after a push straight to the branch; omit when CI only repeats them
 # land: pull-request    a pull request per topic, and one more for each day's small fixes (once that day's pull request is merged, the day's later small fixes get a new pull request); omit to push everything
 # timezone: Europe/Madrid   the project owner's time zone, by its name in the IANA time zone database: the day a small fix belongs to, and the date in the title of that day's pull request, are that zone's; omit to use the machine's clock
-# ui:                    paths a user sees, for the turn audit; omit for none
+# ui:                    paths a user sees: before an agent edits one, the agent is shown the design decisions recorded for that path, kept where the catalogue line below says; omit for none
 #   - "src/components/**"
-# catalogue: docs/patterns   the design catalogue the audit asks for; omit for none
+# catalogue: docs/patterns   the design catalogue, the record of the design decisions agents follow: a directory or one file; omit for none
 # inherits:              catalogues this one overrides by id, farthest first
 #   - ../.claude/decisions
 # tools:                 tool names whose calls change what a person sees

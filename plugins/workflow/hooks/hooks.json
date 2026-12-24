@@ -1,5 +1,5 @@
 {
-  "description": "The plan queue, the turn audit, the catalogue's edit-time context, the project's tool denials, the plain-words check of every question, the status line copy and the terminal's `plans`.",
+  "description": "The plan queue, the catalogue's edit-time context, the project's tool denials, the plain-words check of every question, the status line copy and the terminal's `plans`.",
   "hooks": {
     "PreToolUse": [
       {
@@ -45,16 +45,6 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|mcp__.*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/turn-audit.mjs\" tool",
-            "timeout": 5
-          }
-        ]
-      },
-      {
         "matcher": "Edit|Write|MultiEdit|Bash",
         "hooks": [
           {
@@ -80,11 +70,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/turn-audit.mjs\" prompt",
-            "timeout": 5
-          },
-          {
-            "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/plan-queue.mjs\" prompt",
             "timeout": 20
           },
@@ -104,11 +89,6 @@
     "Stop": [
       {
         "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/turn-audit.mjs\" stop",
-            "timeout": 10
-          },
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/plan-queue.mjs\" stop",

@@ -75,6 +75,38 @@ export function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/** Whether a guard was left behind, by the rule `stale` (`lock`). */
+function abandoned(guard, stale) {
+  // The pid first, then the time: a guard made in between is young.
+  const pid = stale === "dead" ? Number(readFileSync(guard, "utf8")) : 0;
+  return pid ? !pidAlive(pid) : Date.now() - statSync(guard).mtimeMs > GUARD_STALE;
+}
+
+/**
+ * Removes a guard left behind, one process at a time: false while another does.
+ * Two that find the same one would else both remove it, the second the guard
+ * the first has made since, and both hold the lock; so it is judged again
+ * inside `<guard>.taking`, a file created exclusively and there for a moment,
+ * one a crash left being removed at ten seconds. Older copies of the plugin
+ * know no such file and may still remove a guard made since.
+ */
+function removeAbandoned(guard, stale) {
+  const taking = `${guard}.taking`;
+  try {
+    writeFileSync(taking, String(process.pid), { flag: "wx" });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    if (abandoned(taking, "age")) rmSync(taking, { force: true });
+    return false;
+  }
+  try {
+    if (abandoned(guard, stale)) unlinkSync(guard);
+    return true;
+  } finally {
+    rmSync(taking, { force: true });
+  }
+}
+
 /**
  * **Takes a guard**, created exclusively with this process's pid in it, and
  * returns a function that releases it, or null when another process still
@@ -108,12 +140,7 @@ export function lock(guard, { wait = 3000, stale = "age" } = {}) {
       if (error.code !== "EEXIST") throw error;
     }
     try {
-      const old = Date.now() - statSync(guard).mtimeMs > GUARD_STALE;
-      const pid = stale === "dead" ? Number(readFileSync(guard, "utf8")) : 0;
-      if (pid ? !pidAlive(pid) : old) {
-        unlinkSync(guard);
-        continue;
-      }
+      if (abandoned(guard, stale) && removeAbandoned(guard, stale)) continue;
     } catch (error) {
       // Released between the create and the look: try again. A guard that
       // cannot be removed waits out the deadline like a live one.

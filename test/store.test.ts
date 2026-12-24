@@ -22,6 +22,7 @@ import { lock, update } from "../plugins/workflow/scripts/store.mjs";
  * prompt's record changed under them.
  */
 const queue = new URL("../plugins/workflow/scripts/plan-queue.mjs", import.meta.url).href;
+const store = new URL("../plugins/workflow/scripts/store.mjs", import.meta.url).href;
 
 let dir: string;
 let guard: string;
@@ -40,25 +41,25 @@ const aged = (path: string, seconds: number) => {
 /** The pid of a process that has ended. */
 const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid;
 
-/** `patchDaily` run in a process of its own, in the project `dir`, by `code`. */
-function patching(code: string) {
+/** `code`, a module's text, run in a process of its own, in the project `dir`. */
+function child(code: string) {
   const { WORKFLOW_STOP_LOG: _, CLAUDE_PROJECT_DIR: __, ...env } = process.env;
-  const child = spawn(
-    process.execPath,
-    [
-      "--input-type=module",
-      "-e",
-      `const { patchDaily } = await import(${JSON.stringify(queue)});\n${code}`,
-    ],
-    { cwd: dir, env: { ...env, WORKFLOW_ROOT: dir }, stdio: ["ignore", "pipe", "pipe"] },
-  );
+  const run = spawn(process.execPath, ["--input-type=module", "-e", code], {
+    cwd: dir,
+    env: { ...env, WORKFLOW_ROOT: dir },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   let out = "";
-  child.stdout.on("data", (chunk) => (out += chunk));
-  child.stderr.on("data", (chunk) => (out += chunk));
+  run.stdout.on("data", (chunk) => (out += chunk));
+  run.stderr.on("data", (chunk) => (out += chunk));
   return new Promise<{ code: number | null; out: string }>((done) =>
-    child.on("close", (code) => done({ code, out })),
+    run.on("close", (code) => done({ code, out })),
   );
 }
+
+/** `code` with `patchDaily` at hand. */
+const patching = (code: string) =>
+  child(`const { patchDaily } = await import(${JSON.stringify(queue)});\n${code}`);
 
 describe("lock", () => {
   it("takes a free guard, writes its pid in it, and removes it at the release", () => {
@@ -106,6 +107,27 @@ describe("lock", () => {
     expect(lock(guard, { wait: 0, stale: "dead" })).toBeNull();
     aged(guard, 11);
     expect(lock(guard, { wait: 0, stale: "dead" })).not.toBeNull();
+  });
+
+  it("When several processes find the same guard left by a dead one, then one at a time takes it", async () => {
+    // Each round ends as a crash does, a dead process's pid left in the guard,
+    // so every take is of an abandoned one.
+    const code = `
+      const { lock } = await import(${JSON.stringify(store)});
+      const { rmSync, writeFileSync } = await import("node:fs");
+      const guard = ${JSON.stringify(guard)};
+      const inside = guard + ".inside";
+      for (let n = 0; n < 40; n++) {
+        if (!lock(guard, { wait: 20_000, stale: "dead" })) throw new Error("not taken");
+        writeFileSync(inside, "", { flag: "wx" });
+        await new Promise((next) => setTimeout(next, 1));
+        rmSync(inside);
+        writeFileSync(guard, "2147483646");
+      }`;
+    writeFileSync(guard, "2147483646");
+    const ran = await Promise.all(Array.from({ length: 6 }, () => child(code)));
+    expect(ran).toEqual(ran.map(() => ({ code: 0, out: "" })));
+    expect(readdirSync(dir)).toEqual(["state.json.guard"]);
   });
 
   it("a release leaves a guard another process took since", () => {

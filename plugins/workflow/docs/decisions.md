@@ -2736,4 +2736,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   executor's lock still writes without it: one not given up keeps a plan
   from every executor. A guard keeps its name, its pid and its stale
   rule, ten seconds old or its process gone, since older copies of the
-  plugin run beside newer ones. plans/queue-script-consolidated.md.
+  plugin run beside newer ones. A guard left behind is removed by one
+  process at a time, which looks at it again first: two that found the
+  same one both took the lock, and a delivery was noted twice.
+  plans/queue-script-consolidated.md.

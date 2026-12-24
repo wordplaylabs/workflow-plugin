@@ -165,7 +165,7 @@ import {
   measureFile,
   priceOf,
 } from "./cost.mjs";
-import { briefPaths, noteSeen, seenIn, seenOf } from "./seen.mjs";
+import { briefPaths, commandPaths, noteSeen, seenIn, seenOf } from "./seen.mjs";
 import { isDay, timesOf, timesWords } from "./times.mjs";
 import { dayOf, freshFlags, nextReview, reviewDue, tokensOf, tokensWords } from "./tokens.mjs";
 import { asksResult, reviewsOf, reviewsWords } from "./reviews.mjs";
@@ -1095,6 +1095,17 @@ export function sharedTokens(text = "", seen = {}, { checkout = root } = {}) {
 }
 
 /**
+ * **What a chat wrote shares nothing with it**
+ * (decisions.md#shared-is-what-is-held): `sharedTokens` of the brief or plan
+ * at `path`, or 0 when `state`, the chat's state or its row, holds the path in
+ * `authored`: a brief a planner writes names all it has read, and would raise
+ * its own writer's ceiling the most.
+ */
+export function sharedWith(path, text, state, seen, options = {}) {
+  return (state?.authored || []).includes(path) ? 0 : sharedTokens(text, seen, options);
+}
+
+/**
  * The plans under `plans/`, each with its path and state, the queue's order:
  * handed over first, then those put first, the latest put first on top
  * (decisions.md#plan-put-first), then oldest.
@@ -1577,10 +1588,13 @@ export function sessionsOf(
         // Its executor number, from its worktree.
         number: kind === "executor" ? numberOf(row.cwd) : 0,
         retired: Boolean(state?.retired),
+        // A planner's work in hand past its Planning line too
+        // (decisions.md#in-hand-until-handed-on).
         on:
           (working &&
             plans.find((plan) => plan.state === working && sameSession(plan.session, row.sessionId))
               ?.path) ||
+          (kind === "planner" && inHand(state, { checkout })[0]) ||
           "",
         // When its end timer fires, if it is left quiet.
         endsAt: state?.end?.at || 0,
@@ -1591,6 +1605,8 @@ export function sessionsOf(
         // What it read or wrote of each file, by its tool hook
         // (decisions.md#shared-is-what-is-held).
         seen: seenFor(row.sessionId),
+        // The briefs and plans it wrote, which share nothing with it.
+        authored: state?.authored || [],
         // A planner's plans, which its chat still talks about, where each
         // stands, and how tired it is.
         ...(kind === "planner"
@@ -1629,7 +1645,11 @@ export function withShare(rows, kind, plans, live, { checkout = root } = {}) {
     // A brief leased to this planner is free for it, so each planner's is its own.
     const next = kind === "planner" ? freeBriefs(plans, { live, self: one.sessionId })[0] : first;
     return next
-      ? { ...one, shared: sharedTokens(next.text, one.seen, { checkout }), sharedWith: next.path }
+      ? {
+          ...one,
+          shared: sharedWith(next.path, next.text, one, one.seen, { checkout }),
+          sharedWith: next.path,
+        }
       : one;
   });
 }
@@ -1884,40 +1904,46 @@ export function allowedWhileLocked(command) {
 }
 
 /**
- * **No agent marks a pull request ready for review**
- * (decisions.md#draft-until-reviewed): whether a shell command calls `gh pr
- * ready` without `--undo`. The command is split into simple commands on
+ * **A shell command's simple commands**: `parts`, each with its `words`, their
+ * quotes taken off, its own `text` and whether it `redirects` its output; and
+ * `unsure`, whether the shell may run what no part shows: a command
+ * substitution inside double quotes or an unquoted heredoc, a heredoc with no
+ * end or a delimiter not read whole, or a `$'` string. The command is split on
  * `&&`, `||`, `;`, `|`, `&`, new lines, parentheses and backquotes outside
- * quotes, and each one's words are read with their quotes taken off, so a
- * quoted string naming it (a commit message) is no call. A comment, a
- * heredoc's body and a backslash before a new line are passed over; leading
- * `NAME=value` words, the shell's keywords (`if`, `then`, `do`, ...) and
- * the wrappers that run a command (`env`, `command`, `xargs`, ...) are
- * skipped, and `gh` is known by its file name. `gh api` with GitHub's
- * mutation for it, `markPullRequestReadyForReview`, is the same act.
+ * quotes. A comment, a heredoc's body and a backslash before a new line are
+ * passed over.
  */
-export function marksReady(command) {
-  const parts = [[]];
+function simpleCommands(command) {
+  const parts = [{ words: [], text: "", redirects: false }];
   const heredocs = [];
+  let unsure = false;
   let word = null;
   let quote = "";
+  let from = 0;
+  let i = 0;
   const end = () => {
-    if (word !== null) parts.at(-1).push(word);
+    if (word !== null) parts.at(-1).words.push(word);
     word = null;
   };
   const split = () => {
     end();
-    parts.push([]);
+    parts.at(-1).text = command.slice(from, i);
+    from = i + 1;
+    parts.push({ words: [], text: "", redirects: false });
   };
-  for (let i = 0; i < command.length; i++) {
+  for (; i < command.length; i++) {
     const c = command[i];
     if (quote) {
       if (c === quote) quote = "";
       else if (c === "\\" && quote === '"' && i + 1 < command.length) word += command[++i];
-      else word += c;
+      else {
+        if (quote === '"' && (c === "`" || (c === "$" && command[i + 1] === "("))) unsure = true;
+        word += c;
+      }
       continue;
     }
     if (c === "'" || c === '"') {
+      if (c === "'" && command[i - 1] === "$") unsure = true;
       quote = c;
       word ??= "";
     } else if (c === "\\" && command[i + 1] === "\n") i++;
@@ -1933,32 +1959,54 @@ export function marksReady(command) {
       while (command[j] === " " || command[j] === "\t") j++;
       const at = command.slice(j).match(/^(['"]?)([^\s'";&|<>()]+)\1/);
       if (at) {
-        heredocs.push({ delimiter: at[2], strip });
+        heredocs.push({ delimiter: at[2], strip, quoted: Boolean(at[1]) });
         j += at[0].length;
       }
+      if (!at || at[2].includes("\\") || /[^\s;&|<>()]/.test(command[j] || "")) unsure = true;
       i = j - 1;
     } else if (c === "\n") {
       split();
       // Each heredoc started on the line ends at its delimiter's own line.
-      for (const { delimiter, strip } of heredocs.splice(0)) {
+      for (const { delimiter, strip, quoted } of heredocs.splice(0)) {
         let next = command.indexOf("\n", i + 1);
         while (true) {
           const line = command.slice(i + 1, next === -1 ? undefined : next);
           i = next === -1 ? command.length : next;
-          if ((strip ? line.replace(/^\t+/, "") : line) === delimiter || next === -1) break;
+          if ((strip ? line.replace(/^\t+/, "") : line) === delimiter) break;
+          if (next === -1 || (!quoted && /`|\$\(/.test(line))) unsure = true;
+          if (next === -1) break;
           next = command.indexOf("\n", i + 1);
         }
+        from = i + 1;
       }
     } else if (/\s/.test(c)) end();
     else if (";&|()`".includes(c)) split();
-    else word = (word ?? "") + c;
+    else {
+      if (c === ">") parts.at(-1).redirects = true;
+      word = (word ?? "") + c;
+    }
   }
   end();
+  parts.at(-1).text = command.slice(from);
+  return { parts, unsure: unsure || Boolean(quote) || heredocs.length > 0 };
+}
+
+/**
+ * **No agent marks a pull request ready for review**
+ * (decisions.md#draft-until-reviewed): whether a shell command calls `gh pr
+ * ready` without `--undo`. Its simple commands (`simpleCommands`) are read by
+ * their words, so a quoted string naming it (a commit message) is no call;
+ * leading `NAME=value` words, the shell's keywords (`if`, `then`, `do`, ...)
+ * and the wrappers that run a command (`env`, `command`, `xargs`, ...) are
+ * skipped, and `gh` is known by its file name. `gh api` with GitHub's
+ * mutation for it, `markPullRequestReadyForReview`, is the same act.
+ */
+export function marksReady(command) {
   const skipped = new Set([
     ...["if", "then", "else", "elif", "do", "while", "until", "!", "{", "time"],
     ...["env", "command", "exec", "nohup", "sudo", "xargs"],
   ]);
-  return parts.some((words) => {
+  return simpleCommands(command).parts.some(({ words }) => {
     let call = words.slice(words.findIndex((w) => !skipped.has(w) && !/^[A-Za-z_]\w*=/.test(w)));
     // `plans gh` is `gh` as the project's app.
     if (call[0]?.split("/").pop() === "plans" && call[1] === "gh") call = call.slice(1);
@@ -1966,6 +2014,32 @@ export function marksReady(command) {
     if (call[1] === "api") return call.some((w) => w.includes("markPullRequestReadyForReview"));
     return call[1] === "pr" && call[2] === "ready" && !call.some((w) => /^--undo(=|$)/.test(w));
   });
+}
+
+/** `command` without its output sent to the terminal or to nothing, which writes no file. */
+function quieted(command) {
+  return command.replace(/(?<=\s)(?:2>&1|[12]?>\s?\/dev\/null)(?=[\s;|&)]|$)/g, "");
+}
+
+/**
+ * **A retired planner still hands on its own plans**
+ * (decisions.md#in-hand-until-handed-on): whether each simple command of
+ * `command` is one that writes nothing (`allowedWhileLocked`), `plans start`
+ * with one of `plans` and nothing else, or `plans gh` with any words, its
+ * output in no file. A command whose parts may not show all it runs
+ * (`unsure`) is refused.
+ */
+export function plannerMayRun({ plans = [], command = "" }) {
+  const { parts, unsure } = simpleCommands(quieted(command));
+  if (unsure) return false;
+  return parts
+    .filter(({ words }) => words.length)
+    .every(({ words, text, redirects }) => {
+      if (allowedWhileLocked(text.trim())) return true;
+      if (words[0] !== "plans" || redirects) return false;
+      if (words[1] === "gh") return true;
+      return words[1] === "start" && words.length === 3 && plans.includes(words[2]);
+    });
 }
 
 const READY_REFUSED =
@@ -2856,6 +2930,13 @@ export function askingIn(plan, live, { stateFor = readState, now = Date.now() } 
  * first line: `Question for <owner>: plans/<x>.md.` (decisions.md#one-chat).
  */
 const QUESTION_FOR = /^Question for [^:\n]+: (plans\/[^\s]+?\.md)\.\s*(?:\n|$)/;
+
+/**
+ * A planner's hand-off of a plan, sent to the assistant chat, by its first
+ * line: `Planned: plans/<x>.md.`, the last act of every hand-off
+ * (decisions.md#in-hand-until-handed-on).
+ */
+const PLANNED = /^Planned: (plans\/\S+?\.md)\.(?:\s|$)/;
 
 /** When a plan's window opened: its question, or before any, when the plan was written. */
 function windowOpened(state, plan) {
@@ -7964,7 +8045,7 @@ function startHere(
         ? { reuse: false, why: neededWhy(needs[0], pick.path) }
         : mayReuse({
             usage: chat.usage,
-            shared: sharedTokens(pick.text, chat.seen),
+            shared: sharedWith(pick.path, pick.text, chat, chat.seen),
             inputs: reuseNow(),
             kind: "executor",
             fallback: proj().reuse.executor,
@@ -8142,8 +8223,11 @@ function startHere(
               // What the chat read or wrote of the files the work names.
               shared:
                 kind === "planner"
-                  ? sharedTokens(briefText, one.seen)
-                  : Math.max(0, ...paths.map((path) => sharedTokens(planText(path), one.seen))),
+                  ? sharedWith(paths[0], briefText, one, one.seen)
+                  : Math.max(
+                      0,
+                      ...paths.map((path) => sharedWith(path, planText(path), one, one.seen)),
+                    ),
               // The connectors the plan names that the chat was started without.
               ...(kind === "executor" && paths.length
                 ? {
@@ -9236,12 +9320,13 @@ function addCommand(args = [], { cwd = process.cwd() } = {}) {
   const plansDir = realPath(join(root, "plans"));
   // **The record is closed first** (decisions.md#record-closed-by-add), every
   // named plan's or none, where plans/ is kept in git or not; in the middle
-  // of a rebase the file is staged as it reads, which settles the rebase.
-  const rebasing =
-    spawnSync("git", ["-C", tree, "rev-parse", "-q", "--verify", "REBASE_HEAD"], { cwd: root })
-      .status === 0;
+  // of a rebase the file is staged as it reads, which settles the rebase, and
+  // the record left open is said. Where git does not keep plans/ nothing is
+  // staged and no rebase holds the file, so the record is closed.
+  const rebasing = tracked("plans") && rebaseIn(tree);
   const closes = [];
-  for (const path of rebasing ? [] : [...new Set(paths)]) {
+  const leftOpen = [];
+  for (const path of [...new Set(paths)]) {
     if (!/^plans\/[^/]+\.md$/.test(path)) continue;
     const full = join(root, path);
     let before;
@@ -9253,6 +9338,10 @@ function addCommand(args = [], { cwd = process.cwd() } = {}) {
     }
     const closed = closeRecord(before);
     if (!closed) continue;
+    if (rebasing) {
+      leftOpen.push(path);
+      continue;
+    }
     if (closed.refused) return { said: notClosedWords(path, closed.refused), status: 1 };
     closes.push({ path, full, before, after: closed.text });
   }
@@ -9285,7 +9374,33 @@ function addCommand(args = [], { cwd = process.cwd() } = {}) {
     done = { said: `Not staged: git refused the stage: ${gitSaid(error)}.`, status: 1 };
   }
   if (done.status) putBack();
-  return { said: `${done.status ? "" : told}${done.said}`, status: done.status };
+  if (done.status) return done;
+  const open = leftOpen.map(
+    (path) =>
+      `\nA rebase is in progress here, so "plans add" staged ${path} unchanged and did not finish the record of the build in it, the section headed Draft of "Built". Once no rebase is in progress, run "plans add ${path}" again, which finishes that record.`,
+  );
+  return { said: `${told}${done.said}${open.join("")}`, status: done.status };
+}
+
+/**
+ * Whether a rebase is in progress in worktree `tree`: its git folder holds
+ * `rebase-merge` or `rebase-apply`, as git's own prompt script tests; a
+ * `REBASE_HEAD` a finished rebase left behind is none
+ * (decisions.md#record-closed-by-add).
+ */
+function rebaseIn(tree) {
+  return ["rebase-merge", "rebase-apply"].some((name) => {
+    const at = spawnSync("git", ["-C", tree, "rev-parse", "--git-path", name], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    if (at.status !== 0) return false;
+    try {
+      return statSync(resolve(tree, at.stdout.trim())).isDirectory();
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**
@@ -9632,6 +9747,26 @@ export function listingFor(sessionId, state, live, { now = Date.now(), listing =
 }
 
 /**
+ * **Each `plans/<topic>/draft.md` with no `plans/<topic>.md` beside it**
+ * (decisions.md#draft-seen), oldest first: its `path`, the `plan` it would be
+ * and when it was last written, `at`. Read from the files alone, so a draft
+ * whose session is gone is listed too.
+ */
+function draftsAlone() {
+  let names = [];
+  try {
+    names = readdirSync(join(root, "plans"));
+  } catch {
+    // No plans/: no draft.
+  }
+  return names
+    .map((name) => ({ path: `plans/${name}/draft.md`, plan: `plans/${name}.md` }))
+    .map((one) => ({ ...one, at: mtimeOf(one.path) }))
+    .filter((one) => one.at && !existsSync(join(root, one.plan)))
+    .sort((a, b) => a.at - b.at);
+}
+
+/**
  * The table `plans` prints. `related: false` from the hooks, so a prompt
  * reads nothing from the network; `readers`, what `relatedReaders` returns,
  * for the tests.
@@ -9780,7 +9915,9 @@ export function list({ all = false, live, related = true, readers = null } = {})
         `Deferred until ${hhmm(deferred.until)}: ${deferred.why ? `${deferred.why}; ` : ""}${deferred.paths.join(", ")}${deferred.pid ? "" : ", held while the queue is paused"}`,
       );
   }
-  const width = Math.max(40, ...plans.map((p) => p.path.length + 2));
+  // **A draft with no plan beside it is a line** (decisions.md#draft-seen).
+  const drafts = draftsAlone();
+  const width = Math.max(40, ...[...plans, ...drafts].map((p) => p.path.length + 2));
   const row = (path, rest) => `  ${path.padEnd(width)} ${rest}`;
   // **What each brief and ready plan looks related to**, in the pull request
   // mode: read once, and only when such a row exists, as `pullStates` is.
@@ -9868,6 +10005,25 @@ export function list({ all = false, live, related = true, readers = null } = {})
             .concat(twinRow(p)),
     relatedUnder,
   );
+  // Each draft with the planner that has its plan in hand.
+  const planners = drafts.length
+    ? (live || [])
+        .map((one) => ({ one, state: readState(one.sessionId) }))
+        .filter(
+          ({ one, state }) =>
+            statusOf(one) !== "not running" && isSession("planner", one, state, locks),
+        )
+    : [];
+  group("Draft files not yet made into a plan", drafts, (draft) => {
+    const on = planners.find(({ state }) => inHand(state).includes(draft.plan))?.one;
+    const written = `last written ${new Date(draft.at).toDateString() === now.toDateString() ? hhmm(draft.at) : atOn(draft.at)}`;
+    if (on)
+      return `${written}, ${on.name || "a planner"} [${String(on.sessionId).slice(0, 8)}] is working on it`;
+    // With the sessions unread nobody is known to have left it.
+    return live
+      ? `${written}, nobody is working on it: the assistant either deletes this draft, or makes it the plan ${draft.plan} and runs "plans start" on that plan`
+      : written;
+  });
   // **Asked once**: a plan its planner is asking about, with the chat to
   // answer in and the time the executor takes over.
   group(
@@ -10662,8 +10818,9 @@ function readLocks() {
 
 /**
  * **What a planner's Stop hook does: the executor's rule, for briefs**.
- * Nothing while a brief carries this session's live Planning line
- * (`current`), while paused, or when retired. With briefs waiting that this
+ * Nothing while the session has work in hand (`current`: the brief with its
+ * live Planning line, else the first of `inHand`), while paused, or when
+ * retired. With briefs waiting that this
  * session was not told of: it takes the oldest it is under its ceiling for,
  * each brief judged with what it shares with the chat
  * (decisions.md#reuse-check-cheap, `shared`); else it is retired for a fresh
@@ -10729,6 +10886,39 @@ export function planTaken(text = "") {
  */
 function doneWith(text = "") {
   return planTaken(text) || Boolean(droppedOf(text));
+}
+
+/**
+ * **A planner's work in hand** (decisions.md#in-hand-until-handed-on): the
+ * paths in its state's `open` it has not handed on with its `Planned:` message
+ * (`handed`), neither taken by an executor nor dropped; one whose file is gone
+ * or still a brief counts only while its draft, `plans/<topic>/draft.md`, is
+ * there, a brief with the session's own Planning line being read by the
+ * callers. A retired session has none.
+ */
+export function inHand(state, { checkout = root } = {}) {
+  if (!state || state.retired) return [];
+  const handed = state.handed || [];
+  return (state.open || []).filter((path) => {
+    if (handed.includes(path)) return false;
+    let text = null;
+    try {
+      text = readFileSync(join(checkout, path), "utf8");
+    } catch {
+      // Gone: moved into its draft, or deleted.
+    }
+    if (text !== null && doneWith(text)) return false;
+    return text !== null && stateOf(text)?.kind !== "Brief"
+      ? true
+      : existsSync(join(checkout, path.replace(/\.md$/, ""), "draft.md"));
+  });
+}
+
+/** `state` with `paths` added to its list `key`, or `state` itself when it holds them all. */
+function noteIn(state, key, paths) {
+  const had = state?.[key] || [];
+  const fresh = [...new Set(paths)].filter((path) => path && !had.includes(path));
+  return fresh.length ? { ...state, [key]: [...had, ...fresh] } : state;
 }
 
 /** A plan's `Lands` line in words, for a Ready row, with the pull request it lands in or is stacked on; "" with none. */
@@ -10935,16 +11125,18 @@ export function tiredFor(
     checkout = root,
   } = {},
 ) {
-  const shared = sharedTokens(textOf(brief), state.seen, { checkout });
+  const shared = sharedWith(brief, textOf(brief), state, state.seen, { checkout });
   const verdict = mayReuse({ usage, shared, inputs, fallback, now, kind: "planner" });
   return verdict.reuse ? "" : verdict.why;
 }
 
-/** "plans/a.md" or "plans/a.md and plans/b.md", for a planner's messages. */
+/** What a retired planner may still do with its plans, the end of its refusal (`plannerMayEdit`, `plannerMayRun`). */
 function ownWords(plans) {
+  const only = "Only the following is still allowed.";
+  const gh = 'With no end: running "plans gh" commands.';
   return plans.length === 1
-    ? `Only its own plan, ${plans[0]}, and its sketch folder may still be edited, until an executor starts it.`
-    : `Only its own plans, ${andList(plans)}, and their sketch folders may still be edited, until an executor starts each.`;
+    ? `${only} Until an executor starts building this session's plan, ${plans[0]}: editing that plan and the files in ${plans[0].replace(/\.md$/, "")}/ (with Edit or Write), and running "plans start ${plans[0]}". ${gh}`
+    : `${only} For each of this session's plans, ${andList(plans)}, until an executor starts building that plan: editing it and the files in its folder (with Edit or Write), and running "plans start" on it. ${gh}`;
 }
 
 /**
@@ -10966,17 +11158,18 @@ function briefRelated(path, plans) {
   };
 }
 
-/** A plan the brief in hand became, added to the session's list once its file no longer reads as a brief. */
+/** A plan the brief in hand became, added to the session's list and its work in hand once its file no longer reads as a brief. */
 function noteFinished(state, plans) {
-  const inHand = state.brief ? plans.find((p) => p.path === state.brief) : null;
-  if (!inHand || inHand.state === "brief" || inHand.state === "planning") return state;
-  if (state.plans.includes(inHand.path)) return state;
-  return { ...state, plans: [...state.plans, inHand.path] };
+  const done = state.brief ? plans.find((p) => p.path === state.brief) : null;
+  if (!done || done.state === "brief" || done.state === "planning") return state;
+  if (state.plans.includes(done.path)) return state;
+  return noteIn({ ...state, plans: [...state.plans, done.path] }, "open", [done.path]);
 }
 
 /**
  * **The chat he said it in writes it**: a new plan a planner writes of its own,
- * a follow-up to a taken plan, joins the session's list as it is written, so
+ * a follow-up to a taken plan, joins the session's list and its work in hand
+ * as it is written, so
  * its question holds it ("Asked once") and an executor's Building line closes
  * it to this chat, as for the plan of a brief. `content` is the new file's
  * text: only a plan (a "Plan only" or "Short plan" header) joins, never a
@@ -10988,7 +11181,101 @@ export function noteWritten(state, path, content) {
   if (plans.includes(path) || path === state?.brief) return state;
   const plan = stateOf(content);
   if (!plan || plan.kind === "Brief") return state;
-  return { ...state, plans: [...plans, path] };
+  return noteIn({ ...state, plans: [...plans, path] }, "open", [path]);
+}
+
+/** The files under the checkout's `plans/` a shell command names, as `plans/<...>`, relative or absolute. */
+function plansNamed(command) {
+  return commandPaths(command).map(plansFile).filter(Boolean);
+}
+
+/** A file's path from the root when it is under `plans/`, its folder's links resolved, or "". */
+function plansFile(file) {
+  if (!file) return "";
+  const path = relative(realPath(root), realFile(resolve(root, file)))
+    .split(sep)
+    .join("/");
+  return path.startsWith("plans/") ? path : "";
+}
+
+/**
+ * `state` with each `plans/<x>.md` this call is about to write that is not
+ * there yet in `authored`: a Write's file, or each a writing shell command
+ * names (decisions.md#shared-is-what-is-held).
+ */
+function noteAuthored(state, input) {
+  const command = input.tool_name === "Bash" ? input.tool_input?.command || "" : "";
+  const named =
+    input.tool_name === "Write"
+      ? [planPath(input.tool_input?.file_path)]
+      : command && !allowedWhileLocked(quieted(command))
+        ? plansNamed(command).filter((path) => /^plans\/[^/]+\.md$/.test(path))
+        : [];
+  return noteIn(
+    state,
+    "authored",
+    named.filter((path) => path && !existsSync(join(root, path))),
+  );
+}
+
+/** `plans/<topic>` for a draft at `plans/<topic>/draft.md`, else "". */
+function draftTopic(file) {
+  return /^(plans\/[^/]+)\/draft\.md$/.exec(file)?.[1] || "";
+}
+
+/** `state` with the times of the drafts this shell command names, read before it runs, so one it only reads is known. */
+function noteDrafts(state, input) {
+  const command = input.tool_name === "Bash" ? input.tool_input?.command || "" : "";
+  const named = command ? plansNamed(command).filter((file) => draftTopic(file)) : [];
+  if (!named.length) return state;
+  const times = Object.fromEntries(named.map((file) => [file, mtimeOf(file)]));
+  return { ...state, draftsAt: { ...(state.draftsAt || {}), ...times } };
+}
+
+/**
+ * **What a planner writes under `plans/` is its work in hand**
+ * (decisions.md#in-hand-until-handed-on), read after the call: a brief with
+ * this session's Planning line, and `plans/<topic>.md` for a draft it wrote at
+ * `plans/<topic>/draft.md`. A shell command is read by the paths it names, a
+ * draft counting when the command made or changed it (`noteDrafts`), and for a
+ * Planning line by the briefs leased too. A path taken up again is no longer
+ * handed on, and a plan a shell command put in place joins the session's plans.
+ */
+function noteInHand(input, sessionId, statePath) {
+  const state = readState(sessionId);
+  if (state.retired) return;
+  const command = input.tool_name === "Bash" ? input.tool_input?.command || "" : "";
+  const files = input.tool_input?.file_path
+    ? [plansFile(input.tool_input.file_path)]
+    : command && !allowedWhileLocked(quieted(command))
+      ? [...plansNamed(command), ...Object.keys(leases())]
+      : [];
+  let noted = state;
+  for (const file of new Set(files)) {
+    const topic = draftTopic(file);
+    if (topic) {
+      const at = mtimeOf(file);
+      if (!at || (command && at === state.draftsAt?.[file])) continue;
+      noted = noteIn(noted, "open", [`${topic}.md`]);
+      // A draft of a plan that stands is a revision: handed on, it stays so.
+      if (!existsSync(join(root, `${topic}.md`))) noted = takenUp(noted, `${topic}.md`);
+    } else if (/^plans\/[^/]+\.md$/.test(file)) {
+      const text = planText(file);
+      const plan = stateOf(text);
+      if (plan?.state === "planning" && sameSession(plan.session, sessionId))
+        noted = takenUp(noteIn(noted, "open", [file]), file);
+      else if (command && [...(noted.open || []), ...(noted.authored || [])].includes(file))
+        noted = noteWritten({ ...noted, plans: noted.plans || [] }, file, text);
+    }
+  }
+  if (noted !== state) writeJson(statePath, noted);
+}
+
+/** `state` with `path` in hand again, out of the paths handed on. */
+function takenUp(state, path) {
+  return state.handed?.includes(path)
+    ? { ...state, handed: state.handed.filter((one) => one !== path) }
+    : state;
 }
 
 /**
@@ -11072,18 +11359,21 @@ function plannerHook(mode, input, sessionId, statePath) {
   // A shell command names no file, so every plan the deferral holds is read.
   if (mode === "wrote") {
     leaveAsking(input);
+    // Before the leases it reads are ended.
+    noteInHand(input, sessionId, statePath);
     leaveHanded(input);
     noteShared(input, sessionId);
     return;
   }
   let state = readState(sessionId);
   state = { ...state, plans: state.plans || [] };
-  if (mode === "tool" && input.tool_name === "Write") {
-    const path = planPath(input.tool_input?.file_path);
-    const noted =
+  if (mode === "tool" && !state.retired) {
+    const path = input.tool_name === "Write" ? planPath(input.tool_input?.file_path) : "";
+    const written =
       path && !existsSync(join(root, path))
         ? noteWritten(state, path, String(input.tool_input?.content || ""))
         : state;
+    const noted = noteDrafts(noteAuthored(written, input), input);
     if (noted !== state) writeJson(statePath, (state = noted));
   }
   if (mode === "tool") {
@@ -11095,9 +11385,18 @@ function plannerHook(mode, input, sessionId, statePath) {
     // message goes ahead.
     if (input.tool_name === "SendMessage") {
       const to = String(input.tool_input?.to || "");
-      const named = / Assistant\b/.test(` ${to}`)
-        ? QUESTION_FOR.exec(String(input.tool_input?.message || "").trimStart())?.[1]
+      const message = / Assistant\b/.test(` ${to}`)
+        ? String(input.tool_input?.message || "").trimStart()
         : "";
+      // **The hand-off's last act ends the work in hand**
+      // (decisions.md#in-hand-until-handed-on).
+      const planned = PLANNED.exec(message)?.[1];
+      if (planned) {
+        const noted = noteIn(state, "handed", [planned]);
+        if (noted !== state) writeJson(statePath, noted);
+        return;
+      }
+      const named = QUESTION_FOR.exec(message)?.[1];
       const held = new Set([state.brief, ...state.plans].filter(Boolean));
       if (!named || !held.has(named)) return;
       const now = Date.now();
@@ -11143,6 +11442,8 @@ function plannerHook(mode, input, sessionId, statePath) {
     if (command !== null && allowedWhileLocked(command)) return;
     // Only the plans this session wrote: a brief it was cut off on went to the next planner.
     if (plannerMayEdit({ plans: state.plans, toolName: input.tool_name, filePath })) return;
+    // Its hand-off's own commands (decisions.md#in-hand-until-handed-on).
+    if (command !== null && plannerMayRun({ plans: state.plans, command })) return;
     deny(
       `This session is retired: its plans are in the queue. Do not plan again; say so, and stop.${state.plans.length ? ` ${ownWords(state.plans)}` : ""}`,
     );
@@ -11179,10 +11480,12 @@ function plannerHook(mode, input, sessionId, statePath) {
       : "";
     const queued = named ? readPlans(join(root, "plans"), liveIds(live)) : [];
     // A brief named mid-plan does not replace the one in hand.
-    const inHand = queued.some(
-      (p) => p.state === "planning" && sameSession(p.session, sessionId) && p.path !== named,
-    );
-    const taking = Boolean(named && !tired && !inHand);
+    const midway =
+      inHand(state).some((path) => path !== named) ||
+      queued.some(
+        (p) => p.state === "planning" && sameSession(p.session, sessionId) && p.path !== named,
+      );
+    const taking = Boolean(named && !tired && !midway);
     // **What the brief looks related to**, once per brief.
     const said = state.relatedSaid || [];
     const found = taking && !said.includes(named) ? briefRelated(named, queued) : null;
@@ -11214,7 +11517,7 @@ function plannerHook(mode, input, sessionId, statePath) {
   // The brief in hand is the one whose live Planning line names this session.
   const current =
     plans.find((p) => p.state === "planning" && sameSession(p.session, sessionId)) || null;
-  if (current) state.brief = current.path;
+  if (current) state = noteIn({ ...state, brief: current.path }, "open", [current.path]);
   state = noteFinished(state, plans);
   // **A model's own limit falls back to Opus**
   // (decisions.md#model-limit-falls-back): read at the cutoff, and at a stop
@@ -11260,10 +11563,13 @@ function plannerHook(mode, input, sessionId, statePath) {
     // (decisions.md#brief-leased), so two never plan one brief.
     const waiting = freeBriefs(plans, { live, self: sessionId }).map((p) => ({
       ...p,
-      shared: sharedTokens(p.text, seenOf(sessionId)),
+      shared: sharedWith(p.path, p.text, state, seenOf(sessionId)),
     }));
     const decision = decidePlannerStop({
-      current,
+      // **A stop with work in hand retires nobody and names no brief**
+      // (decisions.md#in-hand-until-handed-on), as one that waits for its
+      // cold readers, which run in the background.
+      current: current || inHand(state)[0] || null,
       waiting,
       // Cut off by its model's limit, it is named no brief: each goes to a
       // fresh planner, on Opus.
@@ -11347,8 +11653,7 @@ function heldTarget(file) {
 }
 
 function planPath(file) {
-  if (!file) return "";
-  const path = relative(realPath(root), realFile(resolve(root, file)));
+  const path = plansFile(file);
   return /^plans\/[^/]+\.md$/.test(path) ? path : "";
 }
 
@@ -12716,7 +13021,12 @@ function hook(mode, input) {
     else reason = outsideTree(input) || buildingRefusal(input, statePath);
     // A writing command may write a Building line: the plans' times before it,
     // for the wrote hook's judgement.
-    if (!reason && command !== null) writeJson(statePath, { ...state, plansAt: planTimes() });
+    if (!reason) {
+      const noted = noteAuthored(state, input);
+      if (command !== null) writeJson(statePath, { ...noted, plansAt: planTimes() });
+      else if (noted !== state)
+        writeJson(statePath, { ...readState(sessionId), authored: noted.authored });
+    }
     if (reason) {
       deny(reason);
     }
@@ -12847,7 +13157,7 @@ function hook(mode, input) {
         unclaim(p.path, sessionId);
         return false;
       })
-      .map((p) => ({ ...p, shared: sharedTokens(p.text, seenOf(sessionId)) }));
+      .map((p) => ({ ...p, shared: sharedWith(p.path, p.text, state, seenOf(sessionId)) }));
     const handed = free.filter((p) => {
       if (p.state !== "handed") return false;
       const n = Number(/^executor-(\d+)$/.exec(p.tree || "")?.[1]) || 0;

@@ -953,7 +953,8 @@ session takes the next plan or brief while its context is under the
 ceiling the queue works out for this project and agent, the wash of
 `context-cost` from inputs measured in its transcripts, raised by what
 the chat read or wrote of the files the work names (at most each
-file's size), never over 480k, its cache still warm; the project
+file's size), and not raised at all for a brief or a plan the chat
+itself wrote, never over 480k, its cache still warm; the project
 file's `reuse` (200k for an executor, 160k for a planner by default)
 serves only while the project has under five sessions of the agent.
 A chat in the middle of its work is kept warm, its prompt cache kept
@@ -1185,10 +1186,17 @@ start --agent planner` starts a planner under the executor's bounds.
 
 **A planner with room left takes the next brief**: the oldest brief it
 is under its ceiling for, in a session it may reuse ("A chat is kept
-while it is cheaper than a fresh one"); else it retires. `plans start`,
-whoever runs it, hands a brief to a live planner only
-when that planner is under its ceiling for the brief and not waiting on a
-question, by message when it is idle and by its Stop hook when it is
+while it is cheaper than a fresh one"); else it retires. A brief a
+planner took, and a plan or a draft it wrote, is its work in hand until
+its `Planned:` message hands the plan on. A planner with work in hand is
+neither named a brief nor retired at a stop, and a start that opens a
+fresh planner opens it beside that one, never in its place. `plans`
+lists each `plans/<topic>/draft.md` with no `plans/<topic>.md` under
+`Draft files not yet made into a plan`: with the planner working on it,
+or, when none is, as the assistant's to delete or make into its plan.
+`plans start`, whoever runs it, hands a brief to a live planner only
+when that planner is under its ceiling for the brief and not waiting on
+a question, by message when it is idle and by its Stop hook when it is
 busy. Either way the brief is leased to that planner, held for it alone
 for thirty minutes, each brief its own lease: `plans` says
 who holds it and until when, the holder's Planning line in it ends the lease, a brief
@@ -1199,7 +1207,8 @@ Planning line, and at the lease's end a timer the queue sets with the lease star
 unless its holder is still busy with room, which takes it at its stop
 while the lease renews for another thirty minutes, each time it ends
 with its holder still busy with room (decisions.md#brief-leased).
-(decisions.md#planner-takes-next-brief)
+(decisions.md#planner-takes-next-brief,
+decisions.md#in-hand-until-handed-on, decisions.md#draft-seen)
 
 **A brief can be planned twice, apart.** For a change that matters, the
 owner may have one brief planned by two planners, neither of which sees

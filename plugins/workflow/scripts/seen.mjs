@@ -37,8 +37,14 @@ export function briefPaths(text) {
   return [...new Set(found)];
 }
 
-/** An absolute path with an extension in a shell command, for `seenIn`. */
+/** An absolute path with an extension in a shell command. */
 const ABSOLUTE_PATH = /(?<![\w/.:-])\/(?:[\w.@+-]+\/)+[\w.@+-]*\.\w+/g;
+
+/** The files a shell command names, by `briefPaths`, a leading `./` left out, and as absolute paths. */
+export function commandPaths(command) {
+  const named = command.replace(/(?<![\w/.:-])\.\//g, "");
+  return [...briefPaths(named), ...(command.match(ABSOLUTE_PATH) || [])];
+}
 
 /**
  * `path`, resolved from `cwd`, relative to `checkout` when it is a file there,
@@ -92,8 +98,7 @@ export function seenIn(input = {}, { checkout = here() } = {}) {
   else if (input.tool_name === "Write") chars = size(args.content);
   else if (input.tool_name === "Bash") {
     chars = size(response?.stdout) + size(response?.stderr);
-    const command = String(args.command || "");
-    named = [...briefPaths(command), ...(command.match(ABSOLUTE_PATH) || [])];
+    named = commandPaths(String(args.command || ""));
   } else return {};
   if (!(chars > 0)) return {};
   const cwd = input.cwd || checkout;

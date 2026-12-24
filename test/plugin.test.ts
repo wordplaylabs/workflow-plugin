@@ -6309,11 +6309,11 @@ describe("what an agent writes for another to read is read cold", () => {
     expect(text).toContain("`## Read cold, <date>`");
     // Codex C1, C4, C5, C6: a draft the queue does not see, one context, a refused model, a failed reader.
     expect(text).toContain(
-      "is read as a draft, `plans/<topic>/draft.md`, which the queue does not see, and written to its place in `plans/` only once the loop has ended",
+      "is read as a draft, `plans/<topic>/draft.md`, which no executor takes, and written to its place in `plans/` only once the loop has ended",
     );
     // plans/plan-leased-before-handed-on.md: a short plan is read where it is, held by the queue.
     expect(text).toContain(
-      "A plan or a brief is read as a draft, `plans/<topic>/draft.md`, which the queue does not see",
+      "A plan or a brief is read as a draft, `plans/<topic>/draft.md`, which no executor takes",
     );
     expect(text).toContain(
       "A short plan is read where it is, `plans/<topic>.md`: the queue gives one the assistant writes to no executor until `plans start` names it.",

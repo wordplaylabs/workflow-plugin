@@ -1252,7 +1252,12 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   (`kept-warm`) and a fresh executor pays its first turn; one that ends
   first hands the plan over. One mark for every plan: a Resumed heading
   is never taken out, so the Building line alone could not be it.
-  plans/executor-retired-before-deploy-check.md.
+  In the middle of a rebase (the worktree's git folder holds
+  `rebase-merge` or `rebase-apply`, as git's own prompt tests; a
+  `REBASE_HEAD` left behind is none) a plan git keeps is staged as it
+  reads, and `plans add` says its record is still to be closed.
+  plans/executor-retired-before-deploy-check.md,
+  plans/planner-finishes-its-hand-off.md.
 - `plans-reach-an-executor` **A free plan never waits while an executor
   is free: a plan named to a session that stops without taking it goes
   to a fresh executor, `plans start` gives the next to the
@@ -1887,6 +1892,21 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   (`context-cost`). plans/cache-aware-queue.md,
   plans/reuse-ceiling-per-agent.md, plans/simpler-agents.md,
   plans/adaptive-reuse.md.
+- `in-hand-until-handed-on` **A brief is its planner's until its plan is
+  handed on: a stop before its `Planned:` message retires nobody and
+  names no brief.** (Javi, 23 December) Four planners of one project
+  were retired at the stop that waited for their cold readers, which run
+  in the background; three could not put their plan behind its issue, and
+  one left the second plan of a brief as a draft nothing showed. The
+  message is the hand-off's last act, so nothing new is asked of the
+  planner. Retired, it still runs `plans start` on its own plans and
+  `plans gh`: a change after the hand-off needs both.
+  plans/planner-finishes-its-hand-off.md.
+- `draft-seen` **A draft with no plan beside it is a line of `plans`,
+  with who is working on it.** (Javi, 23 December) A file a planner wrote
+  under `plans/` is never left where no line shows it; read from the
+  files, so it holds when its session is gone.
+  plans/planner-finishes-its-hand-off.md.
 - `brief-leased` **A brief left with a live planner is leased to it
   for thirty minutes, each brief its own lease; one over its ceiling or
   waiting on a question gets a fresh planner at once, and a brief not
@@ -2362,7 +2382,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/shared-count-fixes.md.
 - `shared-is-what-is-held` **What a plan or brief shares with a chat is
   what the chat read or wrote of each file it names, at most the file's
-  size, never the file's whole size.** (Javi, 6 November) A file counted
+  size, never the file's whole size, and nothing for a brief or a plan
+  whose file the chat itself wrote.** (Javi, 6 November) A file counted
   whole raised an executor's ceiling from 74k to 157k for a 331 KB test
   file it had changed a few hunks of (13k tokens held of 83k); the share
   is what a fresh chat would have to read again. The count is the tool
@@ -2370,8 +2391,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   log of the session's that a hook never reads, so parallel hooks lose
   nothing: no model call, no transcript read, nothing in the agent's
   context. A file changed with no output is not held, and a command's
-  output is split evenly among the files it names. plans/shared-file-share.md,
-  plans/shared-count-fixes.md.
+  output is split evenly among the files it names. (Javi, 23 December) A
+  planner wrote briefs that named all it had read, each raising its own
+  ceiling, and at 201k tokens of a 204k ceiling was offered them again.
+  plans/shared-file-share.md, plans/shared-count-fixes.md,
+  plans/planner-finishes-its-hand-off.md.
 - `one-thread` **The executor works in one thread, with a subagent only
   in four named cases.** (per Anthropic's multi-agent research post, 27
   October) A plan's steps share one context, coding has few parallel

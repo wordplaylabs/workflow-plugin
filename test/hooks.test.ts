@@ -150,6 +150,9 @@ import {
   openPulls,
   ownOf,
   plannerMayEdit,
+  plannerMayRun,
+  inHand,
+  sharedWith,
   pushedBranches,
   relatedLines,
   relatedOf,
@@ -5161,7 +5164,7 @@ describe("the planner queue", () => {
       const other = tool("Edit", { file_path: join(repo, "plans", "other.md") });
       expect(other).toContain('"permissionDecision":"deny"');
       expect(other).toContain(
-        "Only its own plan, plans/late.md, and its sketch folder may still be edited, until an executor starts it.",
+        String.raw`Only the following is still allowed. Until an executor starts building this session's plan, plans/late.md: editing that plan and the files in plans/late/ (with Edit or Write), and running \"plans start plans/late.md\". With no end: running \"plans gh\" commands.`,
       );
       const heredoc = tool("Bash", { command: "cat >> plans/late.md <<'EOF'\nDecided\nEOF" });
       expect(heredoc).toContain('"permissionDecision":"deny"');
@@ -5249,7 +5252,7 @@ describe("the planner queue", () => {
         expect(tool("gone-to-build.md")).toContain("the plan is the executor's now");
       }
       expect(tool("someone-else.md")).toContain(
-        "Only its own plans, plans/mine.md and plans/gone-to-build.md, and their sketch folders",
+        String.raw`Only the following is still allowed. For each of this session's plans, plans/mine.md and plans/gone-to-build.md, until an executor starts building that plan: editing it and the files in its folder (with Edit or Write), and running \"plans start\" on it. With no end: running \"plans gh\" commands.`,
       );
       // A follow-up the planner writes itself joins its own plans as it is written.
       writeFileSync(
@@ -5285,7 +5288,12 @@ describe("the planner queue", () => {
     put("next-brief.md", brief("27 October 2026"));
     writeFileSync(
       stateFile(id),
-      JSON.stringify({ agent: "planner", brief: "plans/first-plan.md", plans: [] }),
+      JSON.stringify({
+        agent: "planner",
+        brief: "plans/first-plan.md",
+        plans: [],
+        handed: ["plans/first-plan.md"],
+      }),
     );
     const env = {
       WORKFLOW_LIVE: JSON.stringify([
@@ -5325,7 +5333,12 @@ describe("the planner queue", () => {
       for (const file of files)
         writeFileSync(
           file,
-          JSON.stringify({ agent: "planner", brief: "plans/own-plan.md", plans: [] }),
+          JSON.stringify({
+            agent: "planner",
+            brief: "plans/own-plan.md",
+            plans: [],
+            handed: ["plans/own-plan.md"],
+          }),
         );
     };
     const env = {
@@ -5391,7 +5404,12 @@ describe("the planner queue", () => {
     const stop = () => {
       writeFileSync(
         stateFile(id),
-        JSON.stringify({ agent: "planner", brief: "plans/twin-own-plan.md", plans: [] }),
+        JSON.stringify({
+          agent: "planner",
+          brief: "plans/twin-own-plan.md",
+          plans: [],
+          handed: ["plans/twin-own-plan.md"],
+        }),
       );
       return run(
         join(here, "plan-queue.mjs"),
@@ -9887,6 +9905,38 @@ describe("a brief reaches a free planner", () => {
     expect(decision.replace).toBeUndefined();
   });
 
+  // plans/planner-finishes-its-hand-off.md, part 1.
+  it("a planner with work in hand is started beside, not replaced", () => {
+    const checkout = temp("beside-");
+    mkdirSync(join(checkout, "plans", "own"), { recursive: true });
+    writeFileSync(join(checkout, "plans", "own", "draft.md"), "# Own\n");
+    const id = "beside00-aaaa-0000-0000-000000000000";
+    const rows = (state: object) =>
+      sessionsOf(
+        "planner",
+        [{ sessionId: id, name: "Docs Planner 34", kind: "background", status: "idle", pid: 1 }],
+        [],
+        {
+          trees: [],
+          plans: [],
+          stateFor: () => ({ agent: "planner", plans: [], ...state }) as never,
+          seenFor: () => ({}),
+          usageFor: () => ({ context: 230_000, at: now - MIN }) as never,
+          fallback,
+          checkout,
+        },
+      );
+    const [holding] = rows({ open: ["plans/own.md"] });
+    expect(holding.on).toBe("plans/own.md");
+    const beside = canStart(facts([holding], "plans/a.md"));
+    expect(beside).toMatchObject({ start: true });
+    expect(beside.note).toContain("Started beside Docs Planner 34");
+    expect(beside.replace).toBeUndefined();
+    const [handed] = rows({ open: ["plans/own.md"], handed: ["plans/own.md"] });
+    expect(handed.on).toBe("");
+    expect(canStart(facts([handed], "plans/a.md")).replace).toMatchObject([{ sessionId: id }]);
+  });
+
   it("canStart starts beside a planner waiting for input whatever its context, saying it waits for Javi's answer", () => {
     for (const k of [10, 230, null]) {
       for (const on of ["", "plans/own.md"]) {
@@ -10205,6 +10255,398 @@ describe("a brief reaches a free planner", () => {
     expect(
       decidePlannerStop({ waiting: [], usage: { context: 240_000, at: now - MIN }, now }),
     ).toBeNull();
+  });
+});
+
+/** plans/planner-finishes-its-hand-off.md: a planner's work in hand, its hand-off and its drafts. */
+describe("a planner finishes its hand-off", () => {
+  const id = "a1b2c3d4-aaaa-4000-8000-000000000000";
+  const brief = (more = "") =>
+    `# A topic\n\nBrief for the planner, 23 December 2026, by the assistant with Javi.\n\n## What was asked\n\nSomething.\n${more}`;
+  const plan = "# A plan\n\nPlan only, 23 December 2026, for Javi; the executor builds it.\n";
+  /** A project with one brief waiting, and a planner in it at `context` tokens; starts are recorded, none is made. */
+  const project = (name: string, context = 400_000) => {
+    const dir = fixture(name);
+    const rows = [
+      {
+        sessionId: id,
+        name: `${name} Planner 4`,
+        kind: "background",
+        status: "busy",
+        pid: 1,
+        cwd: dir,
+      },
+    ];
+    const calls = join(dir, "calls.log");
+    const starts = join(dir, ".claude", "starts.log");
+    // An executor holds the lock, so no stop starts one.
+    writeFileSync(
+      join(dir, ".claude", "executor.1.lock"),
+      JSON.stringify({ sessionId: "held", pid: process.pid, released: false }),
+    );
+    const transcript = join(dir, "t.jsonl");
+    writeFileSync(
+      transcript,
+      `${JSON.stringify({
+        type: "assistant",
+        timestamp: new Date().toISOString(),
+        message: { usage: { input_tokens: 10, cache_read_input_tokens: context } },
+      })}\n`,
+    );
+    const env: Record<string, string> = {
+      WORKFLOW_ROOT: dir,
+      CLAUDE_PROJECT_DIR: dir,
+      WORKFLOW_CLAUDE: fakeClaude(dir, { prefix: "hand", calls }),
+      WORKFLOW_LIVE: "",
+      WORKFLOW_STARTS_LOG: starts,
+      WORKFLOW_USAGE_FILE: join(dir, ".claude", "usage.json"),
+    };
+    writeFileSync(join(dir, "rows.json"), JSON.stringify(rows));
+    made.push(stateFile(id), seenFile(id));
+    for (const file of [stateFile(id), seenFile(id)]) rmSync(file, { force: true });
+    const hook = (mode: string, more: object = {}) =>
+      run(
+        join(here, "plan-queue.mjs"),
+        [mode],
+        { session_id: id, agent_type: "planner", transcript_path: transcript, cwd: dir, ...more },
+        env,
+      );
+    return {
+      dir,
+      env,
+      rows,
+      hook,
+      put: (path: string, text: string) => {
+        mkdirSync(dirname(join(dir, "plans", path)), { recursive: true });
+        writeFileSync(join(dir, "plans", path), text);
+      },
+      drop: (path: string) => rmSync(join(dir, "plans", path), { recursive: true }),
+      stop: () => hook("stop"),
+      /** A tool call: its hook before, what it does, its hook after. */
+      call: (tool_name: string, tool_input: object, act: () => void = () => {}) => {
+        const said = hook("tool", { tool_name, tool_input });
+        act();
+        if (tool_name !== "SendMessage") hook("wrote", { tool_name, tool_input });
+        return said;
+      },
+      state: () => JSON.parse(readFileSync(stateFile(id), "utf8")),
+      give: (state: object) =>
+        writeFileSync(stateFile(id), JSON.stringify({ agent: "planner", plans: [], ...state })),
+      planners: () =>
+        (existsSync(starts) ? readFileSync(starts, "utf8") : "").match(/Planner \d+/g) || [],
+    };
+  };
+  const planned = (path: string, to = "Docs Assistant") => ({
+    to,
+    message: `Planned: ${path}.\nWhen you look, then it is there.`,
+  });
+
+  it("a planner that stops with work in hand is neither retired nor named a brief", () => {
+    const one = project("Hand");
+    one.put("waiting.md", brief());
+    one.put("own.md", plan);
+    one.give({ brief: "plans/own.md", plans: ["plans/own.md"], open: ["plans/own.md"] });
+    const said = one.stop();
+    expect(said).not.toContain("Retired:");
+    expect(said).not.toContain("can take it");
+    expect(one.state().retired).toBeFalsy();
+    expect(one.planners()).toEqual([]);
+  });
+
+  it("a planner's work in hand opens by its Planning line, its draft and its plan, and survives a stop at each", () => {
+    const one = project("Split");
+    one.put("waiting.md", brief());
+    one.put("asked.md", brief());
+    one.give({ brief: "plans/asked.md" });
+    const file = (path: string) => join(one.dir, "plans", path);
+    // The Planning line.
+    const taken = brief().replace("\n\n", `\n\n## Planning, 23 December 2026, session ${id}\n\n`);
+    one.call("Edit", { file_path: file("asked.md") }, () => one.put("asked.md", taken));
+    expect(one.state().open).toEqual(["plans/asked.md"]);
+    // The brief moved into a draft's folder by a shell command, by its whole path.
+    one.call(
+      "Bash",
+      { command: `mkdir -p plans/first && mv plans/asked.md ${file("first/draft.md")}` },
+      () => {
+        one.drop("asked.md");
+        one.put("first/draft.md", plan);
+      },
+    );
+    expect(one.stop()).not.toContain("Retired:");
+    // The first of two plans written and handed on, the second still a draft.
+    one.call("Write", { file_path: file("first.md"), content: plan }, () =>
+      one.put("first.md", plan),
+    );
+    one.drop("first/draft.md");
+    one.call("Write", { file_path: file("second/draft.md"), content: plan }, () =>
+      one.put("second/draft.md", plan),
+    );
+    one.call("SendMessage", planned("plans/first.md"));
+    expect(inHand(one.state(), { checkout: one.dir })).toEqual(["plans/second.md"]);
+    expect(one.stop()).not.toContain("Retired:");
+    expect(one.state().retired).toBeFalsy();
+    // The second written in its place and handed on: the next stop retires the session.
+    one.call("Write", { file_path: file("second.md"), content: plan }, () =>
+      one.put("second.md", plan),
+    );
+    one.drop("second/draft.md");
+    expect(one.stop()).not.toContain("Retired:");
+    one.call("SendMessage", planned("plans/second.md"));
+    expect(one.stop()).toContain("Retired:");
+    expect(one.state().plans).toEqual(["plans/first.md", "plans/second.md"]);
+  });
+
+  it("a draft another planner left is not this one's by reading it", () => {
+    const one = project("Reads");
+    one.put("theirs/draft.md", plan);
+    one.give({});
+    const calls = [
+      "cat plans/theirs/draft.md",
+      "cat plans/theirs/draft.md 2>/dev/null",
+      "cat plans/theirs/draft.md > notes.txt",
+    ];
+    for (const command of calls) one.call("Bash", { command });
+    expect(one.state().open).toBeUndefined();
+    // Changed by the command, it is.
+    one.call("Bash", { command: "echo more >> ./plans/theirs/draft.md" }, () => {
+      const later = new Date(Date.now() + 60_000);
+      utimesSync(join(one.dir, "plans", "theirs", "draft.md"), later, later);
+    });
+    expect(one.state().open).toEqual(["plans/theirs.md"]);
+  });
+
+  it("a plan a shell command puts in place is the planner's own, and a path taken up again is in hand again", () => {
+    const one = project("Moved");
+    one.give({});
+    one.call("Bash", { command: "cp notes.md ./plans/second.md" }, () =>
+      one.put("second.md", plan),
+    );
+    expect(one.state()).toMatchObject({ plans: ["plans/second.md"], open: ["plans/second.md"] });
+    one.call("SendMessage", planned("plans/second.md"));
+    expect(inHand(one.state(), { checkout: one.dir })).toEqual([]);
+    // The plan comes back as a brief at its path, and is taken again.
+    one.drop("second.md");
+    one.call("Write", { file_path: join(one.dir, "plans", "second", "draft.md") }, () =>
+      one.put("second/draft.md", plan),
+    );
+    expect(inHand(one.state(), { checkout: one.dir })).toEqual(["plans/second.md"]);
+  });
+
+  it("a planner's Planned message ends its work in hand", () => {
+    const one = project("Ends");
+    one.put("waiting.md", brief());
+    one.put("own.md", plan);
+    one.give({ brief: "plans/own.md", plans: ["plans/own.md"], open: ["plans/own.md"] });
+    // To another chat it ends nothing.
+    expect(one.call("SendMessage", planned("plans/own.md", "Docs Planner 5"))).toBe("");
+    expect(one.stop()).not.toContain("Retired:");
+    expect(one.call("SendMessage", planned("plans/own.md"))).toBe("");
+    expect(one.state().handed).toEqual(["plans/own.md"]);
+    expect(one.stop()).toContain("Retired:");
+    expect(one.state().retired).toBe(true);
+    expect(one.planners()).not.toEqual([]);
+  });
+
+  it("a brief named at a stop and never taken still goes to a fresh planner", () => {
+    const one = project("Declined", 1_000);
+    one.put("waiting.md", brief());
+    one.put("own.md", plan);
+    one.give({ brief: "plans/own.md", plans: ["plans/own.md"], handed: ["plans/own.md"] });
+    expect(one.stop()).toContain("can take it: plans/waiting.md");
+    expect(one.state().open).toBeUndefined();
+    expect(one.stop()).toContain(
+      "Retired: the brief named at the last stop is still waiting, untaken.",
+    );
+  });
+
+  it("a brief named while work is in hand does not replace it", () => {
+    const one = project("Midway", 1_000);
+    one.put("waiting.md", brief());
+    one.put("own/draft.md", plan);
+    one.give({ brief: "plans/own.md", open: ["plans/own.md"] });
+    one.hook("prompt", { prompt: "Plan plans/waiting.md: it is a brief for the planner." });
+    expect(one.state().brief).toBe("plans/own.md");
+  });
+
+  it("an open path whose file is gone stays in hand only while its draft is there", () => {
+    const one = project("Gone");
+    const state = { open: ["plans/own.md"] };
+    const held = (more: object = {}) => inHand({ ...state, ...more }, { checkout: one.dir });
+    expect(held()).toEqual([]);
+    one.put("own/draft.md", plan);
+    expect(held()).toEqual(["plans/own.md"]);
+    expect(held({ handed: ["plans/own.md"] })).toEqual([]);
+    expect(held({ retired: true })).toEqual([]);
+    one.put("own.md", plan);
+    expect(held()).toEqual(["plans/own.md"]);
+    // A brief given back, its Planning line and its draft gone, is nobody's.
+    one.put("own.md", brief());
+    expect(held()).toEqual(["plans/own.md"]);
+    one.drop("own/draft.md");
+    expect(held()).toEqual([]);
+    one.put("own.md", `${plan}\n## Dropped, 23 December 2026\n\nDropped on Javi's word: no.\n`);
+    expect(held()).toEqual([]);
+    one.put(
+      "own.md",
+      plan.replace("\n\n", "\n\n## Building, 23 December 2026, session abcdef12\n\n"),
+    );
+    expect(held()).toEqual([]);
+  });
+
+  it("a retired planner runs plans start on its own plan and plans gh, and nothing joined to them", () => {
+    const one = project("Retired");
+    one.put("own.md", plan);
+    one.put("other.md", plan);
+    one.give({ retired: true, plans: ["plans/own.md"] });
+    const may = (command: string) => plannerMayRun({ plans: ["plans/own.md"], command });
+    const comments = `plans gh api "repos/{owner}/{repo}/issues/12/comments" --paginate --jq '.[] | select(.user.type == "Bot") | select(.body | startswith("<!-- workflow: plan -->") or startswith("<details><summary>The whole plan")) | .id'`;
+    const allowed = [
+      "plans start plans/own.md",
+      "plans gh issue comment 12 --body-file plans/own/plan-comment.md",
+      comments,
+      "cd plans && plans start plans/own.md 2>&1 | tail -3",
+      "plans gh issue view 12 >/dev/null; plans",
+      "plans gh issue comment 12 --body-file - <<'EOF'\nRun `x` > y; $(z).\nEOF",
+      'plans gh issue comment 12 --body "a > b; rm it"',
+    ];
+    const refused = [
+      "plans start plans/other.md",
+      "plans start",
+      "plans start plans/own.md plans/other.md",
+      "plans gh issue view 12 && rm -rf plans",
+      "plans gh issue view 12 | tee plans/other.md",
+      "plans gh issue view 12 > plans/other.md",
+      'plans gh issue comment 12 --body "$(rm -rf plans)"',
+      "plans gh issue comment 12 --body $(rm -rf plans)",
+      "plans gh issue comment 12 --body-file - <<EOF\n`rm -rf plans`\nEOF",
+      "plans gh issue view 12\nrm -rf plans",
+      "plans gh issue comment 12 --body-file - <<\\EOF\nx\nEOF\nrm -rf plans",
+      "plans gh issue comment 12 --body-file - <<E'O'F\nx\nEOF\nrm -rf plans",
+      "plans gh issue comment 12 --body-file - <<EOF\nx\n$(rm -rf plans)",
+      "plans gh issue comment 12 --body $'a\\'; rm -rf plans; echo '",
+      "plans gh issue view 12 & rm -rf plans",
+      "PATH=/tmp plans gh issue view 12",
+      "/tmp/plans gh issue view 12",
+      "plans pause",
+    ];
+    for (const command of allowed) expect(may(command), command).toBe(true);
+    for (const command of refused) expect(may(command), command).toBe(false);
+    // Through the hook, which still refuses marking a pull request ready.
+    const tool = (command: string) =>
+      one.hook("tool", { tool_name: "Bash", tool_input: { command } });
+    expect(tool(allowed[0])).toBe("");
+    expect(tool(comments)).toBe("");
+    expect(tool(refused[0])).toContain("This session is retired");
+    expect(tool(refused[3])).toContain("This session is retired");
+    expect(tool("plans gh pr ready 12")).toContain("Marking a pull request ready");
+  });
+
+  it("plans lists a draft with no plan beside it", () => {
+    const one = project("Drafts");
+    const list = (live: object[] = one.rows) =>
+      run(
+        join(here, "plan-queue.mjs"),
+        ["list"],
+        {},
+        { ...one.env, WORKFLOW_LIVE: JSON.stringify(live) },
+      );
+    const heading = "Draft files not yet made into a plan";
+    expect(list()).not.toContain(heading);
+    one.put("a/draft.md", plan);
+    one.put("b/draft.md", plan);
+    const at = new Date();
+    const past = new Date(2026, 9, 22, 21, 10);
+    utimesSync(join(one.dir, "plans", "b", "draft.md"), past, past);
+    utimesSync(join(one.dir, "plans", "a", "draft.md"), at, at);
+    one.give({ open: ["plans/a.md"] });
+    const nobody = (x: string, when: string) =>
+      `last written ${when}, nobody is working on it: the assistant either deletes this draft, or makes it the plan plans/${x}.md and runs "plans start" on that plan`;
+    const now = at.toTimeString().slice(0, 5);
+    const rows = (said: string) =>
+      said
+        .slice(said.indexOf(heading))
+        .split("\n")
+        .slice(1, 3)
+        .map((line) => line.trim().replace(/ {2,}/, " "));
+    expect(rows(list())).toEqual([
+      `plans/b/draft.md ${nobody("b", "21:10 on 22 October")}`,
+      `plans/a/draft.md last written ${now}, Drafts Planner 4 [a1b2c3d4] is working on it`,
+    ]);
+    // Retired, or with no process, nobody is at work on it.
+    one.give({ open: ["plans/a.md"], retired: true });
+    expect(rows(list())[1]).toBe(`plans/a/draft.md ${nobody("a", now)}`);
+    one.give({ open: ["plans/a.md"] });
+    const ended = one.rows.map(({ pid: _, status: __, ...row }) => row);
+    expect(rows(list(ended))[1]).toBe(`plans/a/draft.md ${nobody("a", now)}`);
+    one.put("a.md", plan);
+    one.put("b.md", plan);
+    expect(list()).not.toContain(heading);
+  });
+
+  it("a brief the chat wrote shares nothing with it", () => {
+    // 201k tokens: over the ceiling of 75k, under the 289k one with the 100k the brief shares.
+    const one = project("Wrote", 201_000);
+    const inputs = {
+      planner: { sessions: 21, start: 35_000, turns: 70, model: "claude-fable-5-1" },
+    };
+    one.env.WORKFLOW_DATA = join(one.dir, "data");
+    mkdirSync(join(one.dir, "data", "reuse"), { recursive: true });
+    writeFileSync(
+      join(one.dir, "data", "reuse", `${basename(transcriptsDir(one.dir))}.json`),
+      JSON.stringify({ measuredAt: Date.now(), inputs }),
+    );
+    mkdirSync(join(one.dir, "src"));
+    writeFileSync(join(one.dir, "src", "a.mjs"), "x".repeat(400_000));
+    const seen = { "src/a.mjs": 100_000 };
+    const text = brief("\nWhere to look: `src/a.mjs`.\n");
+    const own = { agent: "planner", plans: [], authored: ["plans/next.md"], seen };
+    const other = { agent: "planner", plans: [], seen };
+    const checkout = one.dir;
+    expect(sharedWith("plans/next.md", text, own, seen, { checkout })).toBe(0);
+    expect(sharedWith("plans/next.md", text, other, seen, { checkout })).toBe(100_000);
+    const waiting = [{ path: "plans/next.md", state: "brief", text }];
+    const row = (state: object) =>
+      withShare([{ sessionId: id, kind: "planner", ...state }], "planner", waiting, [], {
+        checkout,
+      })[0];
+    expect(row(own)).toMatchObject({ shared: 0, sharedWith: "plans/next.md" });
+    expect(row(other)).toMatchObject({ shared: 100_000 });
+    const options = {
+      usage: { context: 201_000, at: Date.now() - 60_000 },
+      textOf: () => text,
+      inputs,
+      checkout,
+    };
+    expect(tiredFor(own, "plans/next.md", options)).toContain("over the ceiling of 75k");
+    expect(tiredFor(other, "plans/next.md", options)).toBe("");
+    // The stop: the brief written by the session's own Write retires it for a fresh planner.
+    const stopped = (state: object, write: () => void) => {
+      one.give(state);
+      noteSeen(id, seen);
+      write();
+      const said = one.stop();
+      rmSync(seenFile(id), { force: true });
+      return said;
+    };
+    const handed = { brief: "plans/own.md", plans: ["plans/own.md"], handed: ["plans/own.md"] };
+    one.put("own.md", plan);
+    const file_path = join(one.dir, "plans", "next.md");
+    const wrote = stopped(handed, () => {
+      one.call("Write", { file_path, content: text }, () => one.put("next.md", text));
+      expect(one.state().authored).toEqual(["plans/next.md"]);
+    });
+    expect(wrote).toContain("Retired:");
+    expect(one.planners()).not.toEqual([]);
+    // Another chat's brief is shared as before: the session has room for it.
+    rmSync(join(one.dir, ".claude", "handed.deferred"), { force: true });
+    expect(stopped(handed, () => {})).toContain("can take it: plans/next.md");
+    // A shell command's new brief is its own too.
+    one.drop("next.md");
+    one.give({});
+    one.call("Bash", { command: "cat > plans/next.md <<'EOF'\n# Next\nEOF" }, () =>
+      one.put("next.md", "# Next\n"),
+    );
+    expect(one.state().authored).toEqual(["plans/next.md"]);
   });
 });
 
@@ -20937,13 +21379,66 @@ describe("an executor builds in its own worktree", () => {
     );
     writeFileSync(plan, draft);
     expect(add(one, one.tree, "plans/x.md")).toEqual({
-      said: "Staged from the checkout: plans/x.md; commit them.",
+      said: 'Staged from the checkout: plans/x.md; commit them.\nA rebase is in progress here, so "plans add" staged plans/x.md unchanged and did not finish the record of the build in it, the section headed Draft of "Built". Once no rebase is in progress, run "plans add plans/x.md" again, which finishes that record.',
       status: 0,
     });
     expect(readFileSync(plan, "utf8")).toBe(draft);
     g(one.tree, "-c", "core.editor=true", "rebase", "--continue");
     expect(g(one.tree, "show", "HEAD:plans/x.md")).toBe(draft.trim());
   });
+
+  // plans/planner-finishes-its-hand-off.md, part 4.
+  it("a brief an executor writes shares nothing with it", { timeout: 30_000 }, () => {
+    const one = checkout("Author");
+    one.queue(["start"]);
+    const session_id = JSON.parse(readFileSync(one.rows, "utf8"))[0].sessionId;
+    made.push(stateFile(session_id));
+    const tool = (tool_name: string, tool_input: object) =>
+      one.queue(
+        ["tool"],
+        { session_id, agent_type: "executor", cwd: one.tree, tool_name, tool_input },
+        { WORKFLOW_EXECUTOR: "1" },
+      );
+    const file_path = join(one.tree, "plans", "new.md");
+    expect(tool("Write", { file_path, content: "# New\n" })).toBe("");
+    expect(tool("Bash", { command: "cp README.md plans/other.md" })).toBe("");
+    expect(JSON.parse(readFileSync(stateFile(session_id), "utf8")).authored).toEqual([
+      "plans/new.md",
+      "plans/other.md",
+    ]);
+  });
+
+  // plans/planner-finishes-its-hand-off.md, part 5.
+  it(
+    "plans add closes the record when a finished rebase left REBASE_HEAD",
+    { timeout: 30_000 },
+    () => {
+      const one = keep(checkout("Rebased"));
+      one.queue(["start"]);
+      g(one.tree, "update-ref", "REBASE_HEAD", "HEAD");
+      const plan = join(one.dir, "plans", "x.md");
+      writeFileSync(
+        plan,
+        recorded("Pushed to test as commit 1a2b3c4d.\n\nAfter the push: nothing to check.\n"),
+      );
+      expect(add(one, one.tree, "plans/x.md")).toEqual({
+        said: "Closed the record of plans/x.md. Staged from the checkout: plans/x.md; commit them.",
+        status: 0,
+      });
+      expect(stateOf(readFileSync(plan, "utf8")).state).toBe("built");
+      // Where git does not keep plans/, a rebase holds no plan: the record is closed.
+      const plain = checkout("Unkept");
+      plain.queue(["start"]);
+      mkdirSync(g(plain.tree, "rev-parse", "--path-format=absolute", "--git-path", "rebase-merge"));
+      writeFileSync(
+        join(plain.dir, "plans", "x.md"),
+        recorded("Pushed to test as commit 1a2b3c4d.\n\nAfter the push: nothing to check.\n"),
+      );
+      expect(add(plain, plain.tree, "plans/x.md").said).toBe(
+        "Closed the record of plans/x.md. plans/ is not kept in git here: nothing to stage.",
+      );
+    },
+  );
 
   // Done when 1 to 5: Executors 37, 44 and 45 of a project pushed, wrote
   // "Built" with the deploy still running and were retired at that stop.

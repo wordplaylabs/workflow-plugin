@@ -33,7 +33,7 @@ context only where a header or the project file's paragraph names it,
 as any doc is.
 
 A plan or a brief is read as a draft,
-`plans/<topic>/draft.md`, which the queue does not see, and written to
+`plans/<topic>/draft.md`, which no executor takes, and written to
 its place in `plans/` only once the loop has ended, since a file there
 can be taken as soon as it is written. The draft is then deleted. A
 short plan is read where it is, `plans/<topic>.md`: the queue gives one

@@ -1316,7 +1316,7 @@ describe("several executors build at once", () => {
         JSON.parse(readFileSync(join(one.dir, ".claude", "executor.claims.json"), "utf8"));
       const timer = (extra: Record<string, string> = {}) =>
         one.queue(
-          ["start", "--replace", id, "--timer", String(Date.now()), "plans/one.md", "plans/two.md"],
+          ["start", "--timer", String(Date.now()), "--replace", id, "plans/one.md", "plans/two.md"],
           {},
           extra,
         );

@@ -772,7 +772,6 @@ describe("the daily prompt", () => {
       '<cross-session-message from="uds:/tmp/x.sock">\nWhat now?\n</cross-session-message>',
       'Note.\n<cross-session-message from="uds:/tmp/x.sock">\nBuilt: plans/q.md.',
       KEEP_WARM.join("\n"),
-      "Heartbeat.",
       "Built: plans/q.md.",
       "GitHub: plans/github/7.md.",
       "Opened for Javi by Runs Executor 1 (lab): nothing is handed over. Say in a line that you are open, and wait for him.",

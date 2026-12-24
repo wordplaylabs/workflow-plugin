@@ -610,3 +610,16 @@ export function conflictsOf(
 ):
   | { own: Sorted[]; stacked: Sorted[]; theirs: Sorted[] }
   | { unread: true; why?: string; fetched?: false };
+/**
+ * Starts the timer `plan-queue.mjs <word> --timer <at> <rest>`: its pid, or null in the
+ * tests that set a log for it.
+ */
+export function startTimer(word: string, at: number, rest?: string[]): number | null;
+/** Kills the timer `pid`, one session's with `id`, while its command line is that timer's. */
+export function stopTimer(word: string, pid: number | null | undefined, id?: string): void;
+/** Whether the timer of a record still runs, in another process than this one. */
+export function timerRuns(
+  word: string,
+  record: { pid: number | null; at: number } | null,
+  id?: string,
+): boolean;

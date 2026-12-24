@@ -23,7 +23,6 @@ import {
   pushedBranches,
   relatedLines,
   relatedOf,
-  roomIn,
   relatedWork,
   stopRetiredPlanners,
   stateOf,
@@ -745,109 +744,6 @@ describe("the queue's faults, closed", () => {
       expect(landsUnread(text("Lands: topic x; lands in #7 as its fix."))).toBe(false);
     });
 
-    // plans/fewer-pull-requests-no-closes-lines.md, part 1.
-    it("counts a pull request's plans and lands the next one in it, whatever it holds", () => {
-      const topic = (name: string, more: Record<string, unknown> = {}) => ({
-        kind: "topic",
-        name,
-        ...more,
-      });
-      const built = (name: string, pr = 9) => ({
-        path: `plans/${name}.md`,
-        kind: "Plan only",
-        state: "built",
-        pr,
-        lands: topic("big"),
-      });
-      const plan = (name: string, state: string, lands: unknown) => ({
-        path: `plans/${name}.md`,
-        kind: "Plan only",
-        state,
-        lands,
-      });
-      const ask = plan("ask", "ready", topic("big", { into: 9 }));
-      const four = ["b1", "b2", "b3", "b4"].map((name) => built(name));
-      const thirty = Array.from({ length: 30 }, (_, i) => built(`b${i + 1}`));
-      const room = (plans: unknown[], path = "plans/ask.md", number = 9) =>
-        roomIn(plans as never, number, path);
-      // Four built in #9: it lands in #9.
-      expect(room([...four, ask])).toEqual({
-        named: true,
-        holds: four.map((one) => one.path),
-        lands: { kind: "in", name: "big" },
-      });
-      // Thirty built, and topics stacked on it: it lands in #9 all the same.
-      const side = (name: string) => plan(name, "ready", topic("side", { stackedOn: 9 }));
-      expect(room([...thirty, side("s1"), side("s2"), ask])).toEqual({
-        named: true,
-        holds: thirty.map((one) => one.path),
-        lands: { kind: "in", name: "big" },
-      });
-      // A line written as its fix before 28 November 2026 lands in it as any other.
-      expect(
-        room([...thirty, { ...ask, lands: topic("big", { into: 9, fix: true }) }]).lands,
-      ).toEqual({ kind: "in", name: "big" });
-      // A plan being built counts no waiting plan; a waiting plan counts them.
-      const waiting = plan("w1", "ready", topic("big"));
-      expect(room([...four, waiting, { ...ask, state: "building" }]).holds).toEqual(
-        four.map((one) => one.path),
-      );
-      expect(room([...four, waiting, ask]).holds).toEqual([
-        ...four.map((one) => one.path),
-        "plans/w1.md",
-      ]);
-      for (const state of ["planned", "handed", "building"])
-        expect(room([...four, { ...waiting, state }, ask]).holds).toContain("plans/w1.md");
-      // A handed plan is mid-build, so it counts for a plan being built too (/code-review).
-      expect(
-        room([...four, { ...waiting, state: "handed" }, { ...ask, state: "building" }]).holds,
-      ).toContain("plans/w1.md");
-      // It lands on the pull request's topic, the line to write.
-      expect(room([...four, plan("ask", "ready", null)]).lands).toEqual({
-        kind: "in",
-        name: "big",
-      });
-      // A plan of a stacked topic's own pull request, stacked on its base, counts there (Codex C4).
-      const sideBuilt = ["t1", "t2", "t3", "t4"].map((name) => ({
-        ...built(name, 12),
-        lands: topic("side", { stackedOn: 9 }),
-      }));
-      expect(
-        room([...sideBuilt, plan("t5", "ready", topic("side", { stackedOn: 9 }))], "", 12).holds,
-      ).toHaveLength(5);
-      // A plan stacked on a pull request says nothing of whose it is (Codex C6).
-      expect(
-        room([plan("on", "ready", topic("adapter", { stackedOn: 250 }))], "plans/next.md", 250),
-      ).toMatchObject({ named: false, holds: [] });
-      // Not counted: a dropped plan, a brief, a Lands: fix. plan and the asking plan.
-      expect(
-        room([
-          ...four,
-          plan("d1", "dropped", topic("big", { into: 9 })),
-          { path: "plans/br.md", kind: "Brief", state: "brief", lands: topic("big") },
-          plan("f1", "ready", { kind: "fix", now: false }),
-          plan("r1", "ready", { kind: "refresh" }),
-          ask,
-        ]).holds,
-      ).toEqual(four.map((one) => one.path));
-      // A waiting plan of #9's topic with no suffix is counted; one that says lands in #12 is not.
-      expect(
-        room([
-          ...four,
-          plan("w2", "ready", topic("big")),
-          plan("w3", "ready", topic("big", { into: 12 })),
-          ask,
-        ]).holds,
-      ).toEqual([...four.map((one) => one.path), "plans/w2.md"]);
-      // With no path, the count only; a number no plan names is not the queue's.
-      expect(roomIn([...thirty, waiting] as never, 9)).toEqual({
-        named: true,
-        holds: [...thirty.map((one) => one.path), "plans/w1.md"],
-        lands: null,
-      });
-      expect(room([...four, ask], "plans/ask.md", 10)).toMatchObject({ named: false, holds: [] });
-    });
-
     it("reads a fix pushed straight, a topic waiting, and a pull request opened or joined later", () => {
       const head = "# P\n\nPlan only, 30 October 2026, for Javi.\n\n## Built, 30 October 2026\n\n";
       expect(
@@ -1564,101 +1460,6 @@ process.stdout.write(JSON.stringify(pulls[head] || []));
     },
   );
 
-  // plans/fewer-pull-requests-no-closes-lines.md, part 1: when a related plan
-  // asks about a pull request of the queue's own, then plans full says it lands
-  // in it, however many plans it holds, with the Lands line to write.
-  it("plans full says each line", { timeout: 120_000 }, () => {
-    const dir = fixture("FullPull", "land: pull-request\n");
-    const day = "27 November 2026";
-    const write = (name: string, text: string) => writeFileSync(join(dir, "plans", name), text);
-    const remove = (...names: string[]) =>
-      names.forEach((name) => rmSync(join(dir, "plans", name), { force: true }));
-    const planText = (lands: string, rest = "") =>
-      `# A plan\n\nPlan only, ${day}, for Javi; the executor builds it.\n\n${lands}\n\n${rest}## What was asked\n`;
-    const built = (name: string) =>
-      write(
-        name,
-        planText(
-          "Lands: topic big.",
-          `## Built, ${day}\n\nPull request #9 (https://github.com/o/r/pull/9) joined, commit 1234abcd.\n\n`,
-        ),
-      );
-    const full = (...args: string[]) => {
-      const done = spawnSync("node", [join(here, queue), "full", ...args], {
-        input: "",
-        encoding: "utf8",
-        env: { ...process.env, CLAUDE_PROJECT_DIR: dir, WORKFLOW_LIVE: "[]" },
-      });
-      return { said: done.stdout, status: done.status };
-    };
-    const said = (line: string) => ({ said: `${line}\n`, status: 0 });
-    ["b1.md", "b2.md", "b3.md", "b4.md"].forEach(built);
-    write("ask.md", planText("Lands: topic big; lands in #9."));
-    expect(full("9", "plans/ask.md")).toEqual(
-      said("#9 holds 4 plans: plans/ask.md lands in it. Its line: Lands: topic big; lands in #9."),
-    );
-    // A brief, or a plan not written yet, asks as its author writes it (Codex C3).
-    write("brief.md", `# B\n\nBrief for the planner, ${day}, by the assistant with Javi.\n`);
-    expect(full("9", "plans/brief.md")).toEqual(
-      said(
-        "#9 holds 5 plans: plans/brief.md lands in it. Its line: Lands: topic big; lands in #9.",
-      ),
-    );
-    expect(full("9", "plans/not-yet.md").said).toMatch(/^#9 holds 5 plans: plans\/not-yet\.md/);
-    remove("brief.md");
-    // With no path, a waiting plan that lands in it counts.
-    expect(full("#9")).toEqual(said("#9 holds 5 plans."));
-    remove("ask.md");
-    expect(full("#9")).toEqual(said("#9 holds 4 plans."));
-    // A line written as its fix, and plans stacked on it, change nothing.
-    built("b5.md");
-    write("s1.md", planText("Lands: topic side; stacked on #9."));
-    write("ask.md", planText("Lands: topic big; lands in #9 as its fix."));
-    expect(full("9", join(dir, "plans", "ask.md"))).toEqual(
-      said("#9 holds 5 plans: plans/ask.md lands in it. Its line: Lands: topic big; lands in #9."),
-    );
-    expect(full("10", "plans/ask.md")).toEqual(
-      said("No plan here names #10, so it is not this queue's: nothing is counted."),
-    );
-    write("ask.md", planText("Lands: topic big; lands in #9."));
-    // The wrong arguments, and a path that is no plan.
-    const wrong = {
-      said: "plans full takes a pull request's number and one path at most: plans full 167 plans/<x>.md.\n",
-      status: 1,
-    };
-    for (const args of [[], ["x"], ["0"], ["9", "plans/ask.md", "plans/s1.md"], ["9", "--now"]])
-      expect(full(...args)).toEqual(wrong);
-    expect(full("9", "other/none.md")).toEqual({
-      said: "other/none.md is not a plan in the queue; plans shows them.\n",
-      status: 1,
-    });
-    remove("s1.md");
-  });
-
-  // plans/fewer-pull-requests-no-closes-lines.md, part 1: when a related plan
-  // asks about a pull request of the queue's own that holds thirty plans, then
-  // plans full says it lands in it and gives the Lands line.
-  it("plans full sends a plan into a pull request that holds thirty plans", () => {
-    const dir = fixture("FullThirty", "land: pull-request\n");
-    const day = "28 November 2026";
-    const head = `# A plan\n\nPlan only, ${day}, for Javi; the executor builds it.\n\nLands: topic big.\n\n`;
-    for (let i = 1; i <= 30; i += 1)
-      writeFileSync(
-        join(dir, "plans", `b${i}.md`),
-        `${head}## Built, ${day}\n\nPull request #9 (https://github.com/o/r/pull/9) joined, commit 1234abcd.\n\n## What was asked\n`,
-      );
-    writeFileSync(join(dir, "plans", "ask.md"), `${head}## What was asked\n`);
-    const done = spawnSync("node", [join(here, queue), "full", "9", "plans/ask.md"], {
-      input: "",
-      encoding: "utf8",
-      env: { ...process.env, CLAUDE_PROJECT_DIR: dir, WORKFLOW_LIVE: "[]" },
-    });
-    expect({ said: done.stdout, status: done.status }).toEqual({
-      said: "#9 holds 30 plans: plans/ask.md lands in it. Its line: Lands: topic big; lands in #9.\n",
-      status: 0,
-    });
-  });
-
   // plans/merged-pr-refreshes-the-rest.md, part 6: when Javi next writes in his own assistant
   // chat after a refresh was built, then its context names the refresh plan, once.
   it("tells the owner's own assistant chat once of a refresh plan built", () => {
@@ -1675,12 +1476,6 @@ process.stdout.write(JSON.stringify(pulls[head] || []));
         { session_id: `refreshes-${process.pid}`, agent_type: "assistant", prompt: text },
       );
     const told = join(dir, ".claude", "refreshes.told.json");
-    // An older chat's heartbeat is not his message: it is retired, nothing is told, and nothing
-    // is marked.
-    expect(JSON.parse(prompt("Heartbeat.")).hookSpecificOutput.additionalContext).toBe(
-      "The queue checks itself now and sends this chat a message only for a fault. Delete this scheduled prompt with CronDelete, set no scheduled prompt again, and answer ok.",
-    );
-    expect(existsSync(told)).toBe(false);
     const first = prompt();
     expect(JSON.parse(first).hookSpecificOutput.additionalContext).toBe(
       'Refreshed since Javi last wrote here: plans/refresh-after-41.md. Say to him first, in a line, which pull requests were brought up to date and which were left, from each plan\'s "Built".',
@@ -1846,18 +1641,13 @@ if (args[0] === "-p") {
       expect(JSON.parse(readFileSync(record, "utf8")).at).toBe(armed()[0]);
     });
 
-    // When a chat opened before this change gets its Heartbeat., then its line tells it to
-    // delete the job.
-    it("the queue check retires a heartbeat an older chat set", () => {
-      const { hook, dir } = project("Retired");
+    it("the queue check's message is not his prompt", () => {
+      const { hook, dir } = project("NotHis");
       writeFileSync(
         join(dir, "plans", "refresh-after-41.md"),
         "# The queue's open pull requests carry test after #41\n\nShort plan, 15 November 2026, by the assistant with Javi; the executor builds it.\n\nLands: refresh.\n\n## Built, 15 November 2026\n\nRefreshed: #43 at 1a2b3c4d.\n\n## What was asked\n",
       );
-      expect(hook("prompt", "Heartbeat.")).toBe(
-        "The queue checks itself now and sends this chat a message only for a fault. Delete this scheduled prompt with CronDelete, set no scheduled prompt again, and answer ok.",
-      );
-      // The queue check's message is not his: no line, the refresh's included.
+      // It gets no line, the refresh's included.
       expect(
         hook(
           "prompt",

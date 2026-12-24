@@ -1060,10 +1060,6 @@ describe("the planner queue", () => {
         expect(said(built, { WORKFLOW_SOCKS: join(dir, "none") })).toBe(
           "Test Assistant [96100000] is the open assistant chat, and this one is not: do nothing with what this prompt brought, and end the turn.",
         );
-        // An older chat's heartbeat gets the line that retires it.
-        expect(said("Heartbeat.")).toBe(
-          "The queue checks itself now and sends this chat a message only for a fault. Delete this scheduled prompt with CronDelete, set no scheduled prompt again, and answer ok.",
-        );
         // The open chat's own prompt is its own.
         expect(contextOf(hook("prompt", open.sessionId, { prompt: "Hi" }))).toBe("");
         // Its stop arms the timer, which stops it; the record's chat is untouched.

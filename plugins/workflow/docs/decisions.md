@@ -1860,13 +1860,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   nothing surprising to say says nothing. It runs on the clock,
   whatever is said in the chat, so a fault is told within half an
   hour, and one that stands is told again. The chat's cache is the
-  keep-warm message's alone (`kept-warm`). A chat opened before
-  this deletes its scheduled prompt at that prompt's next run, and is
-  told to set none again, since its older instructions would. Its
-  faults are a building plan whose executor is not running, a start put
-  off, a note from GitHub nobody handled, a short plan nobody handed on,
-  and, since 20 December, the open chat held by a question
-  (`question-moves-on`). plans/heartbeat-only-when-quiet.md,
+  keep-warm message's alone (`kept-warm`). Its faults are a building
+  plan whose executor is not running, a start put off, a note from
+  GitHub nobody handled, a short plan nobody handed on, and, since 20
+  December, the open chat held by a question (`question-moves-on`).
+  plans/heartbeat-only-when-quiet.md,
   plans/hand-opened-assistant-is-heard.md.
 - `question-moves-on` **A question that has stood half an hour in
   the open assistant chat with a message queued behind it no longer
@@ -2648,6 +2646,19 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   repository, and the old address worked only by GitHub's redirect,
   which GitHub deletes when a repository is created there.
   plans/plugin-address-in-files.md.
+- `one-timer-one-table` **The queue's timers are started, known and
+  stopped by one helper, and its commands are the rows of one table,
+  which the usage text is made from.** (Javi, 24 December) Eight
+  functions each wrote out a timer's start and its pattern, and `main`
+  read every option by hand beside a usage text kept apart. A timer's
+  command line, `plan-queue.mjs <word> --timer <at>`, its state file and
+  its record never change, since older copies of the plugin run beside
+  newer ones and know a timer by them. Options are read by Node's
+  `util.parseArgs`, stable since Node 20, the oldest the plugin runs
+  on; the refusal of an unknown one keeps the queue's own words. Taken
+  out as unused: `plans full`, and the answer to the scheduled prompt
+  that assistant chats set themselves until 10 December.
+  plans/queue-timers-and-commands-shorter.md.
 
 ## Installing
 

@@ -14,10 +14,11 @@ ask only the questions below, and end with the message in step 6.
   version. If `claude` is not found (Claude Code inside an app may not
   put it on the path), step 3 asks the person to type its two commands
   instead.
-- Run `node --version`. Every hook of the plugin and its status line
-  run on Node.js; when it is missing, say so plainly, point to
-  https://nodejs.org (its LTS version), and stop: the plugin would
-  install but none of its checks would run.
+- Run `node --version`. The plugin's scripts run on Node.js, version 20
+  or later. When it is missing or older, say so plainly, point to
+  https://nodejs.org (the version marked LTS), and end the install:
+  do nothing more in this file, step 6 included, since none of the
+  scripts would run.
 - Run `gh auth status`. Signed in or not, go on: the install reads a
   public repository. When it is not signed in, or `gh` is missing, keep
   one line for the end: pushing from a chat needs GitHub access, and

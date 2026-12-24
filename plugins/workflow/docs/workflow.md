@@ -1606,6 +1606,17 @@ without the guard: a change to the holds, a claim given up and an
 executor's lock given up.
 (decisions.md#one-lock-one-update)
 
+**A timer's command line never changes, and a new command is a row of
+the table `COMMANDS`**, both in `scripts/plan-queue.mjs`. A timer is a
+process that script starts, which waits until `<at>`, a time in
+milliseconds, and then does the work of the table's row `<word>`. Older
+copies of the plugin run beside newer ones and know a timer by
+`plan-queue.mjs <word> --timer <at>` in its command line, so the
+script's own `startTimer`, `timerRuns` and `stopTimer` alone start one,
+ask whether it runs and stop it. The text `plans help` prints is made
+from the table's rows.
+(decisions.md#one-timer-one-table)
+
 ## Installing
 
 ```

@@ -80,6 +80,7 @@ import { connect } from "node:net";
 import { availableParallelism, constants, homedir, loadavg, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { agentsChoice, catalogueFiles, paragraphs, untiered } from "./catalogue.mjs";
 import { locations } from "./catalogue-context.mjs";
 import {
@@ -4988,12 +4989,54 @@ function commandOf(pid) {
 }
 
 /**
- * Kills a timer the queue armed, and only it: never this process, and a pid
- * only while its command line matches `pattern`, since a timer gone leaves
- * its pid to be reused.
+ * **A timer** (decisions.md#one-timer-one-table) is a process of its own,
+ * `plan-queue.mjs <word> --timer <at> …`, that outlives the one that started
+ * it, waits until `at` and then does one command's work. Older copies of the
+ * plugin run beside this one and know a timer by `plan-queue.mjs <word>
+ * --timer ` in its command line, so its command line never changes. Each
+ * function that sets one writes its pid and time in a record of its own, and
+ * has its own rule for leaving a running one alone. This is the pattern a
+ * timer's command line matches, with `id` one session's.
  */
-function killTimer(pid, pattern) {
-  if (!pid || pid === process.pid || !pattern.test(commandOf(pid))) return;
+function timerPattern(word, id = "") {
+  const session = id ? `.*${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}` : "";
+  return new RegExp(`plan-queue\\.mjs ${word} --timer ${session}`);
+}
+
+/**
+ * The file the tests have a timer's start written to in place of starting it;
+ * null when timers start, as they do outside the tests. `start`'s has none;
+ * `warm` and `check` have their own, and with only the others' set they start
+ * nothing and write nothing: "".
+ */
+function timerLog(word) {
+  const { WORKFLOW_STOP_LOG, WORKFLOW_WARM_LOG, WORKFLOW_CHECK_LOG } = process.env;
+  if (word === "start") return null;
+  if (word === "warm") return WORKFLOW_WARM_LOG || (WORKFLOW_STOP_LOG ? "" : null);
+  if (word === "check") return WORKFLOW_CHECK_LOG || (WORKFLOW_STOP_LOG ? "" : null);
+  return WORKFLOW_STOP_LOG || null;
+}
+
+/** Starts a timer, `rest` the words after its time: its pid, or null in the tests (`timerLog`). */
+export function startTimer(word, at, rest = []) {
+  const log = timerLog(word);
+  if (log) appendFileSync(log, `${[word, ...rest].join(" ")} at ${at}\n`);
+  if (log !== null) return null;
+  return detached(
+    process.execPath,
+    [join(here, "plan-queue.mjs"), word, "--timer", String(at), ...rest],
+    // The timer runs as the command, so its root is said: this project's.
+    { ...process.env, WORKFLOW_ROOT: root },
+  );
+}
+
+/**
+ * Kills a timer the queue started, and only it: never this process, and a pid
+ * only while its command line is the timer's, since a timer gone leaves its
+ * pid to be reused.
+ */
+export function stopTimer(word, pid, id = "") {
+  if (!pid || pid === process.pid || !timerPattern(word, id).test(commandOf(pid))) return;
   try {
     process.kill(pid);
   } catch {
@@ -5001,12 +5044,32 @@ function killTimer(pid, pattern) {
   }
 }
 
-/** The command line of a deferral's timer. */
-const START_TIMER = /plan-queue\.mjs start --timer /;
+/**
+ * Whether the timer of `record`, `{ pid, at }`, runs in another process than
+ * this one; in the tests, which start none, one with no pid stands for it.
+ */
+export function timerRuns(word, record, id = "") {
+  if (!record || record.pid === process.pid) return false;
+  if (!record.pid) return timerLog(word) !== null;
+  return timerPattern(word, id).test(commandOf(record.pid));
+}
 
-/** The command line of `sessionId`'s end timer. */
-const endTimer = (sessionId) =>
-  new RegExp(`plan-queue\\.mjs end --timer .*${sessionId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+/**
+ * A timer's own process: waits until `at`, then `fire()`. One that fails
+ * leaves its work to the next timer.
+ */
+function fireAt(at, fire) {
+  setTimeout(
+    () => {
+      try {
+        fire();
+      } catch {
+        // The next timer, or the next hook, does it.
+      }
+    },
+    Math.max(0, (at || 0) - Date.now()),
+  );
+}
 
 /** A timer's own registration, cleared when it has fired, whatever it decided. */
 function clearEnd(sessionId, pid = process.pid) {
@@ -5030,30 +5093,9 @@ function armEnd(sessionId, live = null, at = Date.now() + CACHE_TTL) {
   if (row && row.kind !== "background") return;
   const statePath = files.state(sessionId);
   const state = readJson(statePath) || {};
-  killTimer(state.end?.pid, endTimer(sessionId));
-  writeJson(statePath, { ...state, end: { pid: launchTimer(sessionId, at), at } });
+  stopTimer("end", state.end?.pid, sessionId);
+  writeJson(statePath, { ...state, end: { pid: startTimer("end", at, [sessionId]), at } });
 }
-
-/**
- * Starts `plan-queue.mjs end --timer <at> <sessionId>`, detached; its pid,
- * or null in the tests, whose log records it as `stopLater` records stops.
- */
-function launchTimer(sessionId, at) {
-  if (process.env.WORKFLOW_STOP_LOG) {
-    appendFileSync(process.env.WORKFLOW_STOP_LOG, `end ${sessionId} at ${at}\n`);
-    return null;
-  }
-  return detached(
-    process.execPath,
-    [join(here, "plan-queue.mjs"), "end", "--timer", String(at), sessionId],
-    // The timer runs as the command, so its root is said: this project's.
-    { ...process.env, WORKFLOW_ROOT: root },
-  );
-}
-
-/** The command line of `sessionId`'s keep-warm timer. */
-const warmTimer = (sessionId) =>
-  new RegExp(`plan-queue\\.mjs warm --timer .*${sessionId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
 
 /**
  * **The keep-warm timer, armed at the stop of a chat in the middle of its
@@ -5068,26 +5110,11 @@ function armWarm(sessionId, live = null, { keep = true, at = Date.now() + KEEP_A
   const statePath = files.state(sessionId);
   const state = readJson(statePath) || {};
   if (!keep && !state.warm) return;
-  killTimer(state.warm?.pid, warmTimer(sessionId));
+  stopTimer("warm", state.warm?.pid, sessionId);
   const { warm: _warm, ...rest } = state;
-  writeJson(statePath, keep ? { ...rest, warm: { pid: launchWarm(sessionId, at), at } } : rest);
-}
-
-/**
- * Starts `plan-queue.mjs warm --timer <at> <sessionId>`, detached; its pid,
- * or null in the tests, whose `WORKFLOW_WARM_LOG` records it, and which launch
- * none with only `WORKFLOW_STOP_LOG`.
- */
-function launchWarm(sessionId, at) {
-  if (process.env.WORKFLOW_WARM_LOG) {
-    appendFileSync(process.env.WORKFLOW_WARM_LOG, `warm ${sessionId} at ${at}\n`);
-    return null;
-  }
-  if (process.env.WORKFLOW_STOP_LOG) return null;
-  return detached(
-    process.execPath,
-    [join(here, "plan-queue.mjs"), "warm", "--timer", String(at), sessionId],
-    { ...process.env, WORKFLOW_ROOT: root },
+  writeJson(
+    statePath,
+    keep ? { ...rest, warm: { pid: startTimer("warm", at, [sessionId]), at } } : rest,
   );
 }
 
@@ -5197,8 +5224,8 @@ function armCopyTimer(sessionId, at, { replace = false, forward = false } = {}) 
   const mark = copyMark();
   const alive = copyTimerAlive(mark);
   if (!replace && copying(sessionId, mark) && alive && !(forward && mark.at > at)) return;
-  if (alive) killTimer(mark.pid, endTimer(mark.sessionId));
-  writeJson(files.assistantCopy(), { sessionId, at, pid: launchTimer(sessionId, at) });
+  if (alive) stopTimer("end", mark.pid, mark.sessionId);
+  writeJson(files.assistantCopy(), { sessionId, at, pid: startTimer("end", at, [sessionId]) });
 }
 
 /** Whether the mark's timer is alive in another process than this one. */
@@ -5206,7 +5233,7 @@ function copyTimerAlive(mark = copyMark()) {
   return Boolean(
     mark?.pid &&
     mark.pid !== process.pid &&
-    endTimer(mark.sessionId || "").test(commandOf(mark.pid)),
+    timerPattern("end", mark.sessionId || "").test(commandOf(mark.pid)),
   );
 }
 
@@ -5225,7 +5252,7 @@ function copyTarget(live) {
 function dropCopy(sessionId) {
   const mark = copyMark();
   if (!copying(sessionId, mark)) return;
-  killTimer(mark.pid, endTimer(mark.sessionId));
+  stopTimer("end", mark.pid, mark.sessionId);
   rmSync(files.assistantCopy(), { force: true });
 }
 
@@ -5264,7 +5291,7 @@ function stopChat(row, { gone = false } = {}) {
   // A failed stop keeps the timer, and its caller says so.
   if (!gone && !stopNow(row.id || sessionId)) return false;
   endSwarm(row.pid);
-  killTimer(readState(sessionId).end?.pid, endTimer(sessionId));
+  stopTimer("end", readState(sessionId).end?.pid, sessionId);
   clearEnd(sessionId, null);
   if (
     parseName(row.name || "")?.kind === "executor" ||
@@ -5360,7 +5387,7 @@ function endSession(
       if (!stopNow(one.id || sessionId)) return false;
       endSwarm(one.pid);
     }
-    killTimer(state.end?.pid, endTimer(sessionId));
+    stopTimer("end", state.end?.pid, sessionId);
     dropCopy(sessionId);
     const { closing: _closing, end: _end, ...rest } = readState(sessionId);
     writeJson(files.state(sessionId), rest);
@@ -5819,7 +5846,7 @@ function defer(
   said = "",
 ) {
   const old = readJson(files.deferred(file));
-  killTimer(old?.pid, START_TIMER);
+  stopTimer("start", old?.pid);
   // One timer for every deferred plan, at the later time, so a new
   // deferral never drops a pending one; and never in the past, so a timer
   // cannot fire straight into another deferral. The window's is at the
@@ -5836,24 +5863,15 @@ function defer(
   // starts, so the word goes on its command line.
   const word = said || old?.said || "";
   const held = Boolean(pausedSince());
-  // The timer runs as the command, so its root is said: this project's.
   const pid = held
     ? null
-    : detached(
-        process.execPath,
-        [
-          join(here, "plan-queue.mjs"),
-          "start",
-          "--timer",
-          String(when),
-          ...(stop ? ["--replace", stop] : []),
-          ...(agent === "executor" ? [] : ["--agent", agent]),
-          ...(file === agent ? [] : ["--deferral", file]),
-          ...(word ? ["--owner-said", word] : []),
-          ...all,
-        ],
-        { ...process.env, WORKFLOW_ROOT: root },
-      );
+    : startTimer("start", when, [
+        ...(stop ? ["--replace", stop] : []),
+        ...(agent === "executor" ? [] : ["--agent", agent]),
+        ...(file === agent ? [] : ["--deferral", file]),
+        ...(word ? ["--owner-said", word] : []),
+        ...all,
+      ]);
   // Why the session it replaces was retired, for the starts log the timer's start writes.
   const because = stop ? retired || old?.retired || "" : "";
   writeJson(files.deferred(file), {
@@ -5890,7 +5908,7 @@ export function leases() {
  */
 function writeLeases(table) {
   const old = readJson(files.deferred("handed"));
-  killTimer(old?.pid, START_TIMER);
+  stopTimer("start", old?.pid);
   const paths = Object.keys(table);
   if (!paths.length) {
     try {
@@ -5902,24 +5920,9 @@ function writeLeases(table) {
   }
   const earliest = Math.min(...paths.map((path) => table[path].until));
   const when = Math.max(earliest, Date.now() + MINUTE);
-  // The timer runs as the command, so its root is said: this project's.
   const pid = pausedSince()
     ? null
-    : detached(
-        process.execPath,
-        [
-          join(here, "plan-queue.mjs"),
-          "start",
-          "--timer",
-          String(when),
-          "--agent",
-          "planner",
-          "--deferral",
-          "handed",
-          ...paths,
-        ],
-        { ...process.env, WORKFLOW_ROOT: root },
-      );
+    : startTimer("start", when, ["--agent", "planner", "--deferral", "handed", ...paths]);
   writeJson(files.deferred("handed"), { until: earliest, pid, paths, leases: table });
 }
 
@@ -7137,66 +7140,6 @@ export function topicQueued(plans, topic, but = "") {
 }
 
 /**
- * **How many plans pull request `number` holds, and where the plan at `path`
- * lands** (decisions.md#stack-only-on-use), from the plans read already, never
- * gh. Counted: a plan built, being built or handed over, and, unless the asking
- * plan is being built, one ready or planned; never a brief, a dropped or old
- * plan, a fix or a refresh by its `Lands` kind, or the asking plan, which may
- * be a brief or a file not written yet. The pull request's topics are those of
- * its built plans; it holds the counted plans built in it, or built on one of
- * its topics with no pull request named (an opening cut off before their
- * "Built" said it), and those not built
- * that land in it by their `Lands` line or by its topic with no other pull
- * request to land in named. It is the queue's own (`named`) when a plan is
- * built in it or says it lands in it; a plan stacked on it says nothing of
- * whose it is (Codex C6). The asking plan lands in it, on its topic, however
- * many plans it holds: nothing is stacked for size. `{ named, holds, lands }`,
- * `holds` the counted paths, `lands` null with no path, else `{ kind: "in",
- * name }`.
- */
-export function roomIn(plans = [], number, path = "") {
-  const topic = (plan) => plan.lands?.name || basename(plan.path, ".md");
-  const asking = path ? plans.find((plan) => plan.path === path) : null;
-  const waiting = asking?.state !== "building";
-  const live = plans.filter(
-    (plan) =>
-      plan.path !== path && plan.kind !== "Brief" && !["dropped", "old"].includes(plan.state),
-  );
-  // A handed plan is mid-build, so it counts whoever asks (/code-review).
-  const counted = live.filter(
-    (plan) =>
-      !["fix", "refresh"].includes(plan.lands?.kind) &&
-      (["built", "building", "handed"].includes(plan.state) ||
-        (waiting && ["ready", "planned"].includes(plan.state))),
-  );
-  const topics = new Set(
-    counted.filter((plan) => plan.state === "built" && plan.pr === number).map(topic),
-  );
-  // A plan of its topic stacked on its base still lands in it (Codex C4). A
-  // plan built on its topic's branch whose "Built" was never given the pull
-  // request is in it all the same, its commits being the branch's
-  // (plans/topic-first-pull-request-five.md, Codex C1).
-  const holds = counted.filter((plan) =>
-    plan.state === "built"
-      ? plan.pr === number || (!plan.pr && !plan.noPull && topics.has(topic(plan)))
-      : plan.lands?.into === number || (topics.has(topic(plan)) && !plan.lands?.into),
-  );
-  const named =
-    holds.length > 0 ||
-    live.some(
-      (plan) => (plan.state === "built" && plan.pr === number) || plan.lands?.into === number,
-    );
-  const result = { named, holds: holds.map((plan) => plan.path), lands: null };
-  if (!path) return result;
-  const own =
-    [...topics][0] ||
-    live.find((plan) => plan.lands?.into === number)?.lands.name ||
-    asking?.lands?.name ||
-    basename(path, ".md");
-  return { ...result, lands: { kind: "in", name: own } };
-}
-
-/**
  * **`plans reviews <start> <plan>`** (decisions.md#reviews-by-size): which
  * of the project's reviews the build of `plan` runs, from the commit `start`
  * its branch was taken at, in the one line the executor follows and "Built"
@@ -7531,51 +7474,6 @@ function fixesCommand(args = [], { live, now = dailyNow() } = {}) {
     );
   }
   return { said: lines.join("\n"), status: 0 };
-}
-
-/**
- * **`plans full <n> [<path>]`** (decisions.md#stack-only-on-use): how many
- * plans pull request `n` of the queue's own holds and, with a path, that the
- * plan lands in it, however many it holds, with the `Lands` line to write. Kept
- * for chats open on older instructions, which still ask it. It reads the plans,
- * never gh. `{ said, status }`.
- */
-function fullCommand(args = [], { live } = {}) {
-  if (!proj().found) return { said: NO_PROJECT, status: 1 };
-  if (proj().form === "compact") return { said: COMPACT, status: 1 };
-  const wrong = {
-    said: "plans full takes a pull request's number and one path at most: plans full 167 plans/<x>.md.",
-    status: 1,
-  };
-  if (!args.length || args.length > 2 || args.some((arg) => arg.startsWith("--"))) return wrong;
-  const digits = /^#?(\d+)$/.exec(args[0]);
-  if (!digits || !Number(digits[1])) return wrong;
-  const number = Number(digits[1]);
-  live = live === undefined ? liveSessions() : live;
-  const plans = readPlans(join(root, "plans"), liveIds(live));
-  const path = args[1] ? queuePath(args[1]) : "";
-  if (path) {
-    // A brief, or a plan not written yet, asks as its author writes it
-    // (Codex C3): only a path outside the queue's plans is refused.
-    const plan = plans.find((p) => p.path === path);
-    if (plan?.state === "old" || (!plan && !/^plans\/[^/]+\.md$/.test(path)))
-      return { said: `${path} is not a plan in the queue; plans shows them.`, status: 1 };
-    if (plan?.state === "dropped") return { said: droppedWords(plan), status: 1 };
-    if (plan?.lands?.kind === "fix" || plan?.lands?.kind === "refresh")
-      return { said: `${path} is no topic's: it lands as ${landsWords(plan.lands)}.`, status: 0 };
-  }
-  const room = roomIn(plans, number, path);
-  if (!room.named)
-    return {
-      said: `No plan here names #${number}, so it is not this queue's: nothing is counted.`,
-      status: 0,
-    };
-  const k = room.holds.length;
-  if (!room.lands) return { said: `#${number} holds ${k} plans.`, status: 0 };
-  return {
-    said: `#${number} holds ${k} plans: ${path} lands in it. Its line: Lands: topic ${room.lands.name}; lands in #${number}.`,
-    status: 0,
-  };
 }
 
 /**
@@ -12016,16 +11914,6 @@ function afterLine(sessionId) {
   }
 }
 
-/**
- * The prompt of the scheduled job an assistant chat opened before 10 December
- * set itself, which the prompt hook has it delete (decisions.md#queue-check).
- */
-const HEARTBEAT = "Heartbeat.";
-
-/** The line the prompt hook adds to an older chat's `Heartbeat.`. */
-const HEARTBEAT_RETIRED =
-  "The queue checks itself now and sends this chat a message only for a fault. Delete this scheduled prompt with CronDelete, set no scheduled prompt again, and answer ok.";
-
 /** The start of the message the queue check sends the open assistant chat. */
 const QUEUE_CHECK = "Queue check, for the assistant:";
 
@@ -12104,9 +11992,6 @@ function workState({ plans = null, live = liveSessions(), deferred = null } = {}
 /** How often the queue checks itself while work is under way. */
 const CHECK_EVERY = 30 * MINUTE;
 
-/** The command line of the queue check's timer. */
-const CHECK_TIMER = /plan-queue\.mjs check --timer /;
-
 /**
  * **The queue check's timer** (decisions.md#queue-check): `plan-queue.mjs
  * check --timer <at>`, detached, `CHECK_EVERY` on, its pid and time in
@@ -12116,23 +12001,8 @@ const CHECK_TIMER = /plan-queue\.mjs check --timer /;
  * only `WORKFLOW_STOP_LOG` either, and a timer with no pid stands for a live one.
  */
 function armCheck(at = Date.now() + CHECK_EVERY) {
-  const record = readJson(files.assistantCheck());
-  const logged = Boolean(process.env.WORKFLOW_CHECK_LOG || process.env.WORKFLOW_STOP_LOG);
-  const alive =
-    record &&
-    record.pid !== process.pid &&
-    (logged ? !record.pid : CHECK_TIMER.test(commandOf(record.pid)));
-  if (alive) return;
-  let pid = null;
-  if (process.env.WORKFLOW_CHECK_LOG)
-    appendFileSync(process.env.WORKFLOW_CHECK_LOG, `check at ${at}\n`);
-  else if (!logged)
-    pid = detached(
-      process.execPath,
-      [join(here, "plan-queue.mjs"), "check", "--timer", String(at)],
-      { ...process.env, WORKFLOW_ROOT: root },
-    );
-  writeJson(files.assistantCheck(), { pid, at });
+  if (timerRuns("check", readJson(files.assistantCheck()))) return;
+  writeJson(files.assistantCheck(), { pid: startTimer("check", at), at });
 }
 
 /**
@@ -12202,15 +12072,15 @@ const QUEUE_FIRST = [
  * **Whether a prompt is the owner's own words** (decisions.md#one-chat):
  * false for a task's notice (`<task-notification>` past leading
  * whitespace), a message from another chat (a line beginning
- * `<cross-session-message`), the keep-warm message, an older chat's
- * heartbeat, and a prompt whose first line the queue writes; true otherwise.
+ * `<cross-session-message`), the keep-warm message, and
+ * a prompt whose first line the queue writes; true otherwise.
  */
 export function ownPrompt(prompt) {
   const text = String(prompt || "").trimStart();
   if (text.startsWith("<task-notification>")) return false;
   if (text.split("\n").some((line) => line.trim().startsWith("<cross-session-message")))
     return false;
-  if (isKeepWarm(text) || text.trim() === HEARTBEAT) return false;
+  if (isKeepWarm(text)) return false;
   const first = text.split("\n")[0].trim();
   return !first.startsWith(QUEUE_CHECK) && !QUEUE_FIRST.some((line) => line.test(first));
 }
@@ -12385,7 +12255,7 @@ function takeOver(sessionId, live, record) {
   const transcript = transcriptOf(old);
   const asked = statusOf(old).startsWith("waiting for input") ? askedIn(transcript) : "";
   const state = readState(sessionId);
-  killTimer(state.end?.pid, endTimer(sessionId));
+  stopTimer("end", state.end?.pid, sessionId);
   const { closing: _closing, end: _end, ...rest } = state;
   writeJson(files.state(sessionId), {
     ...rest,
@@ -12425,7 +12295,7 @@ function armSoon(sessionId, live) {
     end?.pid &&
     end.pid !== process.pid &&
     !(end.at > soon) &&
-    endTimer(sessionId).test(commandOf(end.pid))
+    timerPattern("end", sessionId).test(commandOf(end.pid))
   )
     return;
   armEnd(sessionId, live, soon);
@@ -12593,25 +12463,23 @@ function hook(mode, input) {
     noteShared(input, sessionId);
     return;
   }
-  // **The assistant chat's prompt**: an older chat's `Heartbeat.` gets the
-  // line that has it delete its job, and the queue check's message none, as
-  // neither is his (decisions.md#queue-check); any other prompt what was
+  // **The assistant chat's prompt**: the queue check's message gets no line,
+  // as it is not his (decisions.md#queue-check); any other prompt what was
   // refreshed (decisions.md#merge-refreshes-the-rest). **A chat of the name
   // he writes in becomes the open one** (decisions.md#one-chat): his own
   // prompt moves the record to it, and it is told which chat it replaced;
-  // **another chat passes on what reaches it**: any other prompt but a
-  // heartbeat gets the line naming the open chat alone.
+  // **another chat passes on what reaches it**: any other prompt gets the
+  // line naming the open chat alone.
   if (mode === "prompt" && kindOf(input) === "assistant") {
     promptWarmed(sessionId, input.prompt);
     const prompt = String(input.prompt || "").trim();
-    const heartbeat = prompt === HEARTBEAT;
     let record = readJson(files.assistant());
     // A chat opened in place of the record's cold chat, prompted before the
     // start wrote the record, is not an earlier chat (decisions.md#cold-takes-fresh).
     const pending = pendingAfter(sessionId);
     const replacing = Boolean(pending) && sameSession(pending.sessionId, record?.sessionId || "");
     const recorded = record?.sessionId && sameSession(record.sessionId, sessionId);
-    if (!heartbeat && !replacing && !recorded && ownPrompt(input.prompt)) {
+    if (!replacing && !recorded && ownPrompt(input.prompt)) {
       const live = liveSessions();
       const row = live?.find((one) => sameSession(one.sessionId, sessionId));
       if (row && isSession("assistant", row) && statusOf(row) !== "not running") {
@@ -12621,13 +12489,7 @@ function hook(mode, input) {
     }
     // A chat's own task's notice is its own work, never sent on.
     const notice = prompt.startsWith("<task-notification>");
-    if (
-      !heartbeat &&
-      !notice &&
-      !replacing &&
-      record?.sessionId &&
-      !sameSession(record.sessionId, sessionId)
-    ) {
+    if (!notice && !replacing && record?.sessionId && !sameSession(record.sessionId, sessionId)) {
       const live = liveSessions();
       const open = openFor(sessionId, live, record);
       if (open) {
@@ -12637,15 +12499,13 @@ function hook(mode, input) {
     }
     // **A chat opened in place of a cold one is told so once**
     // (decisions.md#cold-takes-fresh), whatever its first prompt.
-    const after = heartbeat ? "" : afterLine(sessionId);
+    const after = afterLine(sessionId);
     // The queue check's message, reaching an earlier chat, was passed on above.
     if (isQueueCheck(prompt)) {
       if (after) hookOutput("UserPromptSubmit", after);
       return;
     }
-    const line = [after, heartbeat ? HEARTBEAT_RETIRED : refreshedLine()]
-      .filter(Boolean)
-      .join("\n\n");
+    const line = [after, refreshedLine()].filter(Boolean).join("\n\n");
     if (line) hookOutput("UserPromptSubmit", line);
     return;
   }
@@ -14795,8 +14655,6 @@ export function dailyDue({ now, given = 0, minutes }) {
   return { last, due, next: due ? now : following, following };
 }
 
-/** The command line of the daily prompt's timer. */
-const DAILY_TIMER = /plan-queue\.mjs daily --timer /;
 /** The command line of a run giving it: the timer's, or `plans daily`'s. */
 const DAILY_GIVING = /(plan-queue\.mjs|plans) daily\b/;
 
@@ -14854,22 +14712,22 @@ function patchRecord(file, change, options) {
 
 /**
  * **No timer runs that no record names**: the timer of a record changed by
- * `patch` replaced under the record's guard, unless `stands` says of the
+ * `patch`, a `word` timer, replaced under the record's guard, unless `stands` says of the
  * record read there that its timer is left alone. `start` gives the new one,
  * `{ pid, at }`, and is run only with the guard held; one whose record cannot
  * be written is killed.
  */
-function replaceTimer({ patch, stands, pattern, start }) {
+function replaceTimer({ word, patch, stands, start }) {
   let timer = null;
   try {
     patch((record) => {
       if (stands(record)) return undefined;
-      if (record.timer?.pid) killTimer(record.timer.pid, pattern);
+      if (record.timer?.pid) stopTimer(word, record.timer.pid);
       timer = start(record);
       return { ...record, timer };
     });
   } catch (error) {
-    if (timer?.pid) killTimer(timer.pid, pattern);
+    if (timer?.pid) stopTimer(word, timer.pid);
     throw error;
   }
 }
@@ -14893,12 +14751,10 @@ function armDaily({ at, now = dailyNow() } = {}) {
   projectRead = null;
   const daily = proj().daily;
   if (!proj().found || proj().form === "compact" || !daily || pausedSince()) return;
-  const logged = Boolean(process.env.WORKFLOW_STOP_LOG);
   const dueOf = (record) => dailyDue({ now, given: record.given?.at || 0, minutes: daily.minutes });
   const stands = (record) => {
     const { timer } = record;
-    if (!timer || timer.pid === process.pid) return false;
-    if (logged ? timer.pid : !DAILY_TIMER.test(commandOf(timer.pid))) return false;
+    if (!timerRuns("daily", timer)) return false;
     if (timer.pid && timer.pid === record.giving) return true;
     const due = dueOf(record);
     return (
@@ -14909,21 +14765,12 @@ function armDaily({ at, now = dailyNow() } = {}) {
   };
   if (stands(readDaily())) return;
   replaceTimer({
+    word: "daily",
     patch: patchDaily,
     stands,
-    pattern: DAILY_TIMER,
     start: (record) => {
       const want = at ?? dueOf(record).next;
-      if (logged) appendFileSync(process.env.WORKFLOW_STOP_LOG, `daily at ${want}\n`);
-      const pid = logged
-        ? null
-        : detached(
-            process.execPath,
-            [join(here, "plan-queue.mjs"), "daily", "--timer", String(want)],
-            // The timer runs as the command, so its root is said: this project's.
-            { ...process.env, WORKFLOW_ROOT: root },
-          );
-      return { pid, at: want };
+      return { pid: startTimer("daily", want), at: want };
     },
   });
 }
@@ -14945,7 +14792,7 @@ function armDailySafely(options) {
 function holdDaily() {
   const record = readDaily();
   if (!record.timer) return;
-  if (record.timer.pid !== record.giving) killTimer(record.timer.pid, DAILY_TIMER);
+  if (record.timer.pid !== record.giving) stopTimer("daily", record.timer.pid);
   patchDaily(({ timer: _timer, ...rest }) => rest);
 }
 
@@ -15120,8 +14967,6 @@ const REPORTS_EVERY = 5 * MINUTE;
 const REPORT_SETTLED = MINUTE;
 /** The most files one message names, the first line's included. */
 const REPORTS_NAMED = 20;
-/** The command line of the look's timer. */
-const REPORTS_TIMER = /plan-queue\.mjs reports --timer /;
 /** The command line of a run looking: the timer's, or `plans reports`'. */
 const REPORTS_LOOKING = /(plan-queue\.mjs|plans) reports\b/;
 /** The folders the look never enters, by name, as nodemon passes them over. */
@@ -15442,37 +15287,26 @@ function armReports({ now = dailyNow() } = {}) {
   if (!proj().reports) {
     const record = readJson(files.reports());
     if (!record) return;
-    if (record.timer?.pid) killTimer(record.timer.pid, REPORTS_TIMER);
+    if (record.timer?.pid) stopTimer("reports", record.timer.pid);
     rmSync(files.reports(), { force: true });
     return;
   }
   if (pausedSince()) return;
   if (!startReports(proj().reports.paths, now)) return;
-  const logged = Boolean(process.env.WORKFLOW_STOP_LOG);
   const stands = ({ timer, looking }) => {
-    if (!timer || timer.pid === process.pid) return false;
-    if (logged ? timer.pid : !REPORTS_TIMER.test(commandOf(timer.pid))) return false;
+    if (!timerRuns("reports", timer)) return false;
     // The run looking at this moment is left, or a send could be cut off
     // before it is recorded and made again.
     return now - timer.at <= MINUTE || timer.pid === looking;
   };
   if (stands(readReports())) return;
   replaceTimer({
+    word: "reports",
     patch: patchReports,
     stands,
-    pattern: REPORTS_TIMER,
     start: () => {
       const at = now + REPORTS_EVERY;
-      if (logged) appendFileSync(process.env.WORKFLOW_STOP_LOG, `reports at ${at}\n`);
-      const pid = logged
-        ? null
-        : detached(
-            process.execPath,
-            [join(here, "plan-queue.mjs"), "reports", "--timer", String(at)],
-            // The timer runs as the command, so its root is said: this project's.
-            { ...process.env, WORKFLOW_ROOT: root },
-          );
-      return { pid, at };
+      return { pid: startTimer("reports", at), at };
     },
   });
 }
@@ -15493,7 +15327,7 @@ function armReportsSafely(options) {
 function holdReports() {
   const record = readReports();
   if (!record.timer) return;
-  if (record.timer.pid !== record.looking) killTimer(record.timer.pid, REPORTS_TIMER);
+  if (record.timer.pid !== record.looking) stopTimer("reports", record.timer.pid);
   patchReports(({ timer: _timer, ...rest }) => rest);
 }
 
@@ -16568,7 +16402,6 @@ function outboxMessages() {
 }
 
 const SEND_EVERY = 5 * MINUTE;
-const SEND_TIMER = /plan-queue\.mjs send --timer /;
 const SENT_KEPT = DAY_MS;
 
 /** Why a try did not hand a message over, in the words of `plans send` and the listing. */
@@ -16756,26 +16589,9 @@ export async function retryMessages({ fetch, now } = {}) {
  */
 function armSend({ now = Date.now() } = {}) {
   if (!outboxMessages().some((one) => !one.sentAt)) return;
-  const timer = readJson(files.outboxTimer());
-  const logged = Boolean(process.env.WORKFLOW_STOP_LOG);
-  const alive =
-    timer &&
-    timer.pid !== process.pid &&
-    (logged ? !timer.pid : SEND_TIMER.test(commandOf(timer.pid)));
-  if (alive) return;
+  if (timerRuns("send", readJson(files.outboxTimer()))) return;
   const at = now + SEND_EVERY;
-  let pid = null;
-  if (logged) appendFileSync(process.env.WORKFLOW_STOP_LOG, `send at ${at}\n`);
-  else
-    pid = detached(
-      process.execPath,
-      [join(here, "plan-queue.mjs"), "send", "--timer", String(at)],
-      {
-        ...process.env,
-        WORKFLOW_ROOT: root,
-      },
-    );
-  writeJson(files.outboxTimer(), { pid, at });
+  writeJson(files.outboxTimer(), { pid: startTimer("send", at), at });
 }
 
 /** Arms the outbox's timer, and breaks nothing when it cannot. */
@@ -17577,40 +17393,629 @@ async function holdCommand(args) {
   });
 }
 
-const USAGE = `plans                 the queue: briefs, asking, ready, building, built
-plans --all           with the older plans listed by path
-plans start [path]    start the lowest-numbered free executor on the next free plan, or this one
-plans start --agent planner <brief>   start a planner on a brief
-plans start --twice --agent planner <brief>   copy a brief into two and start a new planner on each, planned apart
-plans start --agent assistant   open the owner's assistant chat when none is open
-plans start --agent assistant <plan>  open it on a built plan, or name the one open
-plans start --owner-said "<words>" [path...]  start one more past a refusal that says the owner decides, on the owner's yes
-plans first <path> [--undo]  put a waiting plan or brief first, on the owner's word, or take that back
-plans topic <path>    say whether a plan's build opens its topic's pull request, or what it waits for
-plans fixes           say three things: the branch today's small fixes go to; that branch's pull request, or the title it will be opened under when there is none yet; and every other branch of small fixes that has no pull request
-plans full <n> [<path>]   say how many plans a pull request holds, and the Lands line of a plan that lands in it
-plans pause | resume  stop and restart starting sessions
-plans end [id...] [--now]  end this queue's finished chats, or these; --now ends a named one, or an assistant chat, whatever it is doing
-plans change <path>   before a change to a plan an executor is building: end that chat and hold the plan, or say what to do when its work is pushed or nobody builds it
-plans sync            move the checkout with no commit of its own to the branch, detached
-plans add <path...>   close a plan's record and stage its files from the checkout, in an executor's worktree
-plans init            write .claude/workflow.md for this project
-plans check           lint the catalogues and the deny key the project file names
-plans hold <name> [--wait <minutes>] -- <command>   run a heavy step when a slot of <name> is free
-plans cost [--since yyyy-mm-dd] [<folder>]  what this queue's sessions cost, by agent, from their transcripts
-plans times [--since yyyy-mm-dd] [--until yyyy-mm-dd]  how long builds took from their Building line to their push, the last seven days by default
-plans reviews <start> <plan>   which reviews a build runs, given the commit the build began from and the plan's path: every review .claude/workflow.md names, or only the review against the plan when the build is small; the result review only for a plan with a line beginning "Result review:"
-plans tokens [--since yyyy-mm-dd] [--until yyyy-mm-dd]  where this queue's tokens went, by kind and by agent, and the signals the weekly review watches, by default the week the last weekly review measured, or the last seven full days
-plans worth          what each review costs a build and what it found, and how many builds needed fixing afterwards with a review left out at random and with it kept
-plans numbers        every project's weekly cost and build numbers side by side and all together, from the folder each project writes them to once a week: a number past its limit in every project is the plugin's to fix, one past it in some projects only is for those projects' setup
-plans chat [--dry] [args...]  open the maker (compact) or the assistant here, with the project's mcp and inherits
-plans gh <args...>    gh as the project's own GitHub App (WORKFLOW_APP_ID, WORKFLOW_APP_KEY)
-plans send <Project>  hand the message on standard input to another project's assistant chat, through that project's queue; kept and tried again every five minutes when it cannot be handed over
-plans send --key      print this project's public key, for the senders key of each project that takes its messages
-plans webhook [--stop]  listen for the app's webhook on this container, or stop listening
-plans github          read what GitHub has that the webhook missed, and act on it
-plans daily           give the assistant chat the project's daily prompt when it is due, and say when it was last given
-plans reports         look now, without waiting for the next five-minute look, for files the project file's reports key names that were written and that the assistant chat has not been told of; tell the chat of them, and print what the chat was last told of and when`;
+/**
+ * A command's options read by Node's `parseArgs`: `{ values, positionals,
+ * tokens }`, or null when a word is refused, as it was typed: an option not in
+ * `options`, a value given to one that takes none, or `--`. Not `strict`, whose
+ * refusal is a sentence of Node's. An option left without its value has "".
+ */
+function readOptions(options, args) {
+  const read = parseArgs({ args, options, allowPositionals: true, strict: false, tokens: true });
+  const wrong = read.tokens.find(
+    (token) =>
+      token.kind === "option-terminator" ||
+      (token.kind === "option" &&
+        (!Object.hasOwn(options, token.name) ||
+          (options[token.name].type === "boolean" && token.inlineValue))),
+  );
+  if (wrong) {
+    refuse(`unknown option "${args[wrong.index]}"`);
+    return null;
+  }
+  for (const [name, { type }] of Object.entries(options))
+    if (type === "string" && read.values[name] === true) read.values[name] = "";
+  return read;
+}
+
+/**
+ * The days `plans times` and `plans tokens` were given, `{ since, until }`;
+ * undefined once one is refused.
+ */
+function daysOf(word, { tokens }) {
+  const days = {};
+  for (const { kind, name, value } of tokens) {
+    if (kind === "positional") return refuse(`unknown option "${value}"`);
+    if (!isDay(value || "")) return refuse(`plans ${word} --${name} takes a day as yyyy-mm-dd.`);
+    days[name] = value;
+  }
+  return days;
+}
+
+/** What `plans daily` and `plans reports` print: what `act` did, then the listing's line. */
+function doneAndNext({ positionals: [other] }, act, next) {
+  if (other !== undefined) return refuse(`unknown option "${other}"`);
+  const said = act();
+  const line = next();
+  return line && said !== line ? `${said}\n${line}` : said;
+}
+
+/** `plans`, `plans list` and `plans --all`: the queue. */
+function listCommand(rest) {
+  // The sweep needs every live session on the machine, any project's:
+  // unread, nothing is removed.
+  const live = liveSessions();
+  if (liveAll) sweepTemp({ live: liveIds(liveAll) });
+  // **`plans` arms the daily prompt's timer** (decisions.md#daily-prompt),
+  // before its line says when.
+  armDailySafely();
+  armReportsSafely();
+  armSendSafely();
+  return list({ all: rest.includes("--all"), live });
+}
+
+/** `plans tokens`: the days given, or the week of the last review. */
+function tokensCommand(read) {
+  const days = daysOf("tokens", read);
+  if (!days) return undefined;
+  if (days.since && days.until && days.since > days.until)
+    return refuse(`plans tokens --since ${days.since} is after --until ${days.until}.`);
+  const review = readJson(files.tokens());
+  // With no days given, the week the current weekly review measured, so its
+  // flags and its numbers are of one week.
+  const kept = !days.since && !days.until && review?.since && !reviewDue(review, dailyNow());
+  if (kept) Object.assign(days, { since: review.since, until: review.until });
+  const numbers = tokensOf(transcriptFolders(transcriptsDir()), days);
+  const told = {
+    review,
+    trial: proj().trial,
+    now: dailyNow(),
+    kept: Boolean(kept),
+    owner: owner(),
+  };
+  return tokensWords(numbers, told).join("\n");
+}
+
+/** `plans check`: the project file's faults, then the catalogues'. */
+function checkCommand() {
+  const written = proj().written.executors;
+  const slots = proj().written.resources;
+  const denied = [
+    ...checkDeny(),
+    ...localFaults(),
+    ...ledByFile(
+      "executors",
+      // A private key with nothing under it is the default, and no fault.
+      written !== undefined &&
+        !(proj().local.uses.includes("executors") && !valueWords(written)) &&
+        executorsOf(written) !== Number(valueWords(written))
+        ? [`executors: ${valueWords(written)} is no whole number of 1 or more.`]
+        : [],
+    ),
+    // A key with nothing under it names no resource.
+    ...(slots === undefined || slots === "" || (Array.isArray(slots) && !slots.length)
+      ? []
+      : slots && typeof slots === "object" && !Array.isArray(slots)
+        ? Object.entries(slots)
+            .filter(([name]) => !(name in proj().resources))
+            .filter(([name]) => name !== MACHINE)
+            .map(([name, value]) =>
+              RESOURCE_NAME.test(name)
+                ? `resources: ${name}: ${slotsWritten(value)} is no whole number of 1 or more.`
+                : `resources: ${name} is no name plans hold takes (a-z, 0-9 and -).`,
+            )
+        : [`resources: ${slotsWritten(slots)} is no map of names to whole numbers.`]),
+    ...ledByFile("daily", dailyFaults(proj().written.daily)),
+    ...trialFaults(proj().written.trial),
+    ...ledByFile("timezone", timezoneFaults(proj().written.timezone)),
+    ...labelFaults(proj().written.labels, proj().written.unread),
+    ...reportsFaults(proj().written.reports),
+    ...siblingFaults(proj().written.projects, proj().written.senders).map(
+      (line) => `${LOCAL_FILE}: ${line}`,
+    ),
+    ...agentSettingsFaults(),
+  ];
+  // Said, and no fault: the line changes nothing (decisions.md#machine-slot).
+  const machineLine =
+    slots && typeof slots === "object" && !Array.isArray(slots) && Object.hasOwn(slots, MACHINE)
+      ? [
+          `The line "${MACHINE}: ${slotsWritten(slots[MACHINE])}" under "resources" in .claude/workflow.md has no effect. The number of commands with "plans hold ${MACHINE} --" in front that run at once is set on each computer separately, for all its projects together, and never in a project's file. On this computer that number is ${machineSlots()}. To change it, type /plugin configure workflow in a chat on this computer and set "How many test runs and builds run at once on this machine" (machine_slots in the settings file).`,
+        ]
+      : [];
+  // Said, and no fault: without issues no issue's event reaches the queue
+  // (decisions.md#label-prompt).
+  const labelsLine =
+    proj().labels.length && !hasIssues()
+      ? [
+          'The labels key in .claude/workflow.md has no effect in this project: the assistant chat is given no prompt for a label unless the same file has both land: pull-request and a "## Issues" heading.',
+        ]
+      : [];
+  const { text, faults } = checkCatalogues(proj(), treeHere());
+  return {
+    said: [...denied, ...machineLine, ...labelsLine, text].join("\n"),
+    status: faults || denied.length ? 1 : 0,
+  };
+}
+
+/** `plans chat`: what it runs, said, then the chat itself in this terminal. */
+function chatHere(rest) {
+  const dry = rest.includes("--dry");
+  const command = chatCommand(rest.filter((a) => a !== "--dry"));
+  process.stdout.write(
+    `${dry ? "Would run" : "Running"}: claude ${command.map((a) => JSON.stringify(a)).join(" ")}\n`,
+  );
+  if (!dry) {
+    const done = spawnSync(claudeBin(), command, {
+      cwd: root,
+      stdio: "inherit",
+      env: sessionEnv(),
+    });
+    process.exitCode = done.status ?? 1;
+  }
+}
+
+/**
+ * **A message taken from a checkout on this machine**, its JSON answer on
+ * stdout, and the assistant chat told of it by a process of its own; `--tell`
+ * tells it alone. Neither is a command a person types.
+ */
+function messageCommand(rest) {
+  if (rest[0] === "--tell") {
+    tellMessagesSafely({ live: liveSessions() });
+    return undefined;
+  }
+  if (rest[0] !== "--take") return refuse('unknown command "message"');
+  const from = rest[rest.indexOf("--from") + 1] || "";
+  const id = rest[rest.indexOf("--id") + 1] || "";
+  const text = readFileSync(0);
+  const fault = !proj().found
+    ? `no ${PROJECT_FILE} there`
+    : proj().form === "compact"
+      ? "that project is in the compact form, which has no assistant chat"
+      : !from || !MESSAGE_ID.test(id) || rest.indexOf("--from") < 0 || rest.indexOf("--id") < 0
+        ? "no sender or no id"
+        : !text.toString("utf8").trim()
+          ? "no message"
+          : text.length > MESSAGE_LIMIT
+            ? `over ${MESSAGE_LIMIT} bytes`
+            : "";
+  if (fault) return { said: JSON.stringify({ error: fault }), status: 1 };
+  // Answered before the chat is told: a tell that fails never loses the answer.
+  say(JSON.stringify(takeMessage({ from, id, text: text.toString("utf8") })));
+  tellMessagesLater();
+  return undefined;
+}
+
+/** The end timer fires, with no output: the rule, the assistant chats' sweep and the queue's. */
+function fireEnd([sessionId]) {
+  let handed = false;
+  let again = false;
+  try {
+    // A copy's timer the mark does not record leaves the copy to the
+    // one it does (Codex C2).
+    const other = sessionId && copying(sessionId) && copyTimerAlive();
+    if (sessionId && !other) ({ handed = false, again = false } = endSession(sessionId));
+  } catch {
+    // A timer that fails ends nothing: the supervisor's own clock remains.
+  }
+  // **An assistant chat to be copied or stopped is ended, however long
+  // it takes** (decisions.md#one-chat): a refusal arms the timer again
+  // as long on as it says, the copy's in its own file; `clearEnd`
+  // below then leaves the new one's registration.
+  if (again && copying(sessionId))
+    armCopyTimer(sessionId, Date.now() + Number(again), { replace: true });
+  else if (again) armEnd(sessionId, null, Date.now() + Number(again));
+  // **Every timer sweeps the assistant chats** (decisions.md#one-chat).
+  try {
+    assistantSweep(sessionId);
+  } catch {
+    // A sweep that fails leaves the chats to the next timer.
+  }
+  // **The end timer is the queue's sweep**
+  // (decisions.md#plans-reach-an-executor): plans ready and no executor
+  // alive start one, unless the end handed a plan over and started one
+  // already.
+  try {
+    if (!handed) startOnReady();
+  } catch {
+    // A start that fails leaves the plans to the next hook or timer.
+  }
+  // Fired, it is no timer of the session's any more, so its pid is not signalled.
+  if (sessionId) clearEnd(sessionId);
+}
+
+/** `plans pause`. */
+function pauseCommand() {
+  // **A pause holds the deferred starts**: each timer is killed and its
+  // deferral kept, with no timer, for the resume to re-arm.
+  const held = [];
+  for (const kind of QUEUE_KINDS) {
+    const deferred = readJson(files.deferred(kind));
+    if (!deferred) continue;
+    if (deferred.pid) {
+      stopTimer("start", deferred.pid);
+      writeJson(files.deferred(kind), { ...deferred, pid: null });
+    }
+    held.push(deferredWords(deferred));
+  }
+  // **A pause holds the daily prompt** (decisions.md#daily-prompt), and the
+  // look for reports (decisions.md#report-prompt).
+  try {
+    holdDaily();
+  } catch {
+    // A timer that fires while paused gives nothing.
+  }
+  try {
+    holdReports();
+  } catch {
+    // A timer that fires while paused looks for nothing.
+  }
+  writeJson(files.pause(), {
+    at: new Date().toString().slice(0, 21),
+    by: process.env.CLAUDE_SESSION_ID || "",
+  });
+  return `The queue is paused: no executor is started or handed plans until 'resume the queue' in any session.${held.length ? ` Held: ${held.join("; ")}.` : ""}`;
+}
+
+/** `plans resume`. */
+function resumeCommand() {
+  try {
+    unlinkSync(files.pause());
+  } catch {
+    // It was not paused.
+  }
+  const armed = [];
+  for (const kind of QUEUE_KINDS) {
+    const deferred = readJson(files.deferred(kind));
+    if (!deferred) continue;
+    // The leases' one timer, at the earliest of their own times.
+    if (kind === "handed") {
+      writeLeases(deferred.leases || {});
+      armed.push(deferredWords(readJson(files.deferred(kind)) || deferred));
+      continue;
+    }
+    // A timer at the later of its time and a minute from now.
+    defer(
+      deferred.until,
+      deferred.why,
+      deferred.paths || [],
+      deferred.replace || "",
+      agentOfDeferral(kind),
+      kind,
+      deferred.retired || "",
+      deferred.said || "",
+    );
+    armed.push(deferredWords(readJson(files.deferred(kind)) || deferred));
+  }
+  armDailySafely();
+  armReportsSafely();
+  return `The queue is running again.${armed.length ? ` Re-armed: ${armed.join("; ")}.` : ""}`;
+}
+
+/** The options of `plans start`, typed or on a deferred start's command line. */
+const START_OPTIONS = {
+  dry: { type: "boolean" },
+  twice: { type: "boolean" },
+  agent: { type: "string" },
+  replace: { type: "string" },
+  deferral: { type: "string" },
+  "owner-said": { type: "string" },
+};
+
+/** The paths and the options of a `plans start`; undefined once one is refused. */
+function startAsked({ values, positionals: paths }) {
+  const { "owner-said": said, ...options } = values;
+  if (said !== undefined) options.said = said;
+  // An agent that is none of the three is refused, as an unknown subcommand is.
+  // A value left out or empty is refused too, not taken for the executor.
+  if ("agent" in options && !["executor", "planner", "assistant"].includes(options.agent))
+    return refuse(`unknown agent "${options.agent ?? ""}"`);
+  // **The owner's words, or nothing starts** (decisions.md#starts-bounded):
+  // words left out, or a path (one with spaces too) or a flag taken for them.
+  if ("said" in options) {
+    const words = options.said.trim();
+    if (
+      !words ||
+      words.startsWith("--") ||
+      /^\S+\.md$/.test(words) ||
+      /^(\.\/)?plans\/.*\.md$/.test(words)
+    )
+      return refuse(
+        `plans start --owner-said needs what ${owner()} said, in quotes, before the path.`,
+      );
+  }
+  return { paths, options };
+}
+
+/** `plans start`. */
+function startCommand(read) {
+  const asked = startAsked(read);
+  if (!asked) return undefined;
+  const { paths, options } = asked;
+  // **One brief, two planners apart** (decisions.md#twins).
+  if (options.twice) {
+    const { twice: _twice, ...rest } = options;
+    const done = twice(paths, rest);
+    return done.refuse ? refuse(done.refuse) : done.said;
+  }
+  return start(paths, options);
+}
+
+/**
+ * The deferred start fires: the same start, nothing else. **A timer clears only
+ * its own deferral**: one whose plans were all decided or taken lost its file,
+ * and a newer deferral with another timer may stand there now. **The leases'
+ * file stays**: the start reads each lease's own time (decisions.md#brief-leased).
+ */
+function fireStart(args) {
+  const read = readOptions(START_OPTIONS, args);
+  const asked = read && startAsked(read);
+  if (!asked) return;
+  const { paths, options } = asked;
+  const file = files.deferred(
+    options.deferral || (options.agent === "planner" ? "planner" : "executor"),
+  );
+  // A lease timer that fires takes its pid out of the table, so a
+  // lease written while it starts a planner never kills it.
+  if (options.deferral === "handed" && readJson(file)?.pid === process.pid)
+    writeJson(file, { ...readJson(file), pid: null, firing: process.pid });
+  else if (readJson(file)?.pid === process.pid)
+    try {
+      unlinkSync(file);
+    } catch {
+      // Cleared already.
+    }
+  start(paths, { ...options, timer: true });
+}
+
+const DAYS = { since: { type: "string" }, until: { type: "string" } };
+
+/**
+ * **The commands**, a row each, in the order `plans help` prints them
+ * (decisions.md#one-timer-one-table).
+ *
+ * - `word`: what is typed after `plans`.
+ * - `usage`: its line of the usage text, or its lines. A row with none is only
+ *   the scripts' to call, but `resume`, on the line of `pause`, and `help`.
+ * - `options`: what `readOptions` reads for it, its answer then `run`'s
+ *   argument. With none `run` gets the words after the command as typed.
+ * - `fire(words, at)`: what its timer does at its time, `words` those after it.
+ * - `run`: the command. It gives what is printed, a string or `{ said, status }`
+ *   (a promise of either too), or nothing, having refused or written for itself.
+ */
+const COMMANDS = [
+  {
+    word: "list",
+    usage: [
+      "plans                 the queue: briefs, asking, ready, building, built",
+      "plans --all           with the older plans listed by path",
+    ],
+    run: listCommand,
+  },
+  {
+    word: "start",
+    usage: [
+      "plans start [path]    start the lowest-numbered free executor on the next free plan, or this one",
+      "plans start --agent planner <brief>   start a planner on a brief",
+      "plans start --twice --agent planner <brief>   copy a brief into two and start a new planner on each, planned apart",
+      "plans start --agent assistant   open the owner's assistant chat when none is open",
+      "plans start --agent assistant <plan>  open it on a built plan, or name the one open",
+      'plans start --owner-said "<words>" [path...]  start one more past a refusal that says the owner decides, on the owner\'s yes',
+    ],
+    options: START_OPTIONS,
+    fire: fireStart,
+    run: startCommand,
+  },
+  // decisions.md#plan-put-first
+  {
+    word: "first",
+    usage:
+      "plans first <path> [--undo]  put a waiting plan or brief first, on the owner's word, or take that back",
+    run: firstCommand,
+  },
+  // decisions.md#topic-landing
+  {
+    word: "topic",
+    usage:
+      "plans topic <path>    say whether a plan's build opens its topic's pull request, or what it waits for",
+    run: topicCommand,
+  },
+  // decisions.md#days-fixes
+  {
+    word: "fixes",
+    usage:
+      "plans fixes           say three things: the branch today's small fixes go to; that branch's pull request, or the title it will be opened under when there is none yet; and every other branch of small fixes that has no pull request",
+    options: {},
+    run: ({ positionals }) => fixesCommand(positionals),
+  },
+  {
+    word: "pause",
+    usage: "plans pause | resume  stop and restart starting sessions",
+    run: pauseCommand,
+  },
+  { word: "resume", run: resumeCommand },
+  {
+    word: "end",
+    usage:
+      "plans end [id...] [--now]  end this queue's finished chats, or these; --now ends a named one, or an assistant chat, whatever it is doing",
+    fire: fireEnd,
+    run: (rest) =>
+      endCommand(
+        rest.filter((one) => one !== "--now"),
+        { immediate: rest.includes("--now") },
+      ),
+  },
+  // decisions.md#changed-under-build
+  {
+    word: "change",
+    usage:
+      "plans change <path>   before a change to a plan an executor is building: end that chat and hold the plan, or say what to do when its work is pushed or nobody builds it",
+    run: changeCommand,
+  },
+  {
+    word: "sync",
+    usage:
+      "plans sync            move the checkout with no commit of its own to the branch, detached",
+    run: () => sync(),
+  },
+  // decisions.md#executors-in-worktrees
+  {
+    word: "add",
+    usage:
+      "plans add <path...>   close a plan's record and stage its files from the checkout, in an executor's worktree",
+    run: addCommand,
+  },
+  {
+    word: "init",
+    usage: "plans init            write .claude/workflow.md for this project",
+    run: () => init(root),
+  },
+  // Its timer is the queue check's (decisions.md#queue-check).
+  {
+    word: "check",
+    usage: "plans check           lint the catalogues and the deny key the project file names",
+    fire: (_words, at) => queueCheck(at),
+    run: checkCommand,
+  },
+  // decisions.md#resource-slots
+  {
+    word: "hold",
+    usage:
+      "plans hold <name> [--wait <minutes>] -- <command>   run a heavy step when a slot of <name> is free",
+    run: (rest) => holdCommand(rest).then((status) => ({ status })),
+  },
+  {
+    word: "cost",
+    usage:
+      "plans cost [--since yyyy-mm-dd] [<folder>]  what this queue's sessions cost, by agent, from their transcripts",
+    run: (rest) => costCommand(rest),
+  },
+  // decisions.md#machine-slot
+  {
+    word: "times",
+    usage:
+      "plans times [--since yyyy-mm-dd] [--until yyyy-mm-dd]  how long builds took from their Building line to their push, the last seven days by default",
+    options: DAYS,
+    run: (read) => {
+      const days = daysOf("times", read);
+      return days && timesWords(timesOf(transcriptFolders(transcriptsDir()), days)).join("\n");
+    },
+  },
+  // decisions.md#reviews-by-size
+  {
+    word: "reviews",
+    usage:
+      'plans reviews <start> <plan>   which reviews a build runs, given the commit the build began from and the plan\'s path: every review .claude/workflow.md names, or only the review against the plan when the build is small; the result review only for a plan with a line beginning "Result review:"',
+    options: {},
+    run: ({ positionals }) =>
+      positionals.length === 2 && positionals.every(Boolean)
+        ? reviewsCommand(positionals).said
+        : refuse(
+            "plans reviews takes the commit the build began from and the plan's path: plans reviews <start> plans/<topic>.md",
+          ),
+  },
+  // decisions.md#token-review
+  {
+    word: "tokens",
+    usage:
+      "plans tokens [--since yyyy-mm-dd] [--until yyyy-mm-dd]  where this queue's tokens went, by kind and by agent, and the signals the weekly review watches, by default the week the last weekly review measured, or the last seven full days",
+    options: DAYS,
+    run: tokensCommand,
+  },
+  // decisions.md#worth-by-trial
+  {
+    word: "worth",
+    usage:
+      "plans worth          what each review costs a build and what it found, and how many builds needed fixing afterwards with a review left out at random and with it kept",
+    options: {},
+    run: ({ positionals }) =>
+      positionals.length
+        ? refuse("plans worth takes nothing after it: plans worth.")
+        : worthCommand(),
+  },
+  // decisions.md#numbers-compared
+  {
+    word: "numbers",
+    usage:
+      "plans numbers        every project's weekly cost and build numbers side by side and all together, from the folder each project writes them to once a week: a number past its limit in every project is the plugin's to fix, one past it in some projects only is for those projects' setup",
+    options: {},
+    run: ({ positionals }) =>
+      positionals.length
+        ? refuse("plans numbers takes nothing after it: plans numbers.")
+        : numbersCommand(),
+  },
+  {
+    word: "chat",
+    usage:
+      "plans chat [--dry] [args...]  open the maker (compact) or the assistant here, with the project's mcp and inherits",
+    run: chatHere,
+  },
+  {
+    word: "gh",
+    usage:
+      "plans gh <args...>    gh as the project's own GitHub App (WORKFLOW_APP_ID, WORKFLOW_APP_KEY)",
+    run: (rest) =>
+      ghCommand(rest).then(({ said, status }) => {
+        if (said) process.stderr.write(`${said}\n`);
+        process.exitCode = status;
+      }),
+  },
+  // decisions.md#another-projects-chat; its timer tries every waiting message again.
+  {
+    word: "send",
+    usage: [
+      "plans send <Project>  hand the message on standard input to another project's assistant chat, through that project's queue; kept and tried again every five minutes when it cannot be handed over",
+      "plans send --key      print this project's public key, for the senders key of each project that takes its messages",
+    ],
+    fire: () =>
+      retryMessages()
+        .catch(() => {})
+        .finally(() => armSendSafely()),
+    run: (rest) => sendCommand(rest),
+  },
+  {
+    word: "webhook",
+    usage:
+      "plans webhook [--stop]  listen for the app's webhook on this container, or stop listening",
+    run: (rest) => webhookCommand(rest),
+  },
+  {
+    word: "github",
+    usage: "plans github          read what GitHub has that the webhook missed, and act on it",
+    run: (rest) =>
+      githubCommand({ dry: rest.includes("--dry"), inbox: rest.includes("--inbox") }).then((said) =>
+        said.join("\n"),
+      ),
+  },
+  // decisions.md#daily-prompt
+  {
+    word: "daily",
+    usage:
+      "plans daily           give the assistant chat the project's daily prompt when it is due, and say when it was last given",
+    options: {},
+    fire: () => giveDaily(),
+    run: (read) => doneAndNext(read, giveDaily, dailyLine),
+  },
+  // decisions.md#report-prompt
+  {
+    word: "reports",
+    usage:
+      "plans reports         look now, without waiting for the next five-minute look, for files the project file's reports key names that were written and that the assistant chat has not been told of; tell the chat of them, and print what the chat was last told of and when",
+    options: {},
+    fire: () => lookReports(),
+    run: (read) => doneAndNext(read, lookReports, reportsLine),
+  },
+  // The keep-warm timer's alone (decisions.md#kept-warm).
+  {
+    word: "warm",
+    fire: ([sessionId], at) => {
+      if (sessionId) keepWarm(sessionId, at);
+    },
+  },
+  { word: "message", run: messageCommand },
+  { word: "help", run: () => USAGE },
+];
+
+const USAGE = COMMANDS.flatMap((row) => row.usage || []).join("\n");
 
 /** A word `main` does not take: named on stderr, the usage after it, exit 2, stdout empty. */
 function refuse(what) {
@@ -17618,586 +18023,15 @@ function refuse(what) {
   process.exitCode = 2;
 }
 
-export function main(args = process.argv.slice(2)) {
-  const [mode, ...rest] = args;
-  // Only no word at all lists: an empty one (`plans "$step"`) is unknown.
-  if (mode === undefined || mode === "list" || mode === "--all") {
-    // The sweep needs every live session on the machine, any project's:
-    // unread, nothing is removed.
-    const live = liveSessions();
-    if (liveAll) sweepTemp({ live: liveIds(liveAll) });
-    // **`plans` arms the daily prompt's timer** (decisions.md#daily-prompt),
-    // before its line says when.
-    armDailySafely();
-    armReportsSafely();
-    armSendSafely();
-    process.stdout.write(`${list({ all: args.includes("--all"), live })}\n`);
-    return;
-  }
-  // **`plans daily`** (decisions.md#daily-prompt): with --timer, the timer's
-  // wait and then the give, printing nothing.
-  if (mode === "daily") {
-    const at = rest.indexOf("--timer");
-    const when = at >= 0 ? Number(rest[at + 1]) : 0;
-    const other = rest.find((one, i) => !(at >= 0 && (i === at || i === at + 1)));
-    if (other !== undefined) return refuse(`unknown option "${other}"`);
-    if (at >= 0) {
-      setTimeout(
-        () => {
-          try {
-            giveDaily();
-          } catch {
-            // A give that fails leaves it to the next chat's start, plans or start.
-          }
-        },
-        Math.max(0, (when || 0) - Date.now()),
-      );
-      return;
-    }
-    const said = giveDaily();
-    const line = dailyLine();
-    process.stdout.write(`${said}${line && said !== line ? `\n${line}` : ""}\n`);
-    return;
-  }
-  // **`plans reports`** (decisions.md#report-prompt): with --timer, the timer's
-  // wait and then the look, printing nothing.
-  if (mode === "reports") {
-    const at = rest.indexOf("--timer");
-    const when = at >= 0 ? Number(rest[at + 1]) : 0;
-    const other = rest.find((one, i) => !(at >= 0 && (i === at || i === at + 1)));
-    if (other !== undefined) return refuse(`unknown option "${other}"`);
-    if (at >= 0) {
-      setTimeout(
-        () => {
-          try {
-            lookReports();
-          } catch {
-            // A look that fails leaves it to the next chat's start, plans or start.
-          }
-        },
-        Math.max(0, (when || 0) - Date.now()),
-      );
-      return;
-    }
-    const said = lookReports();
-    const line = reportsLine();
-    process.stdout.write(`${said}${line && said !== line ? `\n${line}` : ""}\n`);
-    return;
-  }
-  if (mode === "init") {
-    process.stdout.write(`${init(root)}\n`);
-    return;
-  }
-  // **`plans cost`**.
-  if (mode === "cost") {
-    costCommand(rest);
-    return;
-  }
-  // **`plans times`** (decisions.md#machine-slot).
-  if (mode === "times") {
-    const days = {};
-    for (let i = 0; i < rest.length; i += 2) {
-      const flag = rest[i];
-      if (flag !== "--since" && flag !== "--until") return refuse(`unknown option "${flag}"`);
-      if (!isDay(rest[i + 1] || ""))
-        return refuse(`plans times ${flag} takes a day as yyyy-mm-dd.`);
-      days[flag.slice(2)] = rest[i + 1];
-    }
-    const result = timesOf(transcriptFolders(transcriptsDir()), days);
-    process.stdout.write(`${timesWords(result).join("\n")}\n`);
-    return;
-  }
-  // **`plans reviews`** (decisions.md#reviews-by-size).
-  if (mode === "reviews") {
-    const flag = rest.find((one) => one.startsWith("--"));
-    if (flag !== undefined) return refuse(`unknown option "${flag}"`);
-    if (rest.length !== 2 || rest.some((one) => !one))
-      return refuse(
-        "plans reviews takes the commit the build began from and the plan's path: plans reviews <start> plans/<topic>.md",
-      );
-    process.stdout.write(`${reviewsCommand(rest).said}\n`);
-    return;
-  }
-  // **`plans worth`** (decisions.md#worth-by-trial).
-  if (mode === "worth") {
-    const flag = rest.find((one) => one.startsWith("--"));
-    if (flag !== undefined) return refuse(`unknown option "${flag}"`);
-    if (rest.length) return refuse("plans worth takes nothing after it: plans worth.");
-    process.stdout.write(`${worthCommand()}\n`);
-    return;
-  }
-  // **`plans numbers`** (decisions.md#numbers-compared).
-  if (mode === "numbers") {
-    const flag = rest.find((one) => one.startsWith("--"));
-    if (flag !== undefined) return refuse(`unknown option "${flag}"`);
-    if (rest.length) return refuse("plans numbers takes nothing after it: plans numbers.");
-    process.stdout.write(`${numbersCommand()}\n`);
-    return;
-  }
-  // **`plans tokens`** (decisions.md#token-review).
-  if (mode === "tokens") {
-    const days = {};
-    for (let i = 0; i < rest.length; i += 2) {
-      const flag = rest[i];
-      if (flag !== "--since" && flag !== "--until") return refuse(`unknown option "${flag}"`);
-      if (!isDay(rest[i + 1] || ""))
-        return refuse(`plans tokens ${flag} takes a day as yyyy-mm-dd.`);
-      days[flag.slice(2)] = rest[i + 1];
-    }
-    if (days.since && days.until && days.since > days.until)
-      return refuse(`plans tokens --since ${days.since} is after --until ${days.until}.`);
-    const review = readJson(files.tokens());
-    // With no days given, the week the current weekly review measured, so its
-    // flags and its numbers are of one week.
-    const kept = !days.since && !days.until && review?.since && !reviewDue(review, dailyNow());
-    if (kept) Object.assign(days, { since: review.since, until: review.until });
-    const numbers = tokensOf(transcriptFolders(transcriptsDir()), days);
-    const told = {
-      review,
-      trial: proj().trial,
-      now: dailyNow(),
-      kept: Boolean(kept),
-      owner: owner(),
-    };
-    process.stdout.write(`${tokensWords(numbers, told).join("\n")}\n`);
-    return;
-  }
-  // **The queue check's timer** (decisions.md#queue-check): its wait, then
-  // `queueCheck`, printing nothing.
-  if (mode === "check" && rest.includes("--timer")) {
-    const at = Number(rest[rest.indexOf("--timer") + 1]);
-    setTimeout(
-      () => {
-        try {
-          queueCheck(at);
-        } catch {
-          // A check that fails sends nothing: the next stop arms another.
-        }
-      },
-      Math.max(0, at - Date.now()),
-    );
-    return;
-  }
-  if (mode === "check") {
-    const written = proj().written.executors;
-    const slots = proj().written.resources;
-    const denied = [
-      ...checkDeny(),
-      ...localFaults(),
-      ...ledByFile(
-        "executors",
-        // A private key with nothing under it is the default, and no fault.
-        written !== undefined &&
-          !(proj().local.uses.includes("executors") && !valueWords(written)) &&
-          executorsOf(written) !== Number(valueWords(written))
-          ? [`executors: ${valueWords(written)} is no whole number of 1 or more.`]
-          : [],
-      ),
-      // A key with nothing under it names no resource.
-      ...(slots === undefined || slots === "" || (Array.isArray(slots) && !slots.length)
-        ? []
-        : slots && typeof slots === "object" && !Array.isArray(slots)
-          ? Object.entries(slots)
-              .filter(([name]) => !(name in proj().resources))
-              .filter(([name]) => name !== MACHINE)
-              .map(([name, value]) =>
-                RESOURCE_NAME.test(name)
-                  ? `resources: ${name}: ${slotsWritten(value)} is no whole number of 1 or more.`
-                  : `resources: ${name} is no name plans hold takes (a-z, 0-9 and -).`,
-              )
-          : [`resources: ${slotsWritten(slots)} is no map of names to whole numbers.`]),
-      ...ledByFile("daily", dailyFaults(proj().written.daily)),
-      ...trialFaults(proj().written.trial),
-      ...ledByFile("timezone", timezoneFaults(proj().written.timezone)),
-      ...labelFaults(proj().written.labels, proj().written.unread),
-      ...reportsFaults(proj().written.reports),
-      ...siblingFaults(proj().written.projects, proj().written.senders).map(
-        (line) => `${LOCAL_FILE}: ${line}`,
-      ),
-      ...agentSettingsFaults(),
-    ];
-    // Said, and no fault: the line changes nothing (decisions.md#machine-slot).
-    const machineLine =
-      slots && typeof slots === "object" && !Array.isArray(slots) && Object.hasOwn(slots, MACHINE)
-        ? [
-            `The line "${MACHINE}: ${slotsWritten(slots[MACHINE])}" under "resources" in .claude/workflow.md has no effect. The number of commands with "plans hold ${MACHINE} --" in front that run at once is set on each computer separately, for all its projects together, and never in a project's file. On this computer that number is ${machineSlots()}. To change it, type /plugin configure workflow in a chat on this computer and set "How many test runs and builds run at once on this machine" (machine_slots in the settings file).`,
-          ]
-        : [];
-    // Said, and no fault: without issues no issue's event reaches the queue
-    // (decisions.md#label-prompt).
-    const labelsLine =
-      proj().labels.length && !hasIssues()
-        ? [
-            'The labels key in .claude/workflow.md has no effect in this project: the assistant chat is given no prompt for a label unless the same file has both land: pull-request and a "## Issues" heading.',
-          ]
-        : [];
-    const { text, faults } = checkCatalogues(proj(), treeHere());
-    process.stdout.write(`${[...denied, ...machineLine, ...labelsLine, text].join("\n")}\n`);
-    if (faults || denied.length) process.exitCode = 1;
-    return;
-  }
-  if (mode === "chat") {
-    const dry = rest.includes("--dry");
-    const command = chatCommand(rest.filter((a) => a !== "--dry"));
-    process.stdout.write(
-      `${dry ? "Would run" : "Running"}: claude ${command.map((a) => JSON.stringify(a)).join(" ")}\n`,
-    );
-    if (!dry) {
-      const done = spawnSync(claudeBin(), command, {
-        cwd: root,
-        stdio: "inherit",
-        env: sessionEnv(),
-      });
-      process.exitCode = done.status ?? 1;
-    }
-    return;
-  }
-  if (mode === "webhook") {
-    return webhookCommand(rest).then(({ said, status }) => {
-      if (said) process.stdout.write(`${said}\n`);
-      if (status) process.exitCode = status;
-    });
-  }
-  // **`plans send`** (decisions.md#another-projects-chat); with --timer, the
-  // timer's wait, then every waiting message tried again, printing nothing.
-  if (mode === "send" && rest[0] === "--timer") {
-    const at = Number(rest[1]);
-    setTimeout(
-      () => {
-        retryMessages()
-          .catch(() => {})
-          .finally(() => armSendSafely());
-      },
-      Math.max(0, at - Date.now()),
-    );
-    return;
-  }
-  if (mode === "send") {
-    return sendCommand(rest).then(({ said, status }) => {
-      process.stdout.write(`${said}\n`);
-      if (status) process.exitCode = status;
-    });
-  }
-  // **A message taken from a checkout on this machine**, its JSON answer on
-  // stdout, and the assistant chat told after it; `--tell` tells it alone.
-  if (mode === "message" && rest[0] === "--tell") {
-    tellMessagesSafely({ live: liveSessions() });
-    return;
-  }
-  if (mode === "message" && rest[0] === "--take") {
-    const from = rest[rest.indexOf("--from") + 1] || "";
-    const id = rest[rest.indexOf("--id") + 1] || "";
-    const text = readFileSync(0);
-    const fault = !proj().found
-      ? `no ${PROJECT_FILE} there`
-      : proj().form === "compact"
-        ? "that project is in the compact form, which has no assistant chat"
-        : !from || !MESSAGE_ID.test(id) || rest.indexOf("--from") < 0 || rest.indexOf("--id") < 0
-          ? "no sender or no id"
-          : !text.toString("utf8").trim()
-            ? "no message"
-            : text.length > MESSAGE_LIMIT
-              ? `over ${MESSAGE_LIMIT} bytes`
-              : "";
-    if (fault) {
-      process.stdout.write(`${JSON.stringify({ error: fault })}\n`);
-      process.exitCode = 1;
-      return;
-    }
-    process.stdout.write(
-      `${JSON.stringify(takeMessage({ from, id, text: text.toString("utf8") }))}\n`,
-    );
-    tellMessagesLater();
-    return;
-  }
-  if (mode === "github") {
-    return githubCommand({ dry: rest.includes("--dry"), inbox: rest.includes("--inbox") }).then(
-      (said) => process.stdout.write(`${said.join("\n")}\n`),
-    );
-  }
-  if (mode === "gh") {
-    return ghCommand(rest).then(({ said, status }) => {
-      if (said) process.stderr.write(`${said}\n`);
-      process.exitCode = status;
-    });
-  }
-  if (mode === "end") {
-    const at = rest.indexOf("--timer");
-    if (at >= 0) {
-      // The end timer: a wait, then the rule, with no output.
-      const when = Number(rest[at + 1]);
-      const sessionId = rest.filter((_, i) => i !== at && i !== at + 1)[0];
-      setTimeout(
-        () => {
-          let handed = false;
-          let again = false;
-          try {
-            // A copy's timer the mark does not record leaves the copy to the
-            // one it does (Codex C2).
-            const other = sessionId && copying(sessionId) && copyTimerAlive();
-            if (sessionId && !other) ({ handed = false, again = false } = endSession(sessionId));
-          } catch {
-            // A timer that fails ends nothing: the supervisor's own clock remains.
-          }
-          // **An assistant chat to be copied or stopped is ended, however long
-          // it takes** (decisions.md#one-chat): a refusal arms the timer again
-          // as long on as it says, the copy's in its own file; `clearEnd`
-          // below then leaves the new one's registration.
-          if (again && copying(sessionId))
-            armCopyTimer(sessionId, Date.now() + Number(again), { replace: true });
-          else if (again) armEnd(sessionId, null, Date.now() + Number(again));
-          // **Every timer sweeps the assistant chats** (decisions.md#one-chat).
-          try {
-            assistantSweep(sessionId);
-          } catch {
-            // A sweep that fails leaves the chats to the next timer.
-          }
-          // **The end timer is the queue's sweep**
-          // (decisions.md#plans-reach-an-executor): plans ready and no executor
-          // alive start one, unless the end handed a plan over and started one
-          // already.
-          try {
-            if (!handed) startOnReady();
-          } catch {
-            // A start that fails leaves the plans to the next hook or timer.
-          }
-          // Fired, it is no timer of the session's any more, so its pid is not signalled.
-          if (sessionId) clearEnd(sessionId);
-        },
-        Math.max(0, when - Date.now()),
-      );
-      return;
-    }
-    process.stdout.write(
-      `${endCommand(
-        rest.filter((a) => a !== "--now"),
-        { immediate: rest.includes("--now") },
-      )}\n`,
-    );
-    return;
-  }
-  // **`plans change`** (decisions.md#changed-under-build).
-  if (mode === "change") {
-    const { said, status } = changeCommand(rest);
-    process.stdout.write(`${said}\n`);
-    if (status) process.exitCode = status;
-    return;
-  }
-  // **The keep-warm timer** (decisions.md#kept-warm): its wait, then
-  // `keepWarm`, printing nothing.
-  if (mode === "warm") {
-    const at = rest.indexOf("--timer");
-    if (at < 0) return refuse("warm is the keep-warm timer's: warm --timer <at> <session id>");
-    const sessionId = rest.filter((_, i) => i !== at && i !== at + 1)[0];
-    setTimeout(
-      () => {
-        try {
-          if (sessionId) keepWarm(sessionId, Number(rest[at + 1]));
-        } catch {
-          // A timer that fails sends nothing: one miss costs one rewrite.
-        }
-      },
-      Math.max(0, Number(rest[at + 1]) - Date.now()),
-    );
-    return;
-  }
-  // **`plans topic`** (decisions.md#topic-landing).
-  if (mode === "topic") {
-    const { said, status } = topicCommand(rest);
-    process.stdout.write(`${said}\n`);
-    if (status) process.exitCode = status;
-    return;
-  }
-  // **`plans fixes`** (decisions.md#days-fixes).
-  if (mode === "fixes") {
-    const flag = rest.find((one) => one.startsWith("--"));
-    if (flag !== undefined) return refuse(`unknown option "${flag}"`);
-    const { said, status } = fixesCommand(rest);
-    process.stdout.write(`${said}\n`);
-    if (status) process.exitCode = status;
-    return;
-  }
-  // **`plans add`** (decisions.md#executors-in-worktrees).
-  if (mode === "add") {
-    const { said, status } = addCommand(rest);
-    process.stdout.write(`${said}\n`);
-    if (status) process.exitCode = status;
-    return;
-  }
-  // **`plans full`** (decisions.md#stack-only-on-use), for chats on older instructions.
-  if (mode === "full") {
-    const { said, status } = fullCommand(rest);
-    process.stdout.write(`${said}\n`);
-    if (status) process.exitCode = status;
-    return;
-  }
-  // **`plans first`** (decisions.md#plan-put-first).
-  if (mode === "first") {
-    const { said, status } = firstCommand(rest);
-    process.stdout.write(`${said}\n`);
-    if (status) process.exitCode = status;
-    return;
-  }
-  // **`plans hold`** (decisions.md#resource-slots).
-  if (mode === "hold")
-    return holdCommand(rest).then((code) => {
-      process.exitCode = code;
-    });
-  if (["help", "--help", "-h"].includes(mode)) {
-    process.stdout.write(`${USAGE}\n`);
-    return;
-  }
-  // **An unknown word fails**: a step written for a newer copy (`plans hold`,
-  // say) must not pass on an older one having run nothing.
-  if (!["sync", "pause", "resume", "start", ...HOOK_MODES].includes(mode))
-    return refuse(`unknown command "${mode}"`);
-  if (mode === "sync") {
-    process.stdout.write(`${sync()}\n`);
-    return;
-  }
-  if (mode === "pause") {
-    // **A pause holds the deferred starts**: each timer is killed and its
-    // deferral kept, with no timer, for the resume to re-arm.
-    const held = [];
-    for (const kind of QUEUE_KINDS) {
-      const deferred = readJson(files.deferred(kind));
-      if (!deferred) continue;
-      if (deferred.pid) {
-        killTimer(deferred.pid, START_TIMER);
-        writeJson(files.deferred(kind), { ...deferred, pid: null });
-      }
-      held.push(deferredWords(deferred));
-    }
-    // **A pause holds the daily prompt** (decisions.md#daily-prompt), and the
-    // look for reports (decisions.md#report-prompt).
-    try {
-      holdDaily();
-    } catch {
-      // A timer that fires while paused gives nothing.
-    }
-    try {
-      holdReports();
-    } catch {
-      // A timer that fires while paused looks for nothing.
-    }
-    writeJson(files.pause(), {
-      at: new Date().toString().slice(0, 21),
-      by: process.env.CLAUDE_SESSION_ID || "",
-    });
-    process.stdout.write(
-      `The queue is paused: no executor is started or handed plans until 'resume the queue' in any session.${held.length ? ` Held: ${held.join("; ")}.` : ""}\n`,
-    );
-    return;
-  }
-  if (mode === "resume") {
-    try {
-      unlinkSync(files.pause());
-    } catch {
-      // It was not paused.
-    }
-    const armed = [];
-    for (const kind of QUEUE_KINDS) {
-      const deferred = readJson(files.deferred(kind));
-      if (!deferred) continue;
-      // The leases' one timer, at the earliest of their own times.
-      if (kind === "handed") {
-        writeLeases(deferred.leases || {});
-        armed.push(deferredWords(readJson(files.deferred(kind)) || deferred));
-        continue;
-      }
-      // A timer at the later of its time and a minute from now.
-      defer(
-        deferred.until,
-        deferred.why,
-        deferred.paths || [],
-        deferred.replace || "",
-        agentOfDeferral(kind),
-        kind,
-        deferred.retired || "",
-        deferred.said || "",
-      );
-      armed.push(deferredWords(readJson(files.deferred(kind)) || deferred));
-    }
-    armDailySafely();
-    armReportsSafely();
-    process.stdout.write(
-      `The queue is running again.${armed.length ? ` Re-armed: ${armed.join("; ")}.` : ""}\n`,
-    );
-    return;
-  }
-  if (mode === "start") {
-    const paths = [];
-    const options = {};
-    let timer = 0;
-    for (let i = 0; i < rest.length; i++) {
-      if (rest[i] === "--dry") options.dry = true;
-      else if (rest[i] === "--twice") options.twice = true;
-      else if (rest[i] === "--agent") options.agent = rest[++i];
-      else if (rest[i] === "--replace") options.replace = rest[++i];
-      else if (rest[i] === "--timer") timer = Number(rest[++i]);
-      else if (rest[i] === "--deferral") options.deferral = rest[++i];
-      else if (rest[i] === "--owner-said") options.said = rest[++i] ?? "";
-      // A flag it does not take, a mistyped --dry say, is refused before
-      // anything is read or started, not taken for a plan's path.
-      else if (rest[i].startsWith("--")) return refuse(`unknown option "${rest[i]}"`);
-      else paths.push(rest[i]);
-    }
-    // An agent that is none of the three is refused, as an unknown subcommand is.
-    // A value left out or empty is refused too, not taken for the executor.
-    if ("agent" in options && !["executor", "planner", "assistant"].includes(options.agent))
-      return refuse(`unknown agent "${options.agent ?? ""}"`);
-    // **The owner's words, or nothing starts** (decisions.md#starts-bounded):
-    // words left out, or a path (one with spaces too) or a flag taken for them.
-    if ("said" in options) {
-      const words = options.said.trim();
-      if (
-        !words ||
-        words.startsWith("--") ||
-        /^\S+\.md$/.test(words) ||
-        /^(\.\/)?plans\/.*\.md$/.test(words)
-      )
-        return refuse(
-          `plans start --owner-said needs what ${owner()} said, in quotes, before the path.`,
-        );
-    }
-    // **One brief, two planners apart** (decisions.md#twins).
-    if (options.twice) {
-      const { twice: _twice, ...rest } = options;
-      const done = twice(paths, rest);
-      if (done.refuse) return refuse(done.refuse);
-      process.stdout.write(`${done.said}\n`);
-      return;
-    }
-    if (timer) {
-      // The deferred start: a wait and then the same start, nothing else. **A
-      // timer clears only its own deferral**: one whose plans were all
-      // decided or taken lost its file, and a newer deferral with another
-      // timer may stand there now. **The leases' file stays**: the start
-      // reads each lease's own time (decisions.md#brief-leased).
-      setTimeout(
-        () => {
-          const file = files.deferred(
-            options.deferral || (options.agent === "planner" ? "planner" : "executor"),
-          );
-          // A lease timer that fires takes its pid out of the table, so a
-          // lease written while it starts a planner never kills it.
-          if (options.deferral === "handed" && readJson(file)?.pid === process.pid)
-            writeJson(file, { ...readJson(file), pid: null, firing: process.pid });
-          else if (readJson(file)?.pid === process.pid)
-            try {
-              unlinkSync(file);
-            } catch {
-              // Cleared already.
-            }
-          start(paths, { ...options, timer: true });
-        },
-        Math.max(0, timer - Date.now()),
-      );
-      return;
-    }
-    process.stdout.write(`${start(paths, options)}\n`);
-    return;
-  }
+/** What a command gave: `said` on stdout, a `status` but 0 as the exit code. */
+function say(answer) {
+  const { said, status } = typeof answer === "string" ? { said: answer } : answer || {};
+  if (said) process.stdout.write(`${said}\n`);
+  if (status) process.exitCode = status;
+}
+
+/** A hook's word: its JSON read from standard input. */
+function hookCommand(mode) {
   let input = {};
   try {
     input = JSON.parse(readFileSync(0, "utf8"));
@@ -18209,6 +18043,27 @@ export function main(args = process.argv.slice(2)) {
   } catch (error) {
     process.stderr.write(`plan-queue ${mode}: ${error.message}\n`);
   }
+}
+
+export function main(args = process.argv.slice(2)) {
+  // Only no word at all lists: an empty one (`plans "$step"`) is unknown.
+  const listed = args[0] === undefined || args[0] === "--all";
+  const word = listed ? "list" : ["--help", "-h"].includes(args[0]) ? "help" : args[0];
+  const rest = listed ? args : args.slice(1);
+  if (HOOK_MODES.includes(word)) return hookCommand(word);
+  const row = COMMANDS.find((one) => one.word === word);
+  // **An unknown word fails**: a step written for a newer copy (`plans hold`,
+  // say) must not pass on an older one having run nothing.
+  if (!row) return refuse(`unknown command "${word}"`);
+  if (row.fire && rest[0] === "--timer") {
+    const at = Number(rest[1]);
+    return fireAt(at, () => row.fire(rest.slice(2), at));
+  }
+  if (!row.run) return refuse("warm is the keep-warm timer's: warm --timer <at> <session id>");
+  const read = row.options ? readOptions(row.options, rest) : rest;
+  if (!read) return undefined;
+  const answer = row.run(read);
+  return answer instanceof Promise ? answer.then(say) : say(answer);
 }
 
 if (process.argv[1] && import.meta.url.endsWith(basename(process.argv[1]))) main();

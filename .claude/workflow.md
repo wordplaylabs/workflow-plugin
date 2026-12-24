@@ -25,7 +25,7 @@ trial: code-review until 2027-04-15
 ## While working
 
 The cases of what the change touches, by name, after each change to a
-script: `npx vitest run test/hooks.test.ts -t "<the case's name>"` (or
+script: `npx vitest run test/hooks -t "<the case's name>"` (or
 `test/plugin.test.ts`), the whole `npm test` only once, before the push;
 `claude plugin validate plugins/workflow` after a
 change to an agent file, the manifest or the hooks;
@@ -33,8 +33,8 @@ change to an agent file, the manifest or the hooks;
 `docs/decisions.md`.
 
 A doc an agent or a newcomer reads, once the plan's changes to it are
-written and before a test pins its sentences, is read cold by the
-`cold-read` skill: `plugins/workflow/agents/*.md`,
+written, is read cold by the `cold-read` skill:
+`plugins/workflow/agents/*.md`,
 `plugins/workflow/skills/**/*.md`, `plugins/workflow/docs/*.md` but
 `decisions.md`, `README.md` and `INSTALL.md`. A file written or
 rewritten whole is read whole, any other by the passages added or

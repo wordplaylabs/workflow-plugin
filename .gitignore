@@ -11,4 +11,3 @@ node_modules/
 .claude/settings.local.json
 *.log
 plans/
-trials/**/results.jsonl

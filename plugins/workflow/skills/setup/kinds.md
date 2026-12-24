@@ -36,9 +36,7 @@ own queue.
   jdocmunch on a third of the web app's runs, and the servers saved 2
   percent of the new tokens on one and cost 13 percent more on the
   other, where 20 percent saved was the bar. So the setup turns no
-  reading server on and **Reading** names the built-in tools; the
-  trial's harness, `trials/reading-tools/` in the plugin's repository,
-  re-runs it when either server changes.
+  reading server on and **Reading** names the built-in tools.
 - **Connectors, by role**: the account's connectors reach every chat in
   every project, so the setup denies, in the project's settings, every
   connector the project does not use. A paper or a talk needs the

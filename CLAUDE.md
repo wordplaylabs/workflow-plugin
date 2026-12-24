@@ -45,6 +45,16 @@ there (`scripts/project.mjs`), never names them.
 **The scripts import `node:` modules only**: no dependency reaches a
 user's machine. `vitest` and `prettier` are for this repository's checks.
 
+**A test checks what a machine relies on.** What a script does; a
+command, a file name, a heading or a message's first line that a script
+or another file matches; a size limit; a citation that must resolve. No
+test repeats a doc's sentence: a doc is checked by its cold reading, and
+a test that pins its words only makes it costly to shorten (Javi, 24
+December 2026). The hooks' tests are one file for each group in
+`test/hooks/`, with `test/hooks/helpers.ts` shared, so they run in
+parallel, four files at once; each test file has a temporary folder of
+its own.
+
 **`main` moves on green CI from `test`**, and nothing else writes it:
 `checks.yml` runs the format check, the tests and `claude plugin
 validate`, then fast-forwards `main`, which every machine installs from.

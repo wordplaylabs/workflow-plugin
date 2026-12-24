@@ -2145,7 +2145,10 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   is an event is `label-prompt`'s. The listener counts as alive
   only when its record's pid is alive and its port takes a connection
   (Javi), since the record outlives a container's reboot, where its pid
-  can name another process. A failed run, whatever set it off, and a
+  can name another process. A live listener has three seconds to answer,
+  since a busy machine took longer than 300 milliseconds, and writes
+  its record again within a minute when it is gone.
+  A failed run, whatever set it off, and a
   merge are events too, issues on or off; a delivery nothing is taken
   from is not kept, each being 8 to 28 KB in the project that asked.
   The listener reads what its app can send and, lacking failed runs,
@@ -2193,7 +2196,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans/catch-up-read-misses-no-comment.md,
   plans/catch-up-read-complete.md,
   plans/issue-comments-reach-assistant.md,
-  plans/people-notes-seen-and-one-click.md.
+  plans/people-notes-seen-and-one-click.md,
+  plans/busy-listener-keeps-its-record.md.
 - `people-act-on-github` **A task a person the project names puts to
   the queue, in an issue or a pull request, is acted on without the
   owner; their notes on an issue no plan carries get an eyes reaction

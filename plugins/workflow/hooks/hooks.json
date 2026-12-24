@@ -134,7 +134,7 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/plan-queue.mjs\" session",
-            "timeout": 5
+            "timeout": 10
           }
         ]
       },

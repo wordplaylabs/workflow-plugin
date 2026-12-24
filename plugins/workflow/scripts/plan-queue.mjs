@@ -12708,7 +12708,7 @@ function hook(mode, input) {
   // **The session's start arms the webhook's listener**
   // (decisions.md#github-webhook).
   if (mode === "session") {
-    // Not awaited: the process stays up the port's check, at most 300 ms.
+    // Not awaited: the process stays up the port's check, at most three seconds.
     armWebhook().catch(() => {});
     // **A chat's start arms the daily prompt's timer** (decisions.md#daily-prompt),
     // and the look for reports (decisions.md#report-prompt).
@@ -13662,11 +13662,23 @@ function portAnswers(port, ms = 300) {
  * **A listener is alive when its port answers**: the record's pid alive and
  * its port taking a connection. The record sits in the checkout and outlives
  * a container's reboot, where a new container's pid can name another process
- * (decisions.md#github-webhook).
+ * (decisions.md#github-webhook). One whose pid is a listener of the queue's
+ * is asked again for up to three seconds in all: on a busy machine it, or the
+ * process asking, took longer than the first ask's 300 ms, and one just
+ * starting refuses. The first ask counts for 300 ms at most, since work the
+ * asking process does meanwhile can outlast all three seconds.
  */
 async function webhookListening() {
   const record = webhookAlive();
-  return record?.port && (await portAnswers(record.port)) ? record : null;
+  if (!record?.port) return null;
+  const from = Date.now();
+  if (await portAnswers(record.port)) return record;
+  const until = Date.now() + 3000 - Math.min(Date.now() - from, 300);
+  while (Date.now() < until && ourListener(record.pid)) {
+    if (await portAnswers(record.port, until - Date.now())) return record;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  return null;
 }
 
 /**
@@ -16996,7 +17008,8 @@ export async function webhookCommand(
     // The listener writes its own record once it listens, so only the starter
     // removes a stale one: two starts racing never remove the winner's.
     spawnListener(seen, env);
-    // Two seconds for it to answer; `sleep` blocks the loop a connect needs.
+    // Two seconds for its record, then the check's three to answer; `sleep`
+    // blocks the loop a connect needs.
     const until = Date.now() + 2000;
     let up = null;
     while (!(up = await webhookListening()) && Date.now() < until)
@@ -17121,8 +17134,9 @@ export async function webhookCommand(
   server.on("listening", async () => {
     writeJson(files.webhook(), record);
     markAlive();
-    // **Each minute**: the history's sign of life, and a note no open
-    // assistant chat was sent yet sent again (decisions.md#note-sent-to-open-chat).
+    // **Each minute**: the history's sign of life, the record written again
+    // when it is gone, and a note no open assistant chat was sent yet sent
+    // again (decisions.md#note-sent-to-open-chat).
     // The sessions are read only while a note waits, and without blocking the
     // server; a child runs only when there is a chat to send it to.
     let reading = false;
@@ -17160,6 +17174,12 @@ export async function webhookCommand(
         markAlive();
       } catch {
         // A folder that cannot be written loses this minute's mark.
+      }
+      try {
+        // Only where none stands: another listener's record is never written over.
+        writeFileSync(files.webhook(), JSON.stringify(record), { flag: "wx" });
+      } catch {
+        // It stands, or the folder cannot be written.
       }
       // **Issues turned on or off while it listens**: the app is asked again,
       // since their events are asked of it only while issues are on.

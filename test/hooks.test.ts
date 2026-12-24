@@ -18521,6 +18521,146 @@ else if (args[0] === "-p") {
       expect(plans("webhook", "--stop").stdout.trim()).toBe("The webhook: stopped.");
     });
 
+    // plans/busy-listener-keeps-its-record.md: a live listener has three seconds to answer.
+    // `plans webhook`, or a chat's start, whose first connection runs `then` in its own process.
+    const onFirstConnect = (mode: string, then: string) => {
+      const preload = join(dir, "first-connect.cjs");
+      writeFileSync(
+        preload,
+        `const { Socket } = require("node:net");\nconst connect = Socket.prototype.connect;\nlet first = true;\nSocket.prototype.connect = function (...args) {\n  const socket = connect.apply(this, args);\n  if (first) {\n    first = false;\n    ${then}\n  }\n  return socket;\n};\n`,
+      );
+      return spawnSync("node", ["--require", preload, join(here, "plan-queue.mjs"), mode], {
+        encoding: "utf8",
+        // A hook reads its project here, not from WORKFLOW_ROOT.
+        env: { ...env(), CLAUDE_PROJECT_DIR: dir },
+        input: JSON.stringify({
+          session_id: "webhook-start",
+          source: "startup",
+          hook_event_name: "SessionStart",
+        }),
+      });
+    };
+    const code = () => statSync(join(here, "plan-queue.mjs")).mtimeMs;
+
+    it.each(["session", "webhook"])(
+      "%s leaves a listener that takes a second to answer its record, and starts no other",
+      { timeout: 30_000 },
+      async (mode) => {
+        // It refuses until a second after it is first asked.
+        const asked = join(dir, "asked");
+        const slow = spawn(
+          "node",
+          [
+            "-e",
+            `const wait = setInterval(() => { if (!require("node:fs").existsSync(${JSON.stringify(asked)})) return; clearInterval(wait); setTimeout(() => require("node:net").createServer().listen(${port}, "127.0.0.1"), 1000); }, 20);`,
+            "plan-queue.mjs",
+            "webhook",
+          ],
+          { stdio: "ignore" },
+        );
+        const kept = { pid: slow.pid, port, at: Date.now(), lastAt: 0, code: code() };
+        try {
+          writeFileSync(join(dir, ".claude", "webhook.json"), JSON.stringify(kept));
+          const done = onFirstConnect(
+            mode,
+            `require("node:fs").writeFileSync(${JSON.stringify(asked)}, "");`,
+          );
+          expect(done.status).toBe(0);
+          expect(existsSync(asked)).toBe(true);
+          expect(record()).toEqual(kept);
+        } finally {
+          const gone = new Promise((done) => slow.once("exit", done));
+          slow.kill();
+          await gone;
+          rmSync(asked, { force: true });
+          rmSync(join(dir, ".claude", "webhook.json"), { force: true });
+        }
+      },
+    );
+
+    it(
+      "a chat's start too busy to hear the answer leaves the listener its record",
+      { timeout: 30_000 },
+      () => {
+        expect(plans("webhook").status).toBe(0);
+        const first = record();
+        // Longer than the three seconds, as a start's own work on a busy machine can be.
+        const done = onFirstConnect(
+          "session",
+          "process.nextTick(() => { const end = Date.now() + 3500; while (Date.now() < end); });",
+        );
+        expect(done.status).toBe(0);
+        expect(record()).toEqual(first);
+        expect(plans("webhook", "--stop").stdout.trim()).toBe("The webhook: stopped.");
+        expect(existsSync(join(dir, ".claude", "webhook.json"))).toBe(false);
+      },
+    );
+
+    // The queue's module read afresh with this project as its root, `use` run with it.
+    const inProcess = async (
+      use: (queue: typeof import("../plugins/workflow/scripts/plan-queue.mjs")) => Promise<void>,
+    ) => {
+      const saved = process.env.WORKFLOW_ROOT;
+      process.env.WORKFLOW_ROOT = dir;
+      vi.resetModules();
+      try {
+        await use(await import("../plugins/workflow/scripts/plan-queue.mjs"));
+      } finally {
+        if (saved === undefined) delete process.env.WORKFLOW_ROOT;
+        else process.env.WORKFLOW_ROOT = saved;
+        vi.resetModules();
+        rmSync(join(dir, ".claude", "webhook.json"), { force: true });
+      }
+    };
+
+    it("waits no longer for a record whose process is gone or another program's", async () => {
+      const { pid: gone } = spawnSync("node", ["-e", ""]);
+      await inProcess(async (queue) => {
+        // Without /proc, any live pid is taken as a listener's and given the three seconds.
+        for (const pid of existsSync("/proc/self/cmdline") ? [gone, process.pid] : [gone]) {
+          writeFileSync(
+            join(dir, ".claude", "webhook.json"),
+            JSON.stringify({ pid, port, at: Date.now(), lastAt: 0 }),
+          );
+          const from = Date.now();
+          expect((await queue.webhookCommand(["--stop"], env())).said).toBe(
+            "The webhook: none was running.",
+          );
+          // One ask of 300 ms at most, where a listener's own pid is given three seconds.
+          expect(Date.now() - from).toBeLessThan(2000);
+        }
+      });
+    });
+
+    it(
+      "a listener whose record is removed writes it again, and leaves another's alone",
+      { timeout: 30_000 },
+      async () => {
+        await inProcess(async (queue) => {
+          const file = join(dir, ".claude", "webhook.json");
+          const { server } = await queue.webhookCommand(
+            ["--serve"],
+            { ...env(), WORKFLOW_SECRETS_FILE: "", WORKFLOW_APP_ID: "", WORKFLOW_APP_KEY: "" },
+            { tell: 200 },
+          );
+          try {
+            await vi.waitFor(() => expect(existsSync(file)).toBe(true), 10_000);
+            const first = record();
+            rmSync(file);
+            expect(plans("list").stdout).toContain("The webhook: none");
+            await vi.waitFor(() => expect(record()).toEqual(first), 10_000);
+            expect(plans("list").stdout).toContain(`\nThe webhook: listening on ${port} since `);
+            const other = { ...first, pid: process.ppid };
+            writeFileSync(file, JSON.stringify(other));
+            await new Promise((done) => setTimeout(done, 1000));
+            expect(record()).toEqual(other);
+          } finally {
+            await new Promise((done) => server.close(done));
+          }
+        });
+      },
+    );
+
     // plans/checks-read-with-the-app.md, part 3: when a chat starts in a project whose listener
     // was started by an older copy, then that listener is stopped and this copy's takes its place.
     it("listenerOlder is true for no code or a lower one, false for an equal or higher", () => {

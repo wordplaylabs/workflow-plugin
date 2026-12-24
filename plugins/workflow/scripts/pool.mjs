@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { inputsOf, measure } from "./cost.mjs";
 import { SMALL, TRIAL_MOST, partName } from "./reviews.mjs";
 import { timesOf } from "./times.mjs";
-import { SIGNALS, dayOf, dayWords, pastLimit } from "./tokens.mjs";
+import { SIGNALS, dayOf, dayWords, pastLimit, recommendedShare } from "./tokens.mjs";
 import { trialScore, worthWords } from "./worth.mjs";
 
 /** The file's form; a file of another is passed over. */
@@ -244,7 +244,8 @@ const sum = (list, f) => list.reduce((a, one) => a + (Number(f(one)) || 0), 0);
  * or one of too few builds, holds none); `commands` from its two sums; the
  * first turn and a chat's turns the median of the weeks' medians, by agent; a
  * build's minutes the median of them all; the wait on a shell command its
- * milliseconds over the builds'.
+ * milliseconds over the builds'; `questions`, the questions put to the owner
+ * summed over the weeks that count them, and how many `weeks` those are.
  */
 export function weeksAdded(weeks) {
   const total = sum(weeks, (w) => w.numbers?.total);
@@ -274,6 +275,8 @@ export function weeksAdded(weeks) {
   }
   const times = weeks.map((w) => w.times).filter(Boolean);
   const buildTime = sum(times, (t) => t.total);
+  const asking = weeks.filter((w) => w.numbers?.counts?.questions);
+  const put = (key) => sum(asking, (w) => w.numbers.counts.questions[key]);
   return {
     total,
     pushed,
@@ -287,6 +290,13 @@ export function weeksAdded(weeks) {
       planner: median(weeks.map((w) => w.chats?.planner?.turns)),
     },
     signals,
+    questions: {
+      // Two machines' numbers of one week are one week of his answers.
+      weeks: new Set(asking.map((w) => w.until)).size,
+      asked: put("asked"),
+      answered: put("answered"),
+      recommended: put("recommended"),
+    },
   };
 }
 
@@ -485,12 +495,16 @@ function spentWords(n) {
   return `${dollars(n.total)} spent; ${built} and ${written}${time}.`;
 }
 
-/** A project's line. */
-function projectWords(one) {
+/** A project's line, with the questions its owner was asked when a week counts them. */
+function projectWords(one, owner) {
   if (!one.weeks) return `${one.name} (no week yet).`;
   const weeks = `${one.weeks} week${one.weeks === 1 ? "" : "s"}`;
   const machines = one.machines > 1 ? `, ${one.machines} machines` : "";
-  return `${one.name} (${weeks}${machines}): ${spentWords(one.numbers)}`;
+  const asked = one.numbers.questions;
+  const questions = asked.weeks
+    ? ` Questions put to ${owner}: on average ${Math.round(asked.answered / asked.weeks)} answered a week, and in ${recommendedShare(asked)} he chose the option marked as recommended.`
+    : "";
+  return `${one.name} (${weeks}${machines}): ${spentWords(one.numbers)}${questions}`;
 }
 
 /** The chats' line: each project's median turns a chat, by agent. */
@@ -557,7 +571,7 @@ export function numbersWords(pool, { fetched = null, owner = "the owner", now = 
     lines.push(
       "Only the projects on this machine are compared: nothing has brought other machines' numbers to the folder ~/.claude/workflow-numbers/all yet. The workflow plugin sends nothing anywhere; a sync that the owner sets up carries that folder between machines.",
     );
-  for (const one of pool.projects) lines.push(projectWords(one));
+  for (const one of pool.projects) lines.push(projectWords(one, owner));
   // One project's line already says what all together would.
   if (listed.length > 1)
     lines.push(`All ${listed.length} projects together: ${spentWords(pool.all)}`);

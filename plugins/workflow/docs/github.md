@@ -101,9 +101,9 @@ say what it says.
   `Related: #<n>.`; the one that finishes it carries `Issue: #<n>.`, since
   the pull request closes what its plans' `Issue` lines name.
 - **Rare cases the reviews left for later**: the **rare** items of
-  every built plan's "Needs a decision" (handing-on.md, "After a
-  build"), in one standing open issue of the project, a heading for each
-  pull request and a task-list line for each item; never a comment, and
+  every built plan's "Needs a decision" but `as the plan says` ones
+  (after-a-build.md, "Follow-ups"), in one standing open issue, a
+  heading per pull request and a task-list line per item; never a comment, and
   never a second issue. It is the one issue whose body an agent edits
   after it is made, whoever opened it. `<m>` below is the pull request
   the plan's "Built" names, and `<topic>` the built plan's. Look first,

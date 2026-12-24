@@ -17947,7 +17947,13 @@ export function main(args = process.argv.slice(2)) {
     const kept = !days.since && !days.until && review?.since && !reviewDue(review, dailyNow());
     if (kept) Object.assign(days, { since: review.since, until: review.until });
     const numbers = tokensOf(transcriptFolders(transcriptsDir()), days);
-    const told = { review, trial: proj().trial, now: dailyNow(), kept: Boolean(kept) };
+    const told = {
+      review,
+      trial: proj().trial,
+      now: dailyNow(),
+      kept: Boolean(kept),
+      owner: owner(),
+    };
     process.stdout.write(`${tokensWords(numbers, told).join("\n")}\n`);
     return;
   }

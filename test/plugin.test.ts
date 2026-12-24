@@ -1456,6 +1456,7 @@ describe("the handbook holds every rule the plugin cites", () => {
       ...[
         ["push.md", "executor.md"],
         ["handing-on.md", "assistant.md"],
+        ["after-a-build.md", "assistant.md"],
       ].map(([step, agent]) => {
         const text = readFileSync(join(plugin, "docs", step), "utf8");
         return { agent: `docs/${step}`, text, own: [...leads(text), ...leads(agentFile(agent))] };
@@ -4367,25 +4368,84 @@ describe("an executor never waits on the owner", () => {
   });
 
   it("the planner and the assistant answer a check at once", () => {
-    for (const agent of ["planner", "assistant"]) {
-      const text = flat(read(`agents/${agent}.md`));
-      expect(text, agent).toContain("Decision to check: plans/<x>.md.");
-      expect(text, agent).toContain("Checked: plans/<x>.md.");
-      expect(text, agent).toContain("answer at once with one `SendMessage` to that executor");
-      expect(text, agent).toMatch(/ask \$\{user_config\.owner\} nothing about it/i);
+    // plans/small-details-decided.md: the assistant's is after-a-build.md's, the owner written out.
+    for (const [path, owner] of [
+      ["agents/planner.md", "${user_config.owner}"],
+      ["docs/after-a-build.md", "<the owner>"],
+    ]) {
+      const text = flat(read(path));
+      expect(text, path).toContain("Decision to check: plans/<x>.md.");
+      expect(text, path).toContain("Checked: plans/<x>.md.");
+      expect(text, path).toContain("answer at once with one `SendMessage` to that executor");
+      expect(text.toLowerCase(), path).toContain(`ask ${owner} nothing`);
     }
+    expect(flat(read("agents/assistant.md"))).toContain("`Decision to check: plans/<x>.md.`");
   });
 
   it("the assistant keeps the log", () => {
     const text = flat(read("agents/assistant.md"));
     expect(text).toContain('`plans/decisions-taken.md` ("Decisions taken")');
-    // plans/agent-files-length.md: the log's rules are handing-on.md's, the owner written out.
-    const handing = flat(read("docs/handing-on.md"));
-    expect(handing).toContain("`# Decisions taken for <the owner>, for his review`");
-    expect(handing).toContain(
-      "`- plans/<x>.md, <the executor's name>: <the question>. Taken: <the option>. Checked with <chat's name>:",
+    // plans/small-details-decided.md: the log's rules are after-a-build.md's, the owner written out.
+    const after = flat(read("docs/after-a-build.md"));
+    expect(after).toContain("`# Decisions taken for <the owner>, for his review`");
+    for (const line of [
+      "`- New: plans/<x>.md, <the executor's name>: <the question>. Taken: <the option>, not <the other option>. Checked with <chat's name>:",
+      "`- New: plans/<x>.md, the assistant: result review R<n>, <what the person sees>. Taken: <kept as built | changed in plans/<y>.md>, since <the plan's reason | the product or the entry>. Cheap to undo by a short plan.`",
+      "`- New: plans/<x>.md, <the planner's name>: <the question>. Taken: <the option>, not <the other option>. He will see: <what>. Cheap to undo by a short plan.`",
+      "`Decided for you without asking, since my last list of such decisions. Say which to change:`",
+      "`<n>. <The plan's title>: <what he will see>. The other choice was: <the other option, in a few words>.`",
+      // The result review's R4: a costly one is not read as a small one.
+      "and one whose log line says `Undoing it costs <what>` ending with those words;",
+      "`<n> more, less important, are not shown here: ask for the full list.`",
+      "Then take `New: ` off every line, those not shown included, in one edit of the file.",
+    ])
+      expect(after).toContain(line);
+    expect(after).toContain('log what was taken ("Decisions taken")');
+    // When he replies to a line of the summary with another choice, a follow-up plan is written.
+    expect(after).toContain(
+      'a line he changes is a follow-up ("Follow-ups"), and the line gains `Changed by <the owner>, <d Month>: plans/<y>.md.` A reply to the summary\'s list that names another choice is such a change.',
     );
-    expect(handing).toContain('log what was taken ("Decisions taken")');
+    expect(text).toContain(
+      'Then the decisions taken since, by "The summary\'s list" in after-a-build.md.',
+    );
+  });
+
+  // plans/small-details-decided.md
+  it("the handbook states once what the owner is asked, and the agent files cite it", () => {
+    const handbook = flat(read("docs/workflow.md"));
+    const rule = /\*\*Asked only when it is costly to undo\.\*\*.*?\(decisions\.md#[\w-]+\)/.exec(
+      handbook,
+    )![0];
+    expect(rule.endsWith("(decisions.md#asked-only-when-costly)")).toBe(true);
+    expect(rule).toContain(
+      "`Taken for <owner>: <the question, in a clause>. <The option>: <what he will see>.`",
+    );
+    expect(read("docs/decisions.md")).toContain("\n- `asked-only-when-costly` **");
+    for (const path of [
+      "agents/assistant.md",
+      "agents/planner.md",
+      "docs/after-a-build.md",
+      "docs/push.md",
+    ])
+      expect(flat(read(path)), path).toContain('"Asked only when it is costly to undo"');
+    // Codex C2, C3: the planner's own decisions reach the assistant, and are no open question.
+    const planner = flat(read("agents/planner.md"));
+    expect(planner).toContain("in three lines at most; each `Taken for` line; a message");
+    expect(planner).toContain("one you took, its `Taken for` line, unnumbered.");
+    expect(flat(read("agents/executor.md"))).toContain(
+      'A numbered one in "Decisions for ${user_config.owner}" with no "Decided" line was asked',
+    );
+    // Codex C5: a finding the assistant settled is not filed as a rare case.
+    expect(flat(read("docs/github.md"))).toContain(
+      'every built plan\'s "Needs a decision" but `as the plan says` ones',
+    );
+    // The kinds he is asked are listed in the handbook alone.
+    const kinds = "the loss of anyone's data";
+    expect(rule).toContain(kinds);
+    for (const folder of ["agents", "docs"])
+      for (const name of readdirSync(join(plugin, folder)))
+        if (name !== "workflow.md" && name !== "decisions.md")
+          expect(flat(read(`${folder}/${name}`)), name).not.toContain(kinds);
   });
 
   // plans/executor-never-waits-follow-up.md.
@@ -4810,8 +4870,8 @@ describe("the agents keep an issue tidy, build a finished plan, act on named peo
     expect(flat("docs/decisions.md")).toContain(
       "~~Screenshots on a pull request or an issue go up through gh's `--attach`, as the project's app with Contents read and write.~~ (Javi, 25 November)",
     );
-    // plans/agent-files-length.md: the follow-ups are handing-on.md's.
-    expect(flat("docs/handing-on.md")).toContain(
+    // plans/small-details-decided.md: the follow-ups are after-a-build.md's.
+    expect(flat("docs/after-a-build.md")).toContain(
       "A `Screenshots not attached` line whose cause is the login gh has (none, ended, refused) is a step only he can take, told once with the cause as written;",
     );
   });
@@ -5243,7 +5303,7 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
   const read = (path: string) => readFileSync(join(plugin, path), "utf8");
   const flat = (path: string) => read(path).replace(/\s+/g, " ");
 
-  it("holds landing.md, description.md, github.md, github-writing.md, handing-on.md, push.md and the skills' files to thirty thousand characters", () => {
+  it("holds landing.md, description.md, github.md, github-writing.md, handing-on.md, after-a-build.md, push.md and the skills' files to thirty thousand characters", () => {
     // plans/step-file-cap-follow-up.md: a skill's files are read whole when it runs.
     const skills = readdirSync(join(plugin, "skills"), { recursive: true, encoding: "utf8" })
       .filter((name) => name.endsWith(".md"))
@@ -5267,6 +5327,7 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
           "github.md",
           "github-writing.md",
           "handing-on.md",
+          "after-a-build.md",
           "push.md",
         ].map((name) => `docs/${name}`),
         ...skills,
@@ -5284,6 +5345,7 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
 
   it("every file in docs/ is the handbook, the catalogue or a step file", () => {
     expect(readdirSync(join(plugin, "docs")).sort()).toEqual([
+      "after-a-build.md",
       "decisions.md",
       "description.md",
       "github-writing.md",
@@ -5399,16 +5461,19 @@ describe("an agent file is fifteen thousand characters at most", () => {
       "**Before you write a short plan or a brief**, a follow-up among them, or drop one, read `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md` whole, when it is not already in front of you, and follow it (decisions.md#agent-file-length): each one's shape, its `Lands` and `Related` lines, and the command that hands it on.",
     );
     expect(assistant).toContain(
-      '**Follow-ups.** On `Built: plans/<x>.md.`, as a message or the prompt you were opened on (the two for one plan are one), do what "Follow-ups" in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md` says.',
+      "**Follow-ups.** On `Built: plans/<x>.md.`, as a message or the prompt you were opened on (the two for one plan are one), read `${CLAUDE_PLUGIN_ROOT}/docs/after-a-build.md` and follow it.",
     );
     expect(assistant).toContain(
-      '- **The log**, `plans/decisions-taken.md`, written on each `Built:` and read when he asks what was decided for him: "Decisions taken" in handing-on.md.',
+      'read `${CLAUDE_PLUGIN_ROOT}/docs/after-a-build.md`, when it is not already in front of you, and follow its "Decisions taken", the log `plans/decisions-taken.md` among it.',
     );
     expect(flat("docs/push.md")).toMatch(
       /^# The push and after The executor reads this whole once a plan's steps are built, and again before it writes "Built" when it is no longer in front of it \(decisions\.md#agent-file-length\)\. `<the owner>` is the owner's name and `<the plugin>` the plugin's folder, as the agent file gives them\. A name in quotation marks that is no heading here is a rule of the handbook or a heading of the agent file \("Before the first edit", "A question is decided, not asked"\)\. With `land: pull-request`, "push" is the landing the agent file names\. ## Before the push /,
     );
     expect(flat("docs/handing-on.md")).toMatch(
-      /^# Handing a topic on The assistant reads this whole, when it is not already in front of it, before it writes or drops a short plan or a brief, and when a `Built:` message comes and on a `Daily:` line \(decisions\.md#agent-file-length\)\. `<the owner>` is the owner's name as the agent file gives it\. A name in quotation marks that is no heading or lead-in here is a rule of the handbook or a heading of the agent file \("What crosses chats", "What you tell him unasked"\)\. ## A short plan /,
+      /^# Handing a topic on The assistant reads this whole, when it is not already in front of it, before it writes or drops a short plan or a brief, and on a `Daily:` line \(decisions\.md#agent-file-length\)\. `<the owner>` is the owner's name as the agent file gives it\. A name in quotation marks that is no heading or lead-in here is a rule of the handbook or a heading of the agent file \("What crosses chats", "What you tell him unasked"\)\. ## A short plan /,
+    );
+    expect(flat("docs/after-a-build.md")).toMatch(
+      /^# After a build The assistant reads this whole, when it is not already in front of it, on a `Built:`, a `Planned:` or a `Decision to check:` message, and when the owner asks what was decided for him \(decisions\.md#agent-file-length\)\./,
     );
     const moved: [string, string, string[]][] = [
       [
@@ -5420,6 +5485,11 @@ describe("an agent file is fifteen thousand characters at most", () => {
         "agents/assistant.md",
         "docs/handing-on.md",
         ["Short plan, <date>", "**Dropping.**", "**Related work**"],
+      ],
+      [
+        "agents/assistant.md",
+        "docs/after-a-build.md",
+        ["from an executor mid-build", "- **The summary's list**"],
       ],
     ];
     for (const [agent, step, lines] of moved)
@@ -5436,7 +5506,7 @@ describe("an agent file is fifteen thousand characters at most", () => {
     const assistant = read("agents/assistant.md");
     for (const heading of ["\n## Where each topic ends\n", "\n## Decisions taken\n"])
       expect(assistant, heading).toContain(heading);
-    for (const step of ["docs/push.md", "docs/handing-on.md"])
+    for (const step of ["docs/push.md", "docs/handing-on.md", "docs/after-a-build.md"])
       expect(read(step), step).not.toContain("${");
   });
 
@@ -5446,7 +5516,7 @@ describe("an agent file is fifteen thousand characters at most", () => {
       "an agent file is fifteen thousand characters at most, which a test holds, and one over it gives a procedure to the step file read at that step or loses a repeat (decisions.md#agent-file-length);",
     );
     expect(handbook).toContain(
-      "The step files are `docs/push.md` (the executor's push and what follows it), `docs/handing-on.md` (the assistant's short plan and brief, what follows a build, and the daily prompt), `docs/github.md`, `docs/landing.md`, `docs/description.md`, and `docs/github-writing.md`, which says how a text for GitHub and a commit message are worded.",
+      "The step files are `docs/push.md` (the executor's push and what follows it), `docs/handing-on.md` (the assistant's short plan and brief, and the daily prompt), `docs/after-a-build.md` (what the assistant does when a plan is built or planned: the follow-ups and the decisions taken), `docs/github.md`, `docs/landing.md`, `docs/description.md`, and `docs/github-writing.md`, which says how a text for GitHub and a commit message are worded.",
     );
     expect(flat("docs/decisions.md")).toContain(
       "- `agent-file-length` **An agent file is fifteen thousand characters at most, held by a test; one over it gives a procedure to the step file read at that step, or loses a repeat, and a bigger cap is the owner's call.** (Javi, 28 November)",
@@ -5526,7 +5596,7 @@ describe("a review reads the plan's own commits, and a finding is followed up by
   });
 
   it("the assistant files a rare item in the project's one standing issue, never a plan", () => {
-    const after = part("docs/handing-on.md", "## After a build", "## Decisions taken");
+    const after = part("docs/after-a-build.md", "## Follow-ups", "## Decisions taken");
     expect(after).toContain("a review's item marked **rare** is never a plan");
     expect(after).toContain(
       "a build's rare items go into the project's one standing issue of them, under the pull request's heading,",
@@ -6151,7 +6221,7 @@ describe("the result review", () => {
     );
     expect(handbook).toContain("never the diff or how it was built.");
     expect(handbook).toContain(
-      "Each finding ends `Not as the plan says.`, fixed in the build; `As the plan says: <its reason>.`, left as built and a \"Needs a decision\" item, the owner's to keep or change: one a person meets in the feature's ordinary use is put to him before a follow-up is written, and a rare one, named in the `Built:` message, goes to the rare list, a plan only on his word; or `The plan does not say.`, decided by the executor. (decisions.md#result-review)",
+      'Each finding ends `Not as the plan says.`, fixed in the build; `As the plan says: <its reason>.`, left as built and a "Needs a decision" item, which the assistant takes and does not ask, unless its kind is one that "Asked only when it is costly to undo" leaves to him: kept as built, and always so where it is rare, the plan weighed the product\'s way and says why it left it, or the choice is the owner\'s own in "Decided"; changed, in the build\'s one follow-up, only where a product the plan names or a catalogue entry speaks for the change and none of these holds; none goes to the rare list; or `The plan does not say.`, decided by the executor. (decisions.md#result-review)',
     );
     expect(handbook).toContain(
       '; but `result` runs only where the plan asks ("The result review").',
@@ -6173,7 +6243,13 @@ describe("the result review", () => {
       "then, only when the `Reviews:` line names `result`, `Result review: as asked.`, or `Result review: <n> findings; fixed R1; Needs a decision R2 (as the plan says); not a finding R3 (<why>).`, or `Result review: not run (<why>).`;",
     );
     expect(push).toContain(
-      "What waits on the owner names each item a result review left `as the plan says`.",
+      'An item a result review left `as the plan says` waits on nobody: the assistant takes it, unless its kind is one that "Asked only when it is costly to undo" leaves to <the owner>.',
+    );
+    expect(push).toContain(
+      "the options keep and change, the one the plan and the catalogue ground better first, and its size",
+    );
+    expect(handbook).toContain(
+      'A follow-up made only of small decisions a build left ("Asked only when it is costly to undo") carries none.',
     );
     const executor = flat("agents/executor.md");
     expect(executor).toContain("with the project's checks, its reviews and its suites.");
@@ -6181,8 +6257,8 @@ describe("the result review", () => {
       "1. The reviews, each a fresh context, not a fork: `workflow:reviewer` of the diff against the plan, `workflow:result-reviewer` of the result.",
     );
     expect(flat("agents/planner.md")).toContain('- `Result review: <why>.` ("The result review").');
-    expect(flat("docs/handing-on.md")).toContain(
-      "An item that names the result review, says `as the plan says` and is not rare is put to the owner first,",
+    expect(flat("docs/after-a-build.md")).toContain(
+      'An item that names the result review and says `as the plan says` is taken, not asked, unless its kind is one that "Asked only when it is costly to undo" leaves to <the owner>: by what "The result review" says of it, keep or change;',
     );
     expect(flat("skills/setup/kinds.md")).toContain("| full | plan, code-review, codex, result |");
   });

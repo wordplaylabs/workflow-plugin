@@ -87,8 +87,10 @@ find by opening a file the plan or the project file names is left out;
 and a string the scripts parse (a section heading, a line `plans`
 reads, a message's first line) is written out exactly, in backticks.
 The step files are `docs/push.md` (the executor's push and what follows
-it), `docs/handing-on.md` (the assistant's short plan and brief, what
-follows a build, and the daily prompt), `docs/github.md`, `docs/landing.md`,
+it), `docs/handing-on.md` (the assistant's short plan and brief, and the
+daily prompt), `docs/after-a-build.md` (what the assistant does when a
+plan is built or planned: the follow-ups and the decisions taken),
+`docs/github.md`, `docs/landing.md`,
 `docs/description.md`, and `docs/github-writing.md`, which says how a
 text for GitHub and a commit message are worded. The prompt the queue starts a chat with is one line: the path and what
 it is (`Plan plans/<x>.md: it is a brief.`, `Build plans/<x>.md.`, `Built: plans/<x>.md.`, `Daily: <the file>.`), and a hook's words
@@ -310,6 +312,30 @@ marks `offline`, and one that is not sent is told to the owner as not
 sent.
 (decisions.md#handed-to-the-assistant,
 decisions.md#another-projects-chat, decisions.md#sibling-projects)
+
+**Asked only when it is costly to undo.** The assistant, for itself or
+after a build, and a planner in its own plan take an open decision by
+its recommended option, and do not ask the owner, wherever a short plan
+could undo it ("Which session a topic goes to"): how a thing looks, its
+words, its place, a small behavior, and a finding the result review ends
+`As the plan says`. He is asked, whatever raised it: money; privacy or
+a legal text; the loss of anyone's data; weaker security; what cannot be
+undone or is published; whether a feature is made, and its direction or scope; the
+reversal of a rule that carries a person's name; a part that belongs to
+another person; and what he wrote in a worker's chat (a planner's or an
+executor's), before it is acted on. A doubt whether a decision is one of
+these is asked. Where no option is clearly the better, the product
+people know is looked up first, by the `design-research` skill, and its
+way is the recommended option. A planner writes each decision it takes
+on a line with no number in the plan's "Decisions for <owner>", where a
+numbered one is a question to him, and in its `Planned:` message, `Taken for <owner>: <the question, in a clause>. <The option>: <what he will see>.`
+The assistant writes each, its own and a planner's, in
+`plans/decisions-taken.md` marked `New:`; its next summary lists those
+lines, each as what he will see, and takes the mark off. A reply of his
+that names another choice is a follow-up plan. The follow-up of
+such small decisions is one plan for all that one build left, and
+carries no `Result review:` line, so a topic does not come round again.
+(decisions.md#asked-only-when-costly)
 
 **Asked in plain words.** The owner reads a question on his phone, in the
 question tool's dialog, with none of the chat in front of him: first what
@@ -1275,7 +1301,8 @@ Never decided this way: a merge, a push to the default or a production
 branch, a forced push, the reversal of a rule with a person's name, a
 change outside the plan; each is a "Needs a decision" item for the
 assistant. The assistant still asks him, for itself and for a planner,
-since neither holds a build. (decisions.md#executor-never-waits)
+what "Asked only when it is costly to undo" leaves to him.
+(decisions.md#executor-never-waits)
 
 **The group's message.** A change to another person's part (a rule whose
 tier carries their name, or a thing **People** gives them) is built as
@@ -1462,7 +1489,9 @@ review: <why, in a clause>.` above its first section, written by the
 planner; a fix (`Lands: fix.` or not) carries it only when it changes
 how such a thing behaves for the person, and the clause says so. The
 owner's word, passed on by the assistant, adds it to any plan; a short
-plan carries it only on that word. `plans reviews` reads the line
+plan carries it only on that word. A follow-up made only of
+small decisions a build left ("Asked only when it is costly to undo")
+carries none. `plans reviews` reads the line
 whatever the build's size and names `result` last in its `Reviews:` line
 when the `reviews` key names it, as the default list does; a project's
 own list names it to have it. The executor runs it last, before the
@@ -1473,10 +1502,13 @@ asks, in order, whether the result does what was asked, whether it works
 as the products the plan names do, a difference the plan itself chose
 included, and whether anything is odd, missing or surprising. Each
 finding ends `Not as the plan says.`, fixed in the build; `As the plan
-says: <its reason>.`, left as built and a "Needs a decision" item, the
-owner's to keep or change: one a person meets in the feature's ordinary
-use is put to him before a follow-up is written, and a rare one, named
-in the `Built:` message, goes to the rare list, a plan only on his word;
+says: <its reason>.`, left as built and a "Needs a decision" item, which
+the assistant takes and does not ask, unless its kind is one that
+"Asked only when it is costly to undo" leaves to him: kept as built, and always so where it is rare, the plan weighed
+the product's way and says why it left it, or the choice is the owner's
+own in "Decided"; changed, in the build's one follow-up, only where a
+product the plan names or a catalogue entry speaks for the change and
+none of these holds; none goes to the rare list;
 or `The plan does not say.`, decided by the executor.
 (decisions.md#result-review)
 

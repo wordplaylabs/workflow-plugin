@@ -202,7 +202,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   about fifteen thousand characters had nothing check it, and in three
   weeks the executor's was 19,710 and the assistant's 22,188. So the
   executor's push and what follows it are push.md, and the assistant's
-  short plan, brief, follow-ups and decisions log are handing-on.md;
+  short plan and brief are handing-on.md, its follow-ups and decisions
+  log after-a-build.md;
   each heading a hook names stays in the agent file with the pointer.
   The owner's name and the plugin's folder are written `<the owner>`
   and `<the plugin>` there, since Claude Code fills its variables in
@@ -294,8 +295,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   his phone for as long as its chat was in the Claude app's list, and he
   does not need to know one started; a stuck chat is looked at through
   the assistant, which reads its conversation for him. The assistant
-  speaks up for a question, a failure, a
-  decision taken and each plan built. One chat that takes everything
+  speaks up for a question, a failure and each plan built; a decision
+  taken waits for the summary (`asked-only-when-costly`, 24 December). One chat that takes everything
   fills within a day, and he chose to keep it where it is, compacted. A
   scheduled `/compact` reached a background chat as a plain message, so
   until 28 November a chat past its ceiling wrote a hand-over file and a
@@ -425,6 +426,23 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   - ~~Only a plan with items or a decision taken goes, as `Follow-ups
     ready: <path>.`~~ (Javi, 24 November) Every built plan goes, as
     `Built: <path>.`, since the assistant tells him each (`one-chat`).
+- `asked-only-when-costly` **The assistant and a planner take by its
+  recommended option any decision a short plan could undo, and ask the
+  owner only what is costly to undo or his alone; what is taken is
+  logged and listed in the next summary.** (Javi, 24 December) In four
+  days one project put him 53 questions, and of the 48 he answered, 36
+  were the recommended option; about half were details of something
+  just built. Anthropic found the same of Claude Code's permission
+  prompts, 93 percent accepted and read less each time, and its auto
+  mode stops only for what destroys or sends out data, weakens security,
+  crosses a trust boundary or affects others. Amazon's 2015 letter: a
+  decision that can be walked back is made fast by one person with
+  judgment. A warning is the wrong tool where an undo will do (Raskin,
+  A List Apart, 2007; Nielsen Norman Group on confirmation dialogs), so
+  the list comes after, and is shown because in small details he
+  sometimes chose otherwise. Three topics went round the result review
+  and brought 6, 7 and 7 questions, so a follow-up of details has none.
+  plans/small-details-decided.md.
 - `asked-in-plain-words` **A question to the owner is written for a
   reader on a phone with none of the chat in front of him.** (Javi, 28
   October) Apple's alerts (a title that says what it is about, buttons
@@ -2470,8 +2488,9 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
 - `result-review` **A plan that asks for it by a `Result review` line
   has its result judged last, by an agent given the plan and what a
   person sees and never the diff; the planner writes the line for a new
-  feature, and what the plan itself chose is the owner's to keep or
-  change.** (Javi, 7 December) In one project a plan researched three
+  feature, and what the plan itself chose is taken by the assistant, kept
+  unless a product or the catalogue speaks for the change.** (Javi,
+  7 December, and taken, not asked, 24 December) In one project a plan researched three
   products that hide resolved comments, kept closed reports highlighted,
   and was built so; three reviews passed it and the owner found it.
   Each of those reads the diff. User acceptance testing is done last, by
@@ -2487,11 +2506,14 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   reviewer told only to compare with the products missed the gap, and
   one told that a difference the plan chose is still a finding found it
   first. The plan review keeps the screenshots against the catalogue
-  (`screens-reviewed`). What the plan chose and a person meets in the
-  feature's ordinary use is put to the owner before a follow-up is
-  written; a rare one is named in the `Built:` message and goes to the
-  rare list, a plan only on his word (`findings-by-impact`).
-  plans/review-of-the-result.md.
+  (`screens-reviewed`). What the plan chose is taken by the
+  assistant and logged (`asked-only-when-costly`).
+  plans/review-of-the-result.md, plans/small-details-decided.md.
+  - ~~A plan that asks for it by a `Result review` line has its result
+    judged last, by an agent given the plan and what a person sees and
+    never the diff; the planner writes the line for a new feature, and
+    what the plan itself chose is the owner's to keep or change.~~
+    (Javi, 7 December)
 - `review-reads-the-plan` **Each review reads the plan's own commits,
   and a finding in code they did not change is left.** (Javi, 29
   November) On a topic's branch `origin/<branch>...HEAD` is every plan

@@ -84,10 +84,10 @@ what the line says and nothing else here.
    one word per thing, one mechanism for one kind of thing. Write every
    user-facing string in the Words section ("A string rests on what
    produced it"), and draft the catalogue entries the executor adds.
-5. **Ask only what research cannot settle**, by "Asked in plain words",
-   up to four decisions, the most consequential first, the recommended
-   option first, each with its cost; a layout choice with
-   sketches, phone and desktop, in `plans/<topic>/`. Write the file
+5. **Ask only what research cannot settle** and "Asked only when it is
+   costly to undo" leaves to him; by "Asked in plain words", up to four
+   decisions, the most consequential first, the recommended option first,
+   each with its cost; a layout choice with sketches, phone and desktop, in `plans/<topic>/`. Write the file
    first, the recommended option marked on every decision, since it is
    built if he does not answer ("Asked once"): the plan is yours for
    thirty minutes from the question. The assistant chat asks him, one
@@ -182,7 +182,8 @@ Sources as its "Where to look".
     and `### Where to look` with that checkout's paths ("A change the
     plugin leaves for the project it came from goes back as a brief").
 11. **Decisions for ${user_config.owner}**: numbered, the recommended
-    option first, each alternative's cost.
+    option first, each alternative's cost; one you took, its `Taken for`
+    line, unnumbered.
 12. **Sources**: each address with what it settles here.
 13. **Read cold, <date>**: the skill's line, the last section, after
     any `## For <Project>` section.
@@ -209,11 +210,11 @@ names or opens:
 
 ```
 Planned: plans/<x>.md.
-<What the plan changes for ${user_config.owner}, a behavior as When … then …, in three lines at most; a message he asked for in the brief's "Decided", ready to paste; its sketches by path.>
+<What the plan changes for ${user_config.owner}, a behavior as When … then …, in three lines at most; each `Taken for` line; a message he asked for in the brief's "Decided", ready to paste; its sketches by path.>
 ```
 
 The final message is the record: where the plan is and how it was
-handed on ("An agent's report is short").
+handed on.
 
 ## After the hand-off
 
@@ -240,10 +241,9 @@ with no second question; a plan with a Building line is the
 assistant's to follow up; into one with a "Stopped" section write the
 change, take that section out and run `plans start`.
 `Decision to check: plans/<x>.md.` is an executor's, on a plan you
-wrote, deciding rather than asking ${user_config.owner} ("An
-executor never waits on the owner"): judge its options by the plan's
-research, the catalogue and the docs, and answer at once with one
+wrote: judge its options by the
+plan's research, the catalogue and the docs, and answer at once with one
 `SendMessage` to that executor, `Checked: plans/<x>.md.`, then the
 option and why in a clause, its option unless another it listed is
-better grounded; ask ${user_config.owner} nothing about it and change
+better grounded; ask ${user_config.owner} nothing and change
 nothing in the plan. Report any other message, not acted on.

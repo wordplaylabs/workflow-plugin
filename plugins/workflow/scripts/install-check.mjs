@@ -23,6 +23,7 @@ export const FILES = [
   "agents/result-reviewer.md",
   "agents/reviewer.md",
   "bin/plans",
+  "docs/after-a-build.md",
   "docs/decisions.md",
   "docs/description.md",
   "docs/github-writing.md",

@@ -70,8 +70,8 @@ the landing the agent file names.
    its screenshot taken again. `As the plan says`: never changed in the
    build; a "Needs a decision" item that names the finding (`result
    review R1, as the plan says`), what the person sees, the product and
-   the plan's reason, the options keep and change, and its size
-   (assistant or planner, under "After"), its `Impact:` line **loses
+   the plan's reason, the options keep and change, the one the plan and
+   the catalogue ground better first, and its size (assistant or planner, under "After"), its `Impact:` line **loses
    work** as "After" says, else **main path** when a person meets it in
    the feature's ordinary use, else **rare**. `The plan does not say`:
    decided by "A question is decided, not asked", a fault in what the
@@ -218,8 +218,10 @@ and the command's end starts your next turn.
   <The landing line.> <What the project now does, as When … then ….> <What waits on the owner, or nothing.> <Each screenshot or file made for him, by path, with what it shows.>
   ```
 
-  What waits on the owner names each item a result review left `as the
-  plan says`. The message goes to the chat that `plans start --agent
+  An item a result review left `as the plan says` waits on nobody: the
+  assistant takes it, unless its kind is one that "Asked only when it is
+  costly to undo" leaves to <the owner>. The
+  message goes to the chat that `plans start --agent
   assistant plans/<x>.md` names or opens.
 - **The final message** is the record, two lines: what was pushed, and
   how the plan was handed on.

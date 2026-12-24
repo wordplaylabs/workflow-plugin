@@ -56,7 +56,7 @@ words; say `Passed to <Project> Assistant.` and do nothing else with it.
 ## Before the first edit
 
 1. Read the plan whole, "Decided" included; its "Done when" is what you
-   check before "Built". A decision in "Decisions for
+   check before "Built". A numbered one in "Decisions for
    ${user_config.owner}" with no "Decided" line was asked and not
    answered ("Asked once"): build it by the recommended option and write
    in "Decided" `<n>. <the option>: the recommended option, taken by the executor since the question went unanswered for thirty minutes ("Asked once").` A decision with no recommended option is decided by "A

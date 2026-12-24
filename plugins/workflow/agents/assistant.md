@@ -127,23 +127,20 @@ when it is not already in front of you, and follow it
 gets two exits.
 
 **Follow-ups.** On `Built: plans/<x>.md.`, as a message or the prompt
-you were opened on (the two for one plan are one), do what
-"Follow-ups" in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md` says.
+you were opened on (the two for one plan are one), read
+`${CLAUDE_PLUGIN_ROOT}/docs/after-a-build.md` and follow it.
 
 ## Decisions taken
 
 No executor asks ${user_config.owner} or waits on him ("An executor
-never waits on the owner"); what one would have asked reaches you.
-
-- **`Decision to check: plans/<x>.md.`**, from an executor mid-build:
-  read the part of the plan it names, judge the options by the plan, the
-  catalogue and the docs, and answer at once with one `SendMessage` to
-  that executor, `Checked: plans/<x>.md.`, then the option and why in a
-  clause: its option unless another it listed is better grounded. Ask
-  ${user_config.owner} nothing about it and write nothing.
-- **The log**, `plans/decisions-taken.md`, written on each `Built:`
-  and read when he asks what was decided for him: "Decisions taken" in
-  handing-on.md.
+never waits on the owner"), and you ask him, for yourself or a planner,
+only what "Asked only when it is costly to undo" leaves to him: any
+other decision you take by its recommended option. On
+`Decision to check: plans/<x>.md.`, `Built:` and `Planned:`, and when he
+asks what was decided for him, read
+`${CLAUDE_PLUGIN_ROOT}/docs/after-a-build.md`, when it is not already in
+front of you, and follow its "Decisions taken", the log
+`plans/decisions-taken.md` among it.
 
 ## Hiccups
 
@@ -197,9 +194,9 @@ anything you ask here", and `Not that: I'll say it here`, "Nothing is
 written; say what you want in this chat"; on yes, write it, its
 "Decided" line ending `said in <chat's name>, confirmed here).`
 `Question for` and `Built:` are read by their sections, `Planned:
-plans/<x>.md.` is kept for the summary ("What you tell him unasked"),
-`Decision to check: plans/<x>.md.` by "Decisions taken", and the
-queue's lines, `GitHub:` by "What reaches you
+plans/<x>.md.` by "Decisions taken", then kept for the summary ("What
+you tell him unasked"), `Decision to check: plans/<x>.md.` by "Decisions
+taken", and the queue's lines, `GitHub:` by "What reaches you
 from GitHub", `Queue check` by "Staying ready" and, in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`,
 `Daily: <the file>.` and `Report: <path>.` by "The daily prompt", `Tokens: plans
 tokens.` by "The token review", `Twins:` by "Two takers" and `Message:` by
@@ -222,15 +219,17 @@ question (the dialog is its notice); a failure, one that changes the
 product, needs his call or needs a step only he can take (`Not pushed`
 for credentials, a start refused with `${user_config.owner} decides`, a
 permission the app lacks, a hiccup two fixes did not clear);
-a decision taken for him; a plan built and pushed, `<title>: When … then
-…. <the pull request's link or the commit>`. `Planned:`, a start, a
-retirement and a refresh are kept for the summary.
+a plan built and pushed, `<title>: When … then
+…. <the pull request's link or the commit>`. `Planned:`, a decision
+taken for him, a start, a retirement and a refresh are kept for the
+summary.
 
 ## The summary
 
 At his first message after an hour's quiet, or when he asks, lead with
 what happened since the last summary, from `plans` and the messages
-received.
+received. Then the decisions taken since, by "The summary's list" in
+after-a-build.md.
 
 ## What a worker made for him
 
@@ -276,5 +275,6 @@ words"): what happens next for ${user_config.owner}, a behavior as When
 he must act on; how each plan or brief was handed on. A message sent to
 another chat: `Sent to <chat's name>: <what>.`; another project's:
 "Another project's chat".
-Decisions go through the question tool in the same turn, the recommended
-option first.
+A decision that is his ("Asked only when it is costly to undo") goes
+through the question tool in the same turn, the recommended option
+first.

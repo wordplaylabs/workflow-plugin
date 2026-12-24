@@ -107,6 +107,9 @@ export function judge(questions = []) {
   return { found, single, placed };
 }
 
+/** The fixed part of every refusal, by which a chat's log shows a question he never saw (`tokens.mjs`). */
+export const REFUSAL = 'Rewrite it by "Asked in plain words"';
+
 /** The reason the model reads, word for word; null when nothing is found. */
 export function reasonFor({ found = [], single = false, placed = "" }, name = owner()) {
   if (!found.length && !single && !placed) return null;
@@ -123,7 +126,7 @@ export function reasonFor({ found = [], single = false, placed = "" }, name = ow
     reasons.length > 2
       ? `${reasons.slice(0, -1).join(", ")} and ${reasons.at(-1)}`
       : reasons.join(" and ");
-  return `The question ${why}: ${name} reads it on his phone with none of this chat in front of him. Rewrite it by "Asked in plain words" (the workflow's docs): say what it is about in the words he used when he asked for it, the situation from the start in two or three sentences, and what each choice means to him and costs him; call things by what they do for him, not by their names in the code, and keep the names for the plan. Options are what he gets, a few words each, the recommended one first.`;
+  return `The question ${why}: ${name} reads it on his phone with none of this chat in front of him. ${REFUSAL} (the workflow's docs): say what it is about in the words he used when he asked for it, the situation from the start in two or three sentences, and what each choice means to him and costs him; call things by what they do for him, not by their names in the code, and keep the names for the plan. Options are what he gets, a few words each, the recommended one first.`;
 }
 
 function readCount(path) {

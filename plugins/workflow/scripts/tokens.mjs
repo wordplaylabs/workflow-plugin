@@ -7,6 +7,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { PRICES, isKeepWarm, priceOf } from "./cost.mjs";
+import { REFUSAL } from "./plain-words.mjs";
 import { PUSH, REFUSED, isDay } from "./times.mjs";
 import { SMALL, TRIAL_MOST, dayYear, partName } from "./reviews.mjs";
 
@@ -381,7 +382,9 @@ function written(name, input) {
  * Resumed line's with `resumed`), or, with none, from the plan its first
  * prompt names (`Build plans/<x>.md.`, `Resume plans/<x>.md`), each with the
  * turn of its first push that went through; and the builds it stopped for a
- * change with `plans change` (`stopped`, each `{ plan, at }`).
+ * change with `plans change` (`stopped`, each `{ plan, at }`); and the calls
+ * that put questions to the owner (`questions`, each `{ id, at, asked, answered,
+ * recommended }`, the last three counts of its questions).
  */
 export function readTranscript(path, meta = null) {
   let text;
@@ -400,7 +403,9 @@ export function readTranscript(path, meta = null) {
     stopped: [],
     firstPrompt: "",
     held: [],
+    questions: [],
   };
+  const asks = new Map();
   const turnOf = new Map();
   const calls = new Map();
   const pushes = [];
@@ -487,6 +492,14 @@ export function readTranscript(path, meta = null) {
           told: !!plan || PLUGIN_DOC.test(names),
         });
         turn.commands += commands;
+        // Subagents ask nothing: only a chat's own log is read for questions.
+        if (part.name === "AskUserQuestion" && !meta && !asks.has(part.id))
+          asks.set(part.id, {
+            at: turn.at,
+            questions: Array.isArray(input.questions) ? input.questions : [],
+            answers: new Map(),
+            refused: false,
+          });
       }
     } else if (entry.type === "user") {
       const content = entry.message?.content;
@@ -506,6 +519,10 @@ export function readTranscript(path, meta = null) {
           if (!entry.isMeta) warm = isKeepWarm(part.text);
         }
         if (part.type !== "tool_result") continue;
+        // Before `calls`, which keeps a call's first result alone: the answers
+        // may be in the second.
+        const ask = asks.get(part.tool_use_id);
+        if (ask) readAnswers(ask, part, entry.toolUseResult);
         const call = calls.get(part.tool_use_id);
         if (!call) continue;
         calls.delete(part.tool_use_id);
@@ -534,6 +551,16 @@ export function readTranscript(path, meta = null) {
       }
     }
   }
+  // A question refused was never seen, so its call is left out.
+  one.questions = [...asks]
+    .filter(([, ask]) => !ask.refused)
+    .map(([id, { at, questions, answers }]) => ({
+      id,
+      at,
+      asked: questions.length,
+      answered: answers.size,
+      recommended: [...answers.values()].filter(Boolean).length,
+    }));
   // A session that wrote no line its plan's: the plan its start prompt names.
   const named = /^\s*(?:Build|Resume) (plans\/[a-z0-9-]+\.md)/.exec(one.firstPrompt)?.[1];
   if (!one.segments.length && named && !meta)
@@ -545,6 +572,36 @@ export function readTranscript(path, meta = null) {
   });
   return one;
 }
+
+/**
+ * One result of a question call read into `ask`: each answer it holds, by the
+ * question's text, with whether it is the option marked as recommended (every
+ * one picked, for several), one already read kept; and whether the call was
+ * refused before he saw it, by the plain-words check or by Claude Code, which
+ * marks a call it cannot run so.
+ */
+function readAnswers(ask, part, result) {
+  const out = typeof part.content === "string" ? part.content : resultText(part.content);
+  if (part.is_error && (out.includes(REFUSAL) || out.includes("<tool_use_error>")))
+    ask.refused = true;
+  const answers = result?.answers;
+  if (!answers || typeof answers !== "object") return;
+  for (const one of ask.questions) {
+    const picked = [answers[one?.question]].flat().filter(Boolean);
+    if (!picked.length || ask.answers.has(one.question)) continue;
+    const labels = (Array.isArray(one.options) ? one.options : [])
+      .map((option) => String(option?.label ?? ""))
+      .filter((label) => label.endsWith("(Recommended)"));
+    ask.answers.set(
+      one.question,
+      picked.every((label) => labels.includes(label)),
+    );
+  }
+}
+
+/** A result's text parts joined. */
+const resultText = (content) =>
+  (Array.isArray(content) ? content : []).map((part) => part?.text || "").join("\n");
 
 /**
  * A transcript's turns in `[from, end)` priced, each at its own model's
@@ -801,6 +858,13 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
   const share = (n) => (total ? (100 * n) / total : 0);
   const executors = mains("executor");
   const withCalls = sum(executors, (r) => r.withCalls);
+  // A chat opened as a copy of another holds its calls too: each counted once,
+  // from the log with the most answers.
+  const questions = new Map();
+  for (const ask of rows.filter((r) => r.sub === undefined).flatMap((r) => r.one.questions))
+    if (inWeek(ask.at) && !(questions.get(ask.id)?.answered >= ask.answered))
+      questions.set(ask.id, ask);
+  const put = (key) => sum([...questions.values()], (ask) => ask[key]);
   const stops = rows.flatMap((r) => r.one.stopped).filter((s) => inWeek(s.at));
   const signals = {
     reviews: share(
@@ -844,9 +908,18 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
     build: pushed.size ? agents.executor / pushed.size : 0,
     plan: planned.size ? agents.planner / planned.size : 0,
     signals,
-    // The two sums the `commands` signal is divided from, so weeks and
-    // projects can be added (decisions.md#numbers-compared).
-    counts: { commands: sum(executors, (r) => r.commands), withCalls },
+    // The two sums the `commands` signal is divided from, and the questions put
+    // to the owner (decisions.md#asked-only-when-costly), so weeks and projects
+    // can be added (decisions.md#numbers-compared).
+    counts: {
+      commands: sum(executors, (r) => r.commands),
+      withCalls,
+      questions: {
+        asked: put("asked"),
+        answered: put("answered"),
+        recommended: put("recommended"),
+      },
+    },
     pauses: byAgent("pauses"),
     compactions: byAgent("compactions"),
     warm: byAgent("warm"),
@@ -954,11 +1027,18 @@ export function reviewBefore(reviews = [], since = "") {
  * `plans tokens`' lines for what `tokensOf` gave; `review`, the weekly
  * review's file (`.claude/tokens.json`), for the review before and the last line;
  * `kept`, that the days are the last review's and not the command's, for a first
- * line when a newer full week exists.
+ * line when a newer full week exists; `owner`, the name the questions' line gives.
  */
 export function tokensWords(
   numbers,
-  { review = null, prices = PRICES, trial = null, now = Date.now(), kept = false } = {},
+  {
+    review = null,
+    prices = PRICES,
+    trial = null,
+    now = Date.now(),
+    kept = false,
+    owner = "the owner",
+  } = {},
 ) {
   const before = reviewBefore(review?.reviews, numbers.since);
   const share = (n) => (numbers.total ? percent((100 * n) / numbers.total) : "0%");
@@ -970,6 +1050,7 @@ export function tokensWords(
     `By agent, each one's figure counting the agents it started: executors ${dollars(a.executor)} (${share(a.executor)}), planners ${dollars(a.planner)} (${share(a.planner)}), the assistant ${dollars(a.assistant)} (${share(a.assistant)}).`,
     pausesLine(numbers),
     `Per plan: $${numbers.build.toFixed(2)} to build (the average of ${plans(numbers.pushed)} pushed), $${numbers.plan.toFixed(2)} to plan (the average of ${plans(numbers.planned)} written)${before ? `; the review of ${dayWords(before.at)} gave $${before.numbers.build.toFixed(2)} and $${before.numbers.plan.toFixed(2)}` : ""}.`,
+    ...questionsLine(numbers, before, owner),
     "What the review watches; a line is flagged when its number is on the wrong side of its limit:",
   ];
   const [since, until] = [daysBefore(now, 7), daysBefore(now, 1)];
@@ -990,6 +1071,28 @@ export function tokensWords(
     );
   lines.push(lastRunLine(review));
   return lines;
+}
+
+/** How many of the answers were the option marked as recommended, as a share. */
+export const recommendedShare = ({ answered, recommended }) =>
+  percent(answered ? (100 * recommended) / answered : 0);
+
+/**
+ * How many questions the owner was asked and how he answered, beside the
+ * review before's (decisions.md#asked-only-when-costly); no line for numbers
+ * kept before these were counted.
+ */
+function questionsLine({ counts }, before, owner) {
+  const now = counts?.questions;
+  if (!now) return [];
+  if (!now.asked) return [`Questions put to ${owner}: none.`];
+  const last = before?.numbers.counts?.questions;
+  const said = `Questions put to ${owner}: ${now.answered} answered, and in ${now.recommended} of them (${recommendedShare(now)}) he chose the option marked as recommended; ${now.asked - now.answered} more he did not answer.`;
+  return [
+    last
+      ? `${said} The last report before this one, for the seven days to ${dayWords(before.until)}: ${last.answered} answered, and in ${recommendedShare(last)} he chose the option marked as recommended.`
+      : said,
+  ];
 }
 
 /**

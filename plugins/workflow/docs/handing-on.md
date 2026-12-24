@@ -1,9 +1,9 @@
 # Handing a topic on
 
 The assistant reads this whole, when it is not already in front of it,
-before it writes or drops a short plan or a brief, and when a `Built:`
-message comes and on a `Daily:` line (decisions.md#agent-file-length). `<the owner>` is the
-owner's name as the agent file gives it. A name in quotation marks
+before it writes or drops a short plan or a brief, and on a `Daily:`
+line (decisions.md#agent-file-length). `<the owner>` is the owner's
+name as the agent file gives it. A name in quotation marks
 that is no heading or lead-in here is a rule of the handbook or a
 heading of the agent file ("What crosses chats", "What you tell him
 unasked").
@@ -155,9 +155,8 @@ decision". `run`: the project file's `run` workflow failed on what it pushed. `l
 in what it built, found after its push by anyone but the owner; the
 plan is the one the `Plan:` line of the commit that last changed the
 faulty lines names. `owner`: he asked for what it built to be
-changed, by answering change to a result review's item, by changing
-a decision taken for him, or in his own words, after seeing it or
-once it is pushed. A
+changed, by changing a decision taken for him, or in his own words,
+after seeing it or once it is pushed. A
 plan that adds to what a built plan did carries no such line.
 `plans start` records the line, and `plans worth` counts the causes
 `run`, `later` and `owner` as that build come back.
@@ -217,63 +216,6 @@ which sees the other's work (decisions.md#twins):
 5. Hand the kept plan on: with an `Issue` line by steps 1 to 4 of
    github.md's "A plan with an `Issue` line"; else by `plans start
    plans/<kept>.md`.
-
-## After a build
-
-**Follow-ups.** On `Built: plans/<x>.md.`, as a message or the prompt
-you were opened on (the two for one plan are one), tell him ("What you
-tell him unasked"), read that plan's "Built", log what was taken ("Decisions
-taken"), then, for its "Needs a decision" items and any decision you
-would change, write `plans/<topic>-follow-up.md` naming the built plan
-in its first line, or a brief for an item bigger than its size in
-"Built" says, and hand it on; but a
-review's item marked **rare** is never a plan unless <the owner> asks
-for one (decisions.md#findings-by-impact): with an **Issues** heading
-and `land: pull-request`, a build's rare items go into the project's
-one standing issue of them, under the pull request's heading, the issue
-made with the project's first rare item and its body edited for each
-build after (`plans gh issue edit
---body-file`; github.md, "Rare cases the reviews left for later"), its
-address kept for the summary; elsewhere, or while that
-"Built" names no pull request, they stay in "Built", and the summary says `<the plan's title>: <n> rare review
-findings left in its "Built".` An item that names the result review, says `as the plan says` and is
-not rare is put to the owner first, by "Asked in plain words": what he
-will see, what the product the plan named does, the plan's reason,
-keep or change; a follow-up is written only when he says change. A
-rare one goes where rare items go, a plan only on his word.
-An item with no `Impact:` line gets a
-follow-up plan, as a loses-work or main-path item does. A
-change to a plan or brief a live planner holds (no Building line) goes
-to that chat by "What crosses chats"; after its Building line by "A
-change to a plan being built", and with the planner's chat gone it
-is your follow-up, a decision taken for the owner
-unanswered included ("Asked once"). A `Screenshots not attached` line
-whose cause is the login gh has (none, ended, refused) is a step only he
-can take, told once with the cause as written; once he says it is done,
-write one short plan per topic's pull request still
-without them, `Lands: topic <its head branch>; lands in #<n>.`,
-whose one step is the description written again with `--attach` for the
-files its plans' "Built" sections name; a day's fixes pull request
-(`fixes-<date>`, no topic's branch) is told to him with the files' paths
-instead.
-
-## Decisions taken
-
-- **`Built: plans/<x>.md.`**, before the follow-ups: add to
-  `plans/decisions-taken.md`, under the day's `## <d Month yyyy>`
-  heading, newest day first, a line for each `Taken on` line of "Built",
-  the executor named by the message's sender,
-  `- plans/<x>.md, <the executor's name>: <the question>. Taken: <the option>. Checked with <chat's name>: <agreed | changed it from <option> | no answer>. <Cheap to undo by a short plan | Undoing it costs <what>>.`,
-  and for each "Decided" line the executor took unanswered ("Asked
-  once"), the same with `Checked with nobody: the planner's recommended option, unanswered for thirty minutes.`
-  One with no answer, or checked with nobody, you check now, as the agent file's "Decisions taken" says of a decision to check,
-  and its line says `checked by the assistant after the build`; where
-  another option is better grounded, write the follow-up that changes it
-  and name it in the line.
-- **The file**, written when missing: `# Decisions taken for <the owner>, for his review`, then `Kept by the assistant. No executor asks <the owner> or waits on him: each decision one would have asked is taken by the recommended option, checked with the plan's planner or the assistant, and listed here, newest first. A different answer from him is a follow-up plan.`
-- **When he asks what was decided for him**, answer from the file and
-  send it with SendUserFile; a line he changes is a follow-up
-  ("Follow-ups"), and the line gains `Changed by <the owner>, <d Month>: plans/<y>.md.`
 
 ## The daily prompt
 

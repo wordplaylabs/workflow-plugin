@@ -34,6 +34,7 @@ import {
   executorsOf,
   trialOf,
 } from "../plugins/workflow/scripts/project.mjs";
+import { reasonFor as questionRefusal } from "../plugins/workflow/scripts/plain-words.mjs";
 import { armOf } from "../plugins/workflow/scripts/reviews.mjs";
 import { recordBuilds, sureOf, worthWords } from "../plugins/workflow/scripts/worth.mjs";
 import {
@@ -24796,6 +24797,36 @@ describe("several executors build at once", () => {
     expect(head[1]).toMatch(/^Alpha /);
   });
 
+  // plans/small-details-decided.md
+  it("plans numbers gives each project's questions a week", () => {
+    const asked = (until: string, questions?: object) => {
+      const counts = { commands: 30, withCalls: 10, ...(questions ? { questions } : {}) };
+      return poolWeek(until, {}, { counts });
+    };
+    const lines = numbersOf([
+      poolFileOf("Alpha", "one", [
+        asked("2026-11-23"),
+        asked("2026-11-30", { asked: 12, answered: 10, recommended: 6 }),
+        asked("2026-12-07", { asked: 20, answered: 20, recommended: 9 }),
+      ]),
+      poolFileOf("Beta", "two", [asked("2026-12-07")]),
+      // One week on two machines is one week of his answers.
+      ...["three", "four"].map((machine, i) =>
+        poolFileOf("Gamma", machine, [
+          asked("2026-12-07", { asked: 10, answered: 10, recommended: 5 + i }),
+        ]),
+      ),
+    ]);
+    expect(lines.find((line) => line.startsWith("Gamma "))).toContain(
+      "on average 20 answered a week, and in 55% he chose",
+    );
+    // The week written before the questions were counted is in neither the sums nor the average.
+    expect(lines.find((line) => line.startsWith("Alpha (3 weeks): "))).toMatch(
+      /\. Questions put to Javi: on average 15 answered a week, and in 50% he chose the option marked as recommended\.$/,
+    );
+    expect(lines.find((line) => line.startsWith("Beta (1 week): "))).not.toContain("Questions");
+  });
+
   it("plans numbers adds dollars, not shares, and counts a project on two machines once", () => {
     const lines = numbersOf([
       poolFileOf("Alpha", "one", [poolWeek("2026-12-07", { reviews: 20 }, { total: 100 })]),
@@ -24983,7 +25014,7 @@ describe("several executors build at once", () => {
       ]),
     ]);
     const week = tokensOf([folder], { since: "2026-12-01", until: "2026-12-01" });
-    expect(week.counts).toEqual({ commands: 4, withCalls: 2 });
+    expect(week.counts).toMatchObject({ commands: 4, withCalls: 2 });
     expect(week.signals.commands).toBe(2);
     expect(SIGNALS.filter((one) => !one.setup).map((one) => one.key)).toEqual(["buildChange"]);
   });
@@ -25109,12 +25140,13 @@ describe("several executors build at once", () => {
         encoding: "utf8",
       });
     const said = tokens("--since", "2026-11-26", "--until", "2026-12-02").stdout.split("\n");
-    expect(said.slice(0, 6)).toEqual([
+    expect(said.slice(0, 7)).toEqual([
       "Where this queue's tokens went from 26 November to 2 December, both days included (3 chat logs, counting those of the agents another agent started): $2.01, at the prices read on 3 December 2026 from platform.claude.com/docs/en/about-claude/pricing.",
       "By kind: context read again from the cache 3%, new context written to the cache 4%, what the agents wrote 6%, the first turn of each chat, which loads its instructions, 87%, context paid for again after a pause of over an hour 0%, compactions (a long chat summarized to shorten it) 0%.",
       "By agent, each one's figure counting the agents it started: executors $1.12 (56%), planners $0.89 (44%), the assistant $0.00 (0%).",
       "Pauses and compactions: executors' chats never paused over an hour and then paid for their whole context again; planners' chats never did; the assistant's chat never did. The assistant's chat was never compacted. The queue never sent a quiet chat a message to keep its context stored.",
       "Per plan: $1.12 to build (the average of 1 plan pushed), $0.89 to plan (the average of 1 plan written).",
+      "Questions put to Javi: none.",
       "What the review watches; a line is flagged when its number is on the wrong side of its limit:",
     ]);
     expect(said.at(-2)).toBe(
@@ -25527,6 +25559,117 @@ describe("several executors build at once", () => {
     expect(tokensWords(none)).toContain(
       `within its limit  ${head}: nothing to measure this week ${limit}.`,
     );
+  });
+
+  // plans/small-details-decided.md
+  it("plans tokens counts the questions put to the owner and how many he answered with the recommended option", () => {
+    const folder = temp("tokens-questions-");
+    const question = (text: string) => ({
+      question: text,
+      header: "Look",
+      options: [
+        { label: "Keep it (Recommended)", description: "As built." },
+        { label: "Change it", description: "One small plan." },
+      ],
+    });
+    const ask = (id: string, ...texts: string[]) => ({
+      type: "tool_use",
+      id,
+      name: "AskUserQuestion",
+      input: { questions: texts.map(question) },
+    });
+    const answered = (at: string, id: string, answers: object) => ({
+      ...resultAt(at, id, "The user answered."),
+      toolUseResult: { questions: [], answers },
+    });
+    const refusal = questionRefusal({ found: [], single: true }, "Javi") as string;
+    const first = [
+      { type: "agent-setting", agentSetting: "workflow:assistant" },
+      // A day before the week.
+      turnAt("a0", "2026-11-25T10:00:00Z", { output_tokens: 1 }, [ask("q0", "Before?")]),
+      answered("2026-11-25T10:01:00Z", "q0", { "Before?": "Keep it (Recommended)" }),
+      // Two questions answered, their result written twice, the first without the answers.
+      turnAt("a1", "2026-11-27T10:00:00Z", { output_tokens: 1 }, [ask("q1", "One?", "Two?")]),
+      resultAt("2026-11-27T10:01:00Z", "q1", "The user answered."),
+      answered("2026-11-27T10:01:00Z", "q1", {
+        "One?": "Keep it (Recommended)",
+        "Two?": "Change it",
+      }),
+      // Refused by the plain-words check: he never saw it.
+      turnAt("a2", "2026-11-27T10:02:00Z", { output_tokens: 1 }, [ask("q2", "Refused?")]),
+      {
+        type: "user",
+        timestamp: "2026-11-27T10:02:01Z",
+        message: {
+          content: [{ type: "tool_result", tool_use_id: "q2", is_error: true, content: refusal }],
+        },
+        toolUseResult: `Error: ${refusal}`,
+      },
+      // Refused by Claude Code, a field missing: he never saw it either.
+      turnAt("a5", "2026-11-27T10:02:30Z", { output_tokens: 1 }, [ask("q5", "Malformed?")]),
+      {
+        type: "user",
+        timestamp: "2026-11-27T10:02:31Z",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "q5",
+              is_error: true,
+              content:
+                "<tool_use_error>InputValidationError: AskUserQuestion failed</tool_use_error>",
+            },
+          ],
+        },
+      },
+    ];
+    tokensLog(join(folder, "as.jsonl"), [
+      ...first,
+      // Never answered.
+      turnAt("a3", "2026-11-27T10:03:00Z", { output_tokens: 1 }, [ask("q3", "Open?")]),
+    ]);
+    const days = { since: "2026-11-26", until: "2026-12-02" };
+    const numbers = tokensOf([folder], days);
+    expect(numbers.counts.questions).toEqual({ asked: 3, answered: 2, recommended: 1 });
+    const said =
+      "Questions put to Javi: 2 answered, and in 1 of them (50%) he chose the option marked as recommended; 1 more he did not answer.";
+    const lines = tokensWords(numbers, { owner: "Javi" });
+    expect(lines[4]).toMatch(/^Per plan: /);
+    expect(lines[5]).toBe(said);
+    // Beside the review before, when that one counted them.
+    const before = (counts: object) => ({
+      reviews: [
+        {
+          at: 1,
+          since: "2026-11-19",
+          until: "2026-11-25",
+          flags: [],
+          numbers: { ...numbers, counts },
+        },
+      ],
+    });
+    const questions = { asked: 9, answered: 8, recommended: 6 };
+    expect(tokensWords(numbers, { owner: "Javi", review: before({ questions }) })[5]).toBe(
+      `${said} The last report before this one, for the seven days to 25 November: 8 answered, and in 75% he chose the option marked as recommended.`,
+    );
+    expect(tokensWords(numbers, { owner: "Javi", review: before({}) })[5]).toBe(said);
+    const none = { ...numbers, counts: { questions: { asked: 0, answered: 0, recommended: 0 } } };
+    expect(tokensWords(none)[5]).toBe("Questions put to the owner: none.");
+    // A chat opened as a copy holds the same calls: each is counted once. Several picked are the
+    // recommended option only when that one alone was.
+    tokensLog(join(folder, "copy.jsonl"), [
+      ...first,
+      turnAt("a4", "2026-11-28T10:00:00Z", { output_tokens: 1 }, [ask("q4", "All?", "Alone?")]),
+      answered("2026-11-28T10:01:00Z", "q4", {
+        "All?": ["Keep it (Recommended)", "Change it"],
+        "Alone?": ["Keep it (Recommended)"],
+      }),
+    ]);
+    expect(tokensOf([folder], days).counts.questions).toEqual({
+      asked: 5,
+      answered: 4,
+      recommended: 2,
+    });
   });
 
   it("plans tokens flags a signal past its limit and says where the fix would be", () => {

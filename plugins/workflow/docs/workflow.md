@@ -1628,6 +1628,18 @@ function of its own for that number alone, with the reason in a comment
 beside it.
 (decisions.md#reports-one-reader)
 
+**One process answers each hook event, and only the listing reads a
+saved list of the chats.** At two events, a prompt and the moment before
+a tool call, the plugin has several checks, and `scripts/hook.mjs` runs
+them one after another: a new check for either event is added in that
+file, not as a new command in `hooks/hooks.json`, which names the
+command of each event. Every script that runs `claude agents`, which
+lists the running chats, saves what it printed for three seconds. Only
+`plans` typed alone, which prints the queue (the listing), may use the
+saved list. Anything that starts, ends or messages a chat runs `claude
+agents` itself and never uses the saved list.
+(decisions.md#one-process-an-event)
+
 ## Installing
 
 ```

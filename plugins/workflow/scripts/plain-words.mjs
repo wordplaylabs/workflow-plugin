@@ -137,6 +137,32 @@ function readCount(path) {
   }
 }
 
+/** What the hook prints for `input`, as an object, or null; `prompt` sets the count back and prints nothing. */
+export function check(mode, input) {
+  const path = countPath(input.session_id);
+  if (mode === "prompt") {
+    if (path) writeFileSync(path, JSON.stringify({ refused: 0 }));
+    return null;
+  }
+  if (mode !== "question") return null;
+  const reason = reasonFor(judge(input.tool_input?.questions));
+  if (!reason) return null;
+  // **Twice at most in a turn**: the third call passes. A call with no
+  // session is checked and never counted.
+  if (path) {
+    const refused = readCount(path);
+    if (refused >= MAX_REFUSALS) return null;
+    writeFileSync(path, JSON.stringify({ refused: refused + 1 }));
+  }
+  return {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: reason,
+    },
+  };
+}
+
 function main(mode) {
   let input = {};
   try {
@@ -144,30 +170,8 @@ function main(mode) {
   } catch {
     return;
   }
-  const path = countPath(input.session_id);
-  if (mode === "prompt") {
-    if (path) writeFileSync(path, JSON.stringify({ refused: 0 }));
-    return;
-  }
-  if (mode !== "question") return;
-  const reason = reasonFor(judge(input.tool_input?.questions));
-  if (!reason) return;
-  // **Twice at most in a turn**: the third call passes. A call with no
-  // session is checked and never counted.
-  if (path) {
-    const refused = readCount(path);
-    if (refused >= MAX_REFUSALS) return;
-    writeFileSync(path, JSON.stringify({ refused: refused + 1 }));
-  }
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: "deny",
-        permissionDecisionReason: reason,
-      },
-    }),
-  );
+  const said = check(mode, input);
+  if (said) process.stdout.write(JSON.stringify(said));
 }
 
 if (process.argv[1] && import.meta.url.endsWith(basename(process.argv[1]))) {

@@ -236,6 +236,9 @@ const files = {
   // never moves a usage limit's restart.
   deferred: (kind = "executor") => join(root, ".claude", `${kind}.deferred`),
   usage: () => process.env.WORKFLOW_USAGE_FILE || join(data(), "usage.json"),
+  // The rows of the last read of `claude agents`, the machine's, for the
+  // listing (`LIVE_KEEP`, decisions.md#one-process-an-event).
+  agents: () => join(data(), "agents.json"),
   // The models whose own limit is reached, each with its reset, beside the
   // usage file (decisions.md#model-limit-falls-back).
   limits: () => join(dirname(files.usage()), "limits.json"),
@@ -1218,18 +1221,49 @@ let liveRead;
 /** This project's sessions, from `claude agents --json` (`ownRows`); null when it cannot be read. */
 let liveAll = null;
 
+/** Whether the rows in hand are the saved list's, not a read of this process. */
+let liveSaved = false;
+
+/**
+ * **How long a read of `claude agents` is saved for the listing**, in
+ * milliseconds (decisions.md#one-process-an-event): longer than one read
+ * under load, so runs of `plans` close together share one.
+ * `WORKFLOW_LIVE_KEEP` for the tests; `0` saves and reads nothing, and
+ * neither does a run with the tests' own rows.
+ */
+const LIVE_KEEP = process.env.WORKFLOW_LIVE ? 0 : Number(process.env.WORKFLOW_LIVE_KEEP ?? 3000);
+
+/** Saves every row of the machine, read since `at`, for the next listing in any project. */
+function saveRows(at, rows) {
+  if (!LIVE_KEEP || !Array.isArray(rows)) return;
+  try {
+    writeJson(files.agents(), { at, rows });
+  } catch {
+    // Not saved: the next listing asks itself.
+  }
+}
+
+/** The rows saved under `LIVE_KEEP` ago, or null. */
+function savedRows(now = Date.now()) {
+  const saved = LIVE_KEEP ? readJson(files.agents()) : null;
+  const age = now - saved?.at;
+  return Array.isArray(saved?.rows) && age >= 0 && age < LIVE_KEEP ? saved.rows : null;
+}
+
 /**
  * The names of every live session on this machine, in any checkout: a
  * start's number counts them all, since two checkouts of one project share
  * its names (decisions.md#session-names).
  */
-function liveNames() {
-  liveSessions();
+function liveNames({ fresh = false } = {}) {
+  if (fresh) startRows();
+  else liveSessions();
   return (liveAll || []).map((row) => row.name || "");
 }
 
 /** `liveSessions`'s own rows of `rows`, every row kept in `liveAll`. */
-function keepRows(rows) {
+function keepRows(rows, { saved = false } = {}) {
+  liveSaved = saved;
   liveAll = rows;
   liveRead =
     rows &&
@@ -1264,12 +1298,34 @@ const HOOK_READ = {
   cutoff: [25_000, 2],
 };
 
+/**
+ * A start's own reads inside a hook, one try each of this long: the hook has
+ * read the list once within its deadline, and may start two chats after it.
+ */
+const START_READ = { stop: 5000, cutoff: 5000 };
+const START_READ_ELSE = 2000;
+
+/**
+ * **A start asks for the list again** (decisions.md#one-process-an-event), at
+ * its beginning and before it picks a name: what this process read earlier may
+ * be from before a model call or a `git fetch`. A read that fails gives the
+ * rows this process read before, when it has any; never the saved list's.
+ */
+export function startRows() {
+  const own = Boolean(liveRead) && !liveSaved;
+  const budget = hookRun()
+    ? { timeout: START_READ[process.argv[2]] ?? START_READ_ELSE, tries: 1 }
+    : {};
+  return liveSessions({ fresh: true, keep: own, ...budget }) ?? liveRead;
+}
+
 /** Why no executor starts while `claude agents` cannot be read. */
 const UNREAD_EXECUTOR =
   "claude agents could not be read, so no executor is started: start again once plans lists the sessions.";
 
 /** `claude agents --json` once, without blocking: its rows, or null when it fails, times out or prints no JSON. */
 function readAgentsLater(timeout) {
+  const at = Date.now();
   return new Promise((done) =>
     execFile(
       claudeBin(),
@@ -1277,7 +1333,9 @@ function readAgentsLater(timeout) {
       { cwd: root, encoding: "utf8", timeout },
       (error, out) => {
         try {
-          done(error ? null : JSON.parse(out));
+          const rows = error ? null : JSON.parse(out);
+          saveRows(at, rows);
+          done(rows);
         } catch {
           done(null);
         }
@@ -1299,9 +1357,18 @@ export async function liveSessionsLater(timeout = AGENTS_TIMEOUT) {
  * `timeout` each, by default a hook's `HOOK_READ` or two of 30 seconds. A
  * caller with a deadline of its own asks once; with `keep`, a failed read
  * leaves the rows read before as they were, for the next caller.
+ *
+ * **Only the listing passes `reuse`** (decisions.md#one-process-an-event): it
+ * takes the rows another process saved under `LIVE_KEEP` ago. A call without
+ * it never gets saved rows, so nothing starts, ends or messages a chat by a
+ * list another process read.
  */
-export function liveSessions({ fresh = false, timeout, tries, keep = false } = {}) {
-  if (!fresh && liveRead !== undefined) return liveRead;
+export function liveSessions({ fresh = false, timeout, tries, keep = false, reuse = false } = {}) {
+  if (!fresh && liveRead !== undefined && (reuse || !liveSaved)) return liveRead;
+  if (reuse && !fresh) {
+    const saved = savedRows();
+    if (saved) return keepRows(saved, { saved: true });
+  }
   const [hookTimeout, hookTries] = (hookRun() && HOOK_READ[process.argv[2]]) || [AGENTS_TIMEOUT, 2];
   timeout ??= hookTimeout;
   tries ??= hookTries;
@@ -1310,6 +1377,7 @@ export function liveSessions({ fresh = false, timeout, tries, keep = false } = {
   if (process.env.WORKFLOW_LIVE) rows = JSON.parse(process.env.WORKFLOW_LIVE);
   else {
     for (let tried = 0; tried < tries && rows === null; tried++) {
+      const at = Date.now();
       try {
         rows = JSON.parse(
           execFileSync(claudeBin(), ["agents", "--json"], {
@@ -1319,6 +1387,7 @@ export function liveSessions({ fresh = false, timeout, tries, keep = false } = {
             stdio: ["ignore", "pipe", "ignore"],
           }),
         );
+        saveRows(at, rows);
       } catch {
         rows = null;
       }
@@ -4958,6 +5027,8 @@ function stopNow(id, timeout = 20_000) {
   }
   try {
     execFileSync(claudeBin(), ["stop", id], { stdio: "ignore", timeout });
+    // The next listing asks itself, so it does not show the chat as running.
+    rmSync(files.agents(), { force: true });
     return true;
   } catch {
     return false;
@@ -7593,11 +7664,9 @@ function startHere(
   // **The owner's word** (decisions.md#starts-bounded), as one line: it
   // passes the two refusals he decides, and the log keeps it.
   said = said.replace(/\s+/g, " ").trim();
-  // **No assistant chat is opened on a list that cannot be read**
-  // (decisions.md#one-chat): a list read unread earlier in this process is
-  // read fresh once more before `canStart` refuses it
-  // (plans/one-assistant-after-handover.md).
-  const live = liveSessions() ?? (agent === "assistant" ? liveSessions({ fresh: true }) : null);
+  // A list that cannot be read opens no assistant chat (decisions.md#one-chat):
+  // `canStart` refuses it.
+  const live = startRows();
   // **A start takes over from an executor with no process**
   // (decisions.md#plan-put-first): each plan its Building line holds is read
   // as handed over, so it is picked first and resumed. The hand-over is
@@ -8233,7 +8302,8 @@ function startHere(
   // launch fails, numbered again under the names' guard, so two starts at
   // once never share one; the assistant has one name and its own slot
   // (plans/overlapping-starts-own-names.md, plans/late-session-keeps-its-name.md).
-  const name = (kind !== "assistant" && holdName(kind, liveNames())) || decision.name;
+  const name =
+    (kind !== "assistant" && holdName(kind, liveNames({ fresh: true }))) || decision.name;
   const args = argsFor(name);
   // **A stale idle session is replaced**: retired and its lock released
   // before the launch, so the new executor's first prompt finds the lock
@@ -17435,9 +17505,10 @@ function doneAndNext({ positionals: [other] }, act, next) {
 /** `plans`, `plans list` and `plans --all`: the queue. */
 function listCommand(rest) {
   // The sweep needs every live session on the machine, any project's:
-  // unread, nothing is removed.
-  const live = liveSessions();
-  if (liveAll) sweepTemp({ live: liveIds(liveAll) });
+  // unread, or on a saved list, which may lack a chat started since, nothing
+  // is removed.
+  const live = liveSessions({ reuse: true });
+  if (liveAll && !liveSaved) sweepTemp({ live: liveIds(liveAll) });
   // **`plans` arms the daily prompt's timer** (decisions.md#daily-prompt),
   // before its line says when.
   armDailySafely();
@@ -18023,11 +18094,10 @@ function say(answer) {
   if (status) process.exitCode = status;
 }
 
-/** A hook's word: its JSON read from standard input. */
-function hookCommand(mode) {
-  let input = {};
+/** A hook's word: its JSON as `hook.mjs` parsed it, else read from standard input. */
+function hookCommand(mode, input) {
   try {
-    input = JSON.parse(readFileSync(0, "utf8"));
+    input ??= JSON.parse(readFileSync(0, "utf8"));
   } catch {
     return;
   }
@@ -18038,12 +18108,13 @@ function hookCommand(mode) {
   }
 }
 
-export function main(args = process.argv.slice(2)) {
+/** The command, or a hook's mode; `input`, a hook's JSON when the caller has parsed it. */
+export function main(args = process.argv.slice(2), input) {
   // Only no word at all lists: an empty one (`plans "$step"`) is unknown.
   const listed = args[0] === undefined || args[0] === "--all";
   const word = listed ? "list" : ["--help", "-h"].includes(args[0]) ? "help" : args[0];
   const rest = listed ? args : args.slice(1);
-  if (HOOK_MODES.includes(word)) return hookCommand(word);
+  if (HOOK_MODES.includes(word)) return hookCommand(word, input);
   const row = COMMANDS.find((one) => one.word === word);
   // **An unknown word fails**: a step written for a newer copy (`plans hold`,
   // say) must not pass on an older one having run nothing.

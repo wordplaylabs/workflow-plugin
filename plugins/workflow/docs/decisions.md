@@ -2760,3 +2760,14 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   process at a time, which looks at it again first: two that found the
   same one both took the lock, and a delivery was noted twice.
   plans/queue-script-consolidated.md.
+- `one-process-an-event` **One process answers each hook event, and
+  only the listing reads a saved list of the chats.** (Javi, 24
+  December) A prompt started three processes and an edit three, on a
+  machine often loaded past twice its cores. `scripts/hook.mjs` runs an
+  event's checks in turn: a refusal is printed before the edit-time
+  hook's model call starts, and a check that throws does not stop the
+  next. `plans` spent over half its time asking `claude agents`, so the
+  rows of every read are saved for three seconds and the listing reads
+  them; whatever starts, ends or messages a chat asks again, and a
+  start asks at its beginning and before it picks a name.
+  plans/plans-and-hooks-faster.md.

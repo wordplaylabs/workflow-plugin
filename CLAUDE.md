@@ -6,7 +6,8 @@ hooks, which a project turns on). The workflow is `plugins/workflow`:
 the assistant, the planner, the executor, the maker, the reviewer, the
 result reviewer and the cold reader (`agents/`), the plan queue, the
 catalogue's edit-time hook, the project's tool denials and the plain-words check of every
-question to Javi (`scripts/`, run by `hooks/hooks.json`) and the
+question to Javi (`scripts/`, run by `hooks/hooks.json`), each prompt's
+and each tool call's checks in one process (`scripts/hook.mjs`), and the
 install check (`scripts/install-check.mjs`, run from the manifest and by
 `bin/plans`), where the scripts keep their files and how they read,
 write and lock one (`scripts/store.mjs`), the upload of a picture with the owner's login

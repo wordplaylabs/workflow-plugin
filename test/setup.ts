@@ -36,6 +36,9 @@ for (const key of Object.keys(process.env)) {
 }
 // No line of plans follows the machine's load: the load line's own test gives one.
 process.env.WORKFLOW_LOAD = "0";
+// No listing reads the list of chats another run saved (decisions.md#one-process-an-event):
+// the saved list's own tests set how long it is kept.
+process.env.WORKFLOW_LIVE_KEEP = "0";
 // No test's executors follow this machine's `executors` option, which the home
 // folder's settings may give: the option, read before the settings, caps nothing
 // at 99 (plans/executors-per-machine.md); the cap's own tests give theirs.

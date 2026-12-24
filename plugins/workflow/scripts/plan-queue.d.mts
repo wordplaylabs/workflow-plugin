@@ -623,3 +623,6 @@ export function timerRuns(
   record: { pid: number | null; at: number } | null,
   id?: string,
 ): boolean;
+
+export function liveSessions(options?: { fresh?: boolean; reuse?: boolean }): object[] | null;
+export function startRows(): object[] | null;

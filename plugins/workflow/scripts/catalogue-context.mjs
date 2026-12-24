@@ -637,12 +637,12 @@ function kindsOnce(rel, text, files, state, session) {
   return names;
 }
 
-function main() {
+/** The hook; `input`, its JSON when the caller (`hook.mjs`) has parsed it, else standard input's. */
+export function main(input) {
   const proj = project(root);
   if (!proj.found || (!proj.catalogue && !proj.inherits.length)) return;
-  let input = {};
   try {
-    input = JSON.parse(readFileSync(0, "utf8"));
+    input ??= JSON.parse(readFileSync(0, "utf8"));
   } catch {
     return;
   }

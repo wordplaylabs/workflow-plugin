@@ -42,6 +42,7 @@ export const FILES = [
   "scripts/github-app.mjs",
   "scripts/github-attach.mjs",
   "scripts/github-webhook.mjs",
+  "scripts/hook.mjs",
   "scripts/install-check.mjs",
   "scripts/messages.mjs",
   "scripts/plain-words.mjs",

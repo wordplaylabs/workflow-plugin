@@ -2156,7 +2156,7 @@ describe("the hooks manifest", () => {
       .flatMap((entry: { hooks: { command: string }[] }) => entry.hooks.map((h) => h.command));
 
   // plans/one-reply-a-turn.md: the audit's three hooks are gone and none took their place.
-  it("starts three processes at a prompt and at an edit, two at a shell command and at an MCP call, one at a stop", () => {
+  it("starts one process at a prompt, a stop and an MCP call, two at an edit and at a shell command", () => {
     type Entry = { matcher?: string; hooks: { command: string }[] };
     const started = (tool: string) =>
       [...manifest.hooks.PreToolUse, ...manifest.hooks.PostToolUse]
@@ -2164,15 +2164,15 @@ describe("the hooks manifest", () => {
         .flatMap((entry: Entry) => entry.hooks).length;
     const tools = ["Edit", "Write", "MultiEdit", "Bash", "NotebookEdit", "mcp__x__y", "Read"];
     expect(Object.fromEntries(tools.map((tool) => [tool, started(tool)]))).toEqual({
-      Edit: 3,
-      Write: 3,
-      MultiEdit: 3,
+      Edit: 2,
+      Write: 2,
+      MultiEdit: 2,
       Bash: 2,
       NotebookEdit: 1,
-      mcp__x__y: 2,
+      mcp__x__y: 1,
       Read: 1,
     });
-    expect(commands("UserPromptSubmit")).toHaveLength(3);
+    expect(commands("UserPromptSubmit")).toHaveLength(1);
     expect(commands("Stop")).toEqual(['node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-queue.mjs" stop']);
   });
 
@@ -2237,29 +2237,31 @@ describe("the hooks manifest", () => {
   });
 
   it("checks every question to the owner, and resets the count at each prompt", () => {
-    expect(commands("PreToolUse", "AskUserQuestion")).toEqual([
-      'node "${CLAUDE_PLUGIN_ROOT}/scripts/plain-words.mjs" question',
+    // What `hook.mjs` runs for each is test/hooks/entry.test.ts's.
+    expect(commands("PreToolUse", "NotebookEdit|Bash|SendMessage|AskUserQuestion")).toEqual([
+      'node "${CLAUDE_PLUGIN_ROOT}/scripts/hook.mjs" tool',
     ]);
-    expect(commands("UserPromptSubmit")).toContain(
-      'node "${CLAUDE_PLUGIN_ROOT}/scripts/plain-words.mjs" prompt',
-    );
+    expect(commands("UserPromptSubmit")).toEqual([
+      'node "${CLAUDE_PLUGIN_ROOT}/scripts/hook.mjs" prompt',
+    ]);
   });
 
   // plans/catch-inconsistent-ui-at-build.md: room for the small model's one call.
   it("gives the catalogue hook thirty seconds, for its model call", () => {
-    const entry = manifest.hooks.PreToolUse.flatMap((e: { hooks: object[] }) => e.hooks).find(
-      (h: { command: string }) => h.command.includes("catalogue-context.mjs"),
+    const entry = manifest.hooks.PreToolUse.find(
+      (e: { matcher: string }) => e.matcher === "Edit|Write|MultiEdit|mcp__.*",
     );
-    expect(entry.timeout).toBe(30);
+    expect(entry.hooks.map((h: { timeout: number }) => h.timeout)).toEqual([30]);
   });
 
   // plans/one-assistant-chat.md, part 3: the planner's question is a message.
   it("runs the queue's tool hook on a message, for the window's time", () => {
-    const tool = manifest.hooks.PreToolUse.find((entry: { hooks: { command: string }[] }) =>
-      entry.hooks.some((h) => h.command.endsWith('plan-queue.mjs" tool')),
+    const tool = manifest.hooks.PreToolUse.find((entry: { matcher: string }) =>
+      entry.matcher.split("|").includes("SendMessage"),
     );
-    expect(tool.matcher.split("|")).toContain("SendMessage");
-    expect(tool.matcher.split("|")).not.toContain("AskUserQuestion");
+    expect(tool.hooks.map((h: { command: string }) => h.command)).toEqual([
+      'node "${CLAUDE_PLUGIN_ROOT}/scripts/hook.mjs" tool',
+    ]);
   });
 
   // plans/shared-count-fixes.md, part 1: a Read is counted by a bare node start, not the queue.

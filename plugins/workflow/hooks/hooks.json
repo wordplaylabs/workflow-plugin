@@ -7,37 +7,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/catalogue-context.mjs\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.mjs\" tool",
             "timeout": 30
           }
         ]
       },
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|SendMessage",
+        "matcher": "NotebookEdit|Bash|SendMessage|AskUserQuestion",
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/plan-queue.mjs\" tool",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__.*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tool-denials.mjs\" tool",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "AskUserQuestion",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/plain-words.mjs\" question",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.mjs\" tool",
             "timeout": 5
           }
         ]
@@ -70,18 +50,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/plan-queue.mjs\" prompt",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hook.mjs\" prompt",
             "timeout": 20
-          },
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/tool-denials.mjs\" prompt",
-            "timeout": 5
-          },
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/plain-words.mjs\" prompt",
-            "timeout": 5
           }
         ]
       }

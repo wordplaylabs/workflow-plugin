@@ -13,7 +13,8 @@
 //                             hook input names its own type) is held to it
 //
 // Nothing without a project file naming `deny`; in both forms, full and
-// compact, and in every chat with the plugin's hooks. The tool stays listed;
+// compact, and in every chat with the plugin's hooks, which run it through
+// `hook.mjs`. The tool stays listed;
 // the call never runs. No model call; a hook that fails does nothing.
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,20 +43,15 @@ function readRecorded(sessionId) {
   }
 }
 
-function main(mode) {
+/** What the hook prints for `input`, as an object, or null; `prompt` writes its record and prints nothing. */
+export function check(mode, input) {
   const proj = project(root);
-  if (!proj.found) return;
+  if (!proj.found) return null;
   const denies = Object.keys(proj.deny).length > 0;
-  if (mode === "tool" && !denies) return;
-  let input = {};
-  try {
-    input = JSON.parse(readFileSync(0, "utf8"));
-  } catch {
-    return;
-  }
+  if (mode === "tool" && !denies) return null;
   if (mode === "prompt") {
     const path = agentPath(input.session_id);
-    if (!path) return;
+    if (!path) return null;
     const agent = kindOf(input);
     // A chat with no agent of the plugin's, or a project with no `deny`,
     // leaves no record, so nothing stale is read when the key comes back.
@@ -67,9 +63,9 @@ function main(mode) {
       } catch {
         // None recorded.
       }
-    return;
+    return null;
   }
-  if (mode !== "tool") return;
+  if (mode !== "tool") return null;
   // **Two lists hold**: the input's own agent's, and the session's recorded
   // agent's, since a subagent's input names its own type (the hooks
   // reference); a subagent with a list of its own is still held to its
@@ -79,16 +75,25 @@ function main(mode) {
   const agent = [kindOf(input), readRecorded(input.session_id)].find(
     (one) => Object.hasOwn(proj.deny, one) && matches(proj.deny[one].map(everyTool), tool),
   );
-  if (!agent) return;
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse",
-        permissionDecision: "deny",
-        permissionDecisionReason: reasonFor(tool, agent),
-      },
-    }),
-  );
+  if (!agent) return null;
+  return {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: reasonFor(tool, agent),
+    },
+  };
+}
+
+function main(mode) {
+  let input = {};
+  try {
+    input = JSON.parse(readFileSync(0, "utf8"));
+  } catch {
+    return;
+  }
+  const said = check(mode, input);
+  if (said) process.stdout.write(JSON.stringify(said));
 }
 
 if (process.argv[1] && import.meta.url.endsWith(basename(process.argv[1]))) {

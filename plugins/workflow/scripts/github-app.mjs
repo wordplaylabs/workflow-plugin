@@ -4,12 +4,12 @@
 // `WORKFLOW_APP_ID` and `WORKFLOW_APP_KEY`, or in the file
 // `WORKFLOW_SECRETS_FILE` names, which the queue's `secret()` reads; an
 // installation token is minted from them here, for an hour, and kept in
-// `.claude/app-token.json` until five minutes before it ends. `node:` modules
-// and the webhook's own list of events only; `fetch` is Node's own.
+// `.claude/app-token.json` until five minutes before it ends. `node:` modules,
+// the webhook's own list of events and `store.mjs` only; `fetch` is Node's own.
 import { createSign } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync } from "node:fs";
 import { WEBHOOK_EVENTS } from "./github-webhook.mjs";
+import { writeJson } from "./store.mjs";
 
 const API = "https://api.github.com";
 /** The REST API's version every call names (GitHub's "API versions"). */
@@ -49,10 +49,7 @@ function readCache(file) {
 }
 
 function writeCache(file, value) {
-  mkdirSync(dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, JSON.stringify(value), { mode: 0o600 });
-  renameSync(temp, file);
+  writeJson(file, value, { mode: 0o600 });
 }
 
 async function call(fetch, method, path, jwt) {

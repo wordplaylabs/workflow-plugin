@@ -54,6 +54,8 @@ export const FILES = [
   "scripts/seen.mjs",
   "scripts/statusline.d.mts",
   "scripts/statusline.mjs",
+  "scripts/store.d.mts",
+  "scripts/store.mjs",
   "scripts/times.mjs",
   "scripts/tokens.mjs",
   "scripts/tool-denials.mjs",

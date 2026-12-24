@@ -163,6 +163,10 @@ export function webhookCommand(
   env?: Record<string, string | undefined>,
   options?: { fetch?: typeof fetch; every?: number },
 ): Promise<{ said: string; status: number; server?: import("node:http").Server }>;
+export function patchDaily(
+  change: (record: Record<string, unknown>) => Record<string, unknown> | undefined,
+  options?: { wait?: number },
+): boolean;
 export function takeLock(
   sessionId: string,
   live: LiveRow[] | null,

@@ -4,11 +4,12 @@
 // sets up carries between machines, and `plans numbers`' comparison of every
 // project's. The plugin sends nothing and names no server. No model call.
 
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { inputsOf, measure } from "./cost.mjs";
 import { SMALL, TRIAL_MOST, partName } from "./reviews.mjs";
+import { readJson, writeJson } from "./store.mjs";
 import { timesOf } from "./times.mjs";
 import { SIGNALS, dayOf, dayWords, pastLimit, recommendedShare } from "./tokens.mjs";
 import { trialScore, worthWords } from "./worth.mjs";
@@ -49,15 +50,6 @@ export function poolPath(dir, project, machine) {
     placeName(String(project ?? "").toLowerCase(), 100),
     `${placeName(machine, 95)}.json`,
   );
-}
-
-/** A file's JSON, or null. */
-function readJson(path) {
-  try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    return null;
-  }
 }
 
 /** A `yyyy-mm-dd` day's start, by the machine's clock. */
@@ -181,10 +173,7 @@ export function keepPool({ file, dir }) {
   const old = readJson(path);
   if (old && JSON.stringify({ ...old, at: 0 }) === JSON.stringify({ ...kept, at: 0 }))
     return { path, written: false };
-  mkdirSync(dirname(path), { recursive: true });
-  const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, JSON.stringify(kept));
-  renameSync(temp, path);
+  writeJson(path, kept);
   return { path, written: true };
 }
 

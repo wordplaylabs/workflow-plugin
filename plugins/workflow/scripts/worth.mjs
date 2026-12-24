@@ -4,10 +4,11 @@
 // `.claude/builds.json` once its transcript is gone, and `plans worth`'s
 // lines from it. No model call.
 
-import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { dayOf, dayWords, priced, readTranscript, subKind } from "./tokens.mjs";
 import { SMALL, TRIAL_MOST, dayYear, partName } from "./reviews.mjs";
+import { writeJson } from "./store.mjs";
 
 const DAY = 24 * 60 * 60 * 1000;
 /** A build came back when a cause is dated within this many days of its push. */
@@ -273,10 +274,7 @@ export function recordBuilds({ dirs = [], plans, file, follows, now = Date.now()
   }
   const record = { at: now, builds };
   if (write) {
-    mkdirSync(dirname(file), { recursive: true });
-    const temp = `${file}.${process.pid}.tmp`;
-    writeFileSync(temp, JSON.stringify(record));
-    renameSync(temp, file);
+    writeJson(file, record);
   }
   return record;
 }

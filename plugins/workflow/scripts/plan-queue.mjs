@@ -165,8 +165,9 @@ import { dayOf, freshFlags, nextReview, reviewDue, tokensOf, tokensWords } from 
 import { asksResult, reviewsOf, reviewsWords } from "./reviews.mjs";
 import { CAUSES, followsOf, recordBuilds, worthWords } from "./worth.mjs";
 import { keepPool, numbersWords, poolDir, poolFile, poolOf, poolPath, readPool } from "./pool.mjs";
+import { data, lock, pidAlive, readJson, sleep, update, writeJson } from "./store.mjs";
 
-export { machine, owner };
+export { data, machine, owner };
 
 /** The modes Claude Code runs as hooks, from `hooks/hooks.json`. */
 const HOOK_MODES = ["prompt", "tool", "stop", "wrote", "cutoff", "session", "compact", "compacted"];
@@ -186,23 +187,6 @@ const root = checkoutOf(
   (hookRun() ? "" : process.env.WORKFLOW_ROOT) || process.env.CLAUDE_PROJECT_DIR || process.cwd(),
 );
 const here = dirname(fileURLToPath(import.meta.url));
-
-/**
- * **The plugin's data directory**, kept across updates: from the script's own
- * path when run from the cache (`<plugins>/cache/<marketplace>/<plugin>/
- * <version>/scripts` gives `<plugins>/data/<plugin>-<marketplace>`); else the
- * default for this plugin. `WORKFLOW_DATA` for the tests. Never
- * `CLAUDE_PLUGIN_DATA`: in a Bash call, and in a session started from one, it
- * names whichever plugin exported it last.
- */
-export function data(env = process.env, scriptDir = here) {
-  if (env.WORKFLOW_DATA) return env.WORKFLOW_DATA;
-  const cached = /^(.*)[\\/]cache[\\/]([^\\/]+)[\\/]([^\\/]+)[\\/][^\\/]+[\\/]scripts$/.exec(
-    scriptDir,
-  );
-  if (cached) return join(cached[1], "data", `${cached[3]}-${cached[2]}`);
-  return join(homedir(), ".claude", "plugins", "data", "workflow-workflow");
-}
 
 /** The project's part, read once per process. */
 let projectRead = null;
@@ -1876,16 +1860,6 @@ export function inThisRepo(cwd, paths) {
   return Boolean(cwd) && paths.some((path) => cwd === path || cwd.startsWith(`${path}/`));
 }
 
-function pidAlive(pid) {
-  if (!pid) return true;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === "EPERM";
-  }
-}
-
 /** Whether the lock keeps this session from building: another session's, not released, its process alive. */
 export function lockHeldByOther(lock, sessionId, alive = pidAlive) {
   return Boolean(lock && !lock.released && lock.sessionId !== sessionId && alive(lock.pid));
@@ -2062,20 +2036,6 @@ export function plannerMayRun({ plans = [], command = "" }) {
 
 const READY_REFUSED =
   "Marking a pull request ready for review is its owner's step on GitHub (the Ready for review button), never an agent's.";
-
-function readJson(path) {
-  try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function writeJson(path, value) {
-  const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, JSON.stringify(value));
-  renameSync(temp, path);
-}
 
 function readState(sessionId) {
   return withPlans({
@@ -2740,7 +2700,7 @@ export function weeklyReview({
   open = start,
 } = {}) {
   const file = files.tokens();
-  const release = takeTokensGuard();
+  const release = lockReview();
   if (!release) return "busy";
   try {
     let review = readJson(file);
@@ -2796,47 +2756,16 @@ export function weeklyReview({
 
 /**
  * The weekly review's guard (`.claude/tokens.guard`, its process's pid), which
- * `plans worth` takes too: a function that releases it, or null while
- * another process holds it.
+ * `plans worth` takes too, held while its process lives, since a week's read
+ * takes longer than ten seconds: a function that releases it, or null at once
+ * while another process holds it, or when it cannot be written.
  */
-function takeTokensGuard() {
-  const file = files.tokens();
-  const guard = file.replace(/\.json$/, ".guard");
-  mkdirSync(dirname(file), { recursive: true });
-  // One review at a time, held while its process lives: a week's read takes
-  // longer than `takeGuard`'s ten seconds.
-  const take = () => {
-    try {
-      writeFileSync(guard, String(process.pid), { flag: "wx" });
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  if (!take()) {
-    let other = 0;
-    try {
-      other = Number(readFileSync(guard, "utf8"));
-    } catch {
-      // Removed since: taken below, or by another.
-    }
-    if (other && other !== process.pid && pidAlive(other)) return null;
-    // Created by another run and not yet written: its own while it is young.
-    try {
-      if (!other && Date.now() - statSync(guard).mtimeMs < REUSE_REFRESH) return null;
-    } catch {
-      // Removed since.
-    }
-    rmSync(guard, { force: true });
-    if (!take()) return null;
+function lockReview() {
+  try {
+    return lock(files.tokens().replace(/\.json$/, ".guard"), { wait: 0, stale: "dead" });
+  } catch {
+    return null;
   }
-  return () => {
-    try {
-      if (Number(readFileSync(guard, "utf8")) === process.pid) rmSync(guard, { force: true });
-    } catch {
-      // Gone already.
-    }
-  };
 }
 
 /**
@@ -2883,7 +2812,7 @@ function numbersCommand() {
  * written while another process holds it, then `worthWords`' lines.
  */
 function worthCommand() {
-  const release = takeTokensGuard();
+  const release = lockReview();
   let record;
   try {
     record = recordBuilds({
@@ -3110,22 +3039,11 @@ export function tellTwins(plans, live, { send = relay, open = start, mayOpen = t
   const record = readJson(files.twinsTold()) || {};
   const stale = Object.keys(record).some((key) => !linked.has(key));
   if (!pairs.length && !stale) return [];
-  const file = files.twinsTold();
-  const guard = `${file}.guard`;
-  mkdirSync(dirname(file), { recursive: true });
   // Each pair's entry is written under the guard: `{ at, by }` while a run
   // sends it, `{ at, told: true }` once sent. One a run left half sent, its
   // process gone or ten minutes old, is sent again (Codex C7); a write
   // whose guard is not taken changes nothing.
-  const patch = (change) => {
-    if (!takeGuard(guard)) return false;
-    try {
-      writeJson(file, change(readJson(file) || {}));
-      return true;
-    } finally {
-      rmSync(guard, { force: true });
-    }
-  };
+  const patch = (change) => update(files.twinsTold(), (told) => change(told || {}));
   const now = Date.now();
   const sending = (one) =>
     Boolean(one) && !one.told && pidAlive(one.by) && now - one.at < 10 * MINUTE;
@@ -4399,21 +4317,13 @@ export function heldLimits(now = Date.now(), table = readJson(files.limits())) {
 /** Holds a model's limit until its reset, the ones past theirs let go. */
 function holdLimit(limit) {
   // Under its guard, so two cutoffs at one moment keep both limits.
-  const guard = `${files.limits()}.guard`;
   try {
-    if (!takeGuard(guard)) return;
-  } catch {
-    return;
-  }
-  try {
-    writeJson(files.limits(), {
-      ...heldLimits(),
+    update(files.limits(), (table) => ({
+      ...heldLimits(Date.now(), table),
       [limit.model]: { name: limit.name, resets: limit.resets },
-    });
+    }));
   } catch {
     // Not written: this cutoff still falls back, later starts do not know.
-  } finally {
-    rmSync(guard, { force: true });
   }
 }
 
@@ -4514,14 +4424,15 @@ function noteChanged(name) {
  */
 function holdName(kind, taken) {
   const path = files.names();
-  const guard = `${path}.guard`;
+  let release = null;
   try {
     // A crashed holder's guard is removed at ten seconds, so twelve take it,
     // and a start is never left unheld by a guard alone.
-    if (!takeGuard(guard, 12_000)) return "";
+    release = lock(`${path}.guard`, { wait: 12_000 });
   } catch {
-    return "";
+    // A folder that cannot be written.
   }
+  if (!release) return "";
   try {
     const now = Date.now();
     const held = Object.fromEntries(
@@ -4539,11 +4450,7 @@ function holdName(kind, taken) {
   } catch {
     return "";
   } finally {
-    try {
-      unlinkSync(guard);
-    } catch {
-      // Gone already.
-    }
+    release();
   }
 }
 
@@ -4555,27 +4462,14 @@ function holdName(kind, taken) {
  * (plans/late-session-keeps-its-name.md).
  */
 function dropName(name) {
-  const path = files.names();
-  const guard = `${path}.guard`;
   try {
-    if (!takeGuard(guard)) return;
-  } catch {
-    return;
-  }
-  try {
-    const held = readJson(path);
-    if (!held || held[name]?.pid !== process.pid) return;
-    delete held[name];
-    if (Object.keys(held).length) writeJson(path, held);
-    else rmSync(path, { force: true });
+    update(files.names(), (held) => {
+      if (held?.[name]?.pid !== process.pid) return undefined;
+      delete held[name];
+      return Object.keys(held).length ? held : null;
+    });
   } catch {
     // The name lapses with its span.
-  } finally {
-    try {
-      unlinkSync(guard);
-    } catch {
-      // Gone already.
-    }
   }
 }
 
@@ -4831,11 +4725,6 @@ export function sessionEnv(env = process.env) {
 
 /** A plugin's `bin` folder in Claude Code's cache: `<plugins>/cache/<marketplace>/<plugin>/<version>/bin`. */
 const PLUGIN_BIN = /[\\/]plugins[\\/]cache[\\/][^\\/]+[\\/][^\\/]+[\\/][^\\/]+[\\/]bin[\\/]?$/;
-
-/** Blocks for `ms`: the hooks and the command are synchronous, and print their answer on return. */
-function sleep(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
 
 const START_WAIT = 10;
 
@@ -6601,31 +6490,25 @@ function holdStands(path, one, checkout = root, now = Date.now()) {
 }
 
 /**
- * The hold table of `checkout` changed under its guard, as `tellTwins` writes
- * its record: `change` gets the entries still standing and returns the table
- * to write; with no entry left the file goes. A guard
- * not taken in time is passed by when `force` is set, since a hold lost lets
- * a plan be built early and a lost update of another entry is rarer (Codex
+ * The hold table of `checkout` changed under its guard: `change` gets the
+ * entries still standing and returns the table to write; with no entry left
+ * the file goes. A guard not taken in time is passed by when `force` is set: a
+ * hold lost lets a plan be built early, and one not lifted keeps its plan from
+ * every executor, each worse than a rare lost update of another entry (Codex
  * C2); else nothing is written and the answer is false.
  */
 function patchHeld(change, { checkout = root, force = false } = {}) {
-  const file = files.held(checkout);
-  const guard = `${file}.guard`;
-  mkdirSync(dirname(file), { recursive: true });
-  const guarded = takeGuard(guard);
-  if (!guarded && !force) return false;
-  try {
-    const table = readJson(file) || {};
-    const kept = Object.fromEntries(
-      Object.entries(table).filter(([path, one]) => holdStands(path, one, checkout)),
-    );
-    const next = change(kept);
-    if (Object.keys(next).length) writeJson(file, next);
-    else rmSync(file, { force: true });
-    return true;
-  } finally {
-    if (guarded) rmSync(guard, { force: true });
-  }
+  return update(
+    files.held(checkout),
+    (table) => {
+      const kept = Object.fromEntries(
+        Object.entries(table || {}).filter(([path, one]) => holdStands(path, one, checkout)),
+      );
+      const next = change(kept);
+      return Object.keys(next).length ? next : null;
+    },
+    { force },
+  );
 }
 
 /**
@@ -6749,29 +6632,26 @@ function holderRuns(one, live, now = Date.now()) {
  * Ends a session's claim on a plan, under the guard: the claim `holder`
  * holds; given the live rows (`{ live }`), any claim `holdsClaim` says is
  * that session's, by a start of its id or by its name. With `back`, the
- * claim it took over, that one is put back in the same write.
+ * claim it took over, that one is put back in the same write. Written without
+ * the guard when it cannot be taken (`force`): a claim not given up keeps the
+ * plan from every executor.
  */
 function unclaim(path, holder, { live, back } = {}) {
-  const guard = `${files.claims()}.guard`;
-  const guarded = takeGuard(guard);
-  try {
-    const table = readJson(files.claims()) || {};
-    const one = table[path];
-    const mine =
-      one?.holder === holder ||
-      (live !== undefined && Boolean(one) && holdsClaim(one, holder, live));
-    if (!mine) return;
-    if (back) table[path] = back;
-    else delete table[path];
-    writeJson(files.claims(), table);
-  } finally {
-    if (guarded)
-      try {
-        unlinkSync(guard);
-      } catch {
-        // Gone already.
-      }
-  }
+  update(
+    files.claims(),
+    (claims) => {
+      const table = claims || {};
+      const one = table[path];
+      const mine =
+        one?.holder === holder ||
+        (live !== undefined && Boolean(one) && holdsClaim(one, holder, live));
+      if (!mine) return undefined;
+      if (back) table[path] = back;
+      else delete table[path];
+      return table;
+    },
+    { force: true },
+  );
 }
 
 /**
@@ -6807,10 +6687,9 @@ function claim(
     wait = 3000,
   },
 ) {
-  const guard = `${files.claims()}.guard`;
-  if (!takeGuard(guard, wait)) return false;
-  try {
-    const table = readJson(files.claims()) || {};
+  let claimed = false;
+  const change = (claims) => {
+    const table = claims || {};
     const held = table[path];
     // A claim whose holder is gone from the sessions read ends, as `readClaims` reads it.
     const gone = live && held && !holderRuns(held, live, now);
@@ -6822,7 +6701,7 @@ function claim(
       (held.holder === holder ||
         (from && (held.holder === from || holdsClaim(held, from, live))) ||
         (!/^start:/.test(held.holder) && holdsClaim(held, holder, live)));
-    if (held && !own && held.until > now && !gone) return false;
+    if (held && !own && held.until > now && !gone) return undefined;
     const latest = Math.max(0, ...Object.values(table).map((one) => one?.at || 0));
     const kept = own && held.until > now ? held : {};
     const at = kept.at || Math.max(now, latest + 1);
@@ -6841,15 +6720,10 @@ function claim(
       ...(number ? { number } : {}),
     };
     for (const key of release) if (from && table[key]?.holder === from) delete table[key];
-    writeJson(files.claims(), table);
-    return true;
-  } finally {
-    try {
-      unlinkSync(guard);
-    } catch {
-      // Gone already.
-    }
-  }
+    claimed = true;
+    return table;
+  };
+  return update(files.claims(), change, { wait }) && claimed;
 }
 
 /** A handed plan's own worktree's number, while it is within `executors` and there; else 0. */
@@ -6965,14 +6839,13 @@ function startOnReady({ now = Date.now(), alive = pidAlive } = {}) {
   if (!create()) {
     // A stale marker is reclaimed under the guard, so two hooks that both
     // found it stale cannot each remove the other's and both start.
-    const guard = `${marker}.guard`;
-    let guarded = false;
+    let release = null;
     try {
-      guarded = takeGuard(guard);
+      release = lock(`${marker}.guard`);
     } catch {
       // A folder that cannot be written: no start from here.
     }
-    if (!guarded) return "";
+    if (!release) return "";
     try {
       let at;
       try {
@@ -6989,11 +6862,7 @@ function startOnReady({ now = Date.now(), alive = pidAlive } = {}) {
       }
       if (!create()) return "";
     } finally {
-      try {
-        unlinkSync(guard);
-      } catch {
-        // Gone already.
-      }
+      release();
     }
   }
   try {
@@ -8610,8 +8479,8 @@ function startHere(
   const started = Date.now();
   let wasLeased = null;
   if (kind === "planner") {
-    const guard = `${files.deferred("handed")}.guard`;
-    if (!takeGuard(guard, 12_000)) {
+    const release = lock(`${files.deferred("handed")}.guard`, { wait: 12_000 });
+    if (!release) {
       giveBack();
       return `${paths[0]} was taken by another start at this moment; plans shows the queue.`;
     }
@@ -8633,7 +8502,7 @@ function startHere(
       wasLeased = one || null;
       leaseStart(paths[0], { holder: "", name, started });
     } finally {
-      dropGuard(guard);
+      release();
     }
   }
   // The rows of the name this start's own read listed are not its session.
@@ -10419,22 +10288,18 @@ function noteChecksUnread(why) {
   if (why === null ? !seen.checksUnread : seen.checksUnread?.why === why) return;
   // Inside the read's guard, so a read's write does not undo it; taken by a
   // read, the next stop sets it.
-  const guard = files.githubGuard();
   try {
-    mkdirSync(dirname(guard), { recursive: true });
-    if (!takeHoldGuard(guard)) return;
-  } catch {
-    return;
-  }
-  try {
-    const now = readJson(files.githubSeen()) || {};
-    const next = { ...now, checksUnread: { at: Date.now(), why } };
-    if (why === null) delete next.checksUnread;
-    writeJson(files.githubSeen(), next);
+    update(
+      files.githubSeen(),
+      (now) => {
+        const next = { ...now, checksUnread: { at: Date.now(), why } };
+        if (why === null) delete next.checksUnread;
+        return next;
+      },
+      { stale: "dead", guard: files.githubGuard() },
+    );
   } catch {
     // A checkout it cannot write: the stderr line stands.
-  } finally {
-    dropGuard(guard);
   }
 }
 
@@ -10730,16 +10595,14 @@ function deny(reason) {
  * move a lock another claimant has just made.
  */
 export function takeLock(sessionId, live, { path = files.lock(), alive = null } = {}) {
-  const guard = `${path}.guard`;
-  if (!takeGuard(guard)) {
-    const lock = readJson(path);
-    return Boolean(lock && lock.sessionId === sessionId && !lock.released);
-  }
+  const letGo = lock(`${path}.guard`);
+  const held = readJson(path);
+  const own = Boolean(held && held.sessionId === sessionId && !held.released);
+  if (!letGo) return own;
   try {
-    const lock = readJson(path);
-    if (lock && lock.sessionId === sessionId && !lock.released) return true;
-    const holderLives = alive ?? ((held) => holderAlive(held, live));
-    if (lock && !lock.released && holderLives(lock)) return false;
+    if (own) return true;
+    const holderLives = alive ?? ((one) => holderAlive(one, live));
+    if (held && !held.released && holderLives(held)) return false;
     const row = live?.find((r) => r.sessionId === sessionId);
     writeJson(path, {
       sessionId,
@@ -10750,62 +10613,21 @@ export function takeLock(sessionId, live, { path = files.lock(), alive = null } 
     });
     return true;
   } finally {
-    try {
-      unlinkSync(guard);
-    } catch {
-      // Gone already.
-    }
+    letGo();
   }
 }
 
 /**
- * The lock's guard, created exclusively; waits up to `wait` milliseconds,
- * three seconds unless the caller names a wait, for another claimant to
- * finish. A guard older than ten seconds is a crashed claimant's and is
- * removed (the critical section takes milliseconds).
+ * Releases each number's lock this session holds, without the guard when it
+ * cannot be taken: a lock not released keeps its number from every executor.
  */
-function takeGuard(guard, wait = 3000) {
-  const deadline = Date.now() + wait;
-  for (;;) {
-    try {
-      writeFileSync(guard, String(process.pid), { flag: "wx" });
-      return true;
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-    }
-    try {
-      if (Date.now() - statSync(guard).mtimeMs > 10_000) {
-        unlinkSync(guard);
-        continue;
-      }
-    } catch (error) {
-      // Released between the create and the look: try again. A guard that
-      // cannot be removed waits out the deadline like a live one.
-      if (error.code === "ENOENT") continue;
-    }
-    if (Date.now() > deadline) return false;
-    sleep(25);
-  }
-}
-
-/** Releases each number's lock this session holds. */
 function release(sessionId) {
-  for (const n of lockNumbers()) {
-    const path = files.lock(n);
-    const guard = `${path}.guard`;
-    const guarded = takeGuard(guard);
-    try {
-      const lock = readJson(path);
-      if (lock && lock.sessionId === sessionId) writeJson(path, { ...lock, released: Date.now() });
-    } finally {
-      if (guarded)
-        try {
-          unlinkSync(guard);
-        } catch {
-          // Gone already.
-        }
-    }
-  }
+  for (const n of lockNumbers())
+    update(
+      files.lock(n),
+      (held) => (held?.sessionId === sessionId ? { ...held, released: Date.now() } : undefined),
+      { force: true },
+    );
 }
 
 /** The numbers with a lock file, the project's own and any left above them. */
@@ -15012,14 +14834,43 @@ function readDaily() {
   return record && typeof record === "object" ? record : {};
 }
 
-/** Changes the record under its guard, so a timer's write never drops a give's. */
-function patchDaily(change) {
-  const guard = `${files.daily()}.guard`;
-  const guarded = takeGuard(guard);
+/**
+ * Changes the record under its guard, so a timer's write never drops a give's.
+ * It waits twelve seconds, since a crashed process's guard is taken at ten,
+ * but three in the hook of a chat's start, which is stopped at ten and changes
+ * more than one record; past them it writes nothing and gives false.
+ */
+export function patchDaily(change, options) {
+  return patchRecord(files.daily(), change, options);
+}
+
+/** `patchDaily`'s change and `patchReports`': the record, or an empty one, changed. */
+function patchRecord(file, change, options) {
+  return update(file, (one) => change(one && typeof one === "object" ? one : {}), {
+    wait: process.argv[2] === "session" ? 3000 : 12_000,
+    ...options,
+  });
+}
+
+/**
+ * **No timer runs that no record names**: the timer of a record changed by
+ * `patch` replaced under the record's guard, unless `stands` says of the
+ * record read there that its timer is left alone. `start` gives the new one,
+ * `{ pid, at }`, and is run only with the guard held; one whose record cannot
+ * be written is killed.
+ */
+function replaceTimer({ patch, stands, pattern, start }) {
+  let timer = null;
   try {
-    writeJson(files.daily(), change(readDaily()));
-  } finally {
-    if (guarded) rmSync(guard, { force: true });
+    patch((record) => {
+      if (stands(record)) return undefined;
+      if (record.timer?.pid) killTimer(record.timer.pid, pattern);
+      timer = start(record);
+      return { ...record, timer };
+    });
+  } catch (error) {
+    if (timer?.pid) killTimer(timer.pid, pattern);
+    throw error;
   }
 }
 
@@ -15042,31 +14893,39 @@ function armDaily({ at, now = dailyNow() } = {}) {
   projectRead = null;
   const daily = proj().daily;
   if (!proj().found || proj().form === "compact" || !daily || pausedSince()) return;
-  const record = readDaily();
-  const due = dailyDue({ now, given: record.given?.at || 0, minutes: daily.minutes });
-  const want = at ?? due.next;
-  const timer = record.timer;
   const logged = Boolean(process.env.WORKFLOW_STOP_LOG);
-  const alive =
-    timer &&
-    timer.pid !== process.pid &&
-    (logged ? !timer.pid : DAILY_TIMER.test(commandOf(timer.pid)));
-  const fits =
-    timer &&
-    now - timer.at <= MINUTE &&
-    (timer.at === want || (at === undefined && due.due && timer.at <= now + AGAIN_LATER));
-  if (alive && ((timer.pid && timer.pid === record.giving) || fits)) return;
-  if (timer?.pid) killTimer(timer.pid, DAILY_TIMER);
-  let pid = null;
-  if (logged) appendFileSync(process.env.WORKFLOW_STOP_LOG, `daily at ${want}\n`);
-  else
-    pid = detached(
-      process.execPath,
-      [join(here, "plan-queue.mjs"), "daily", "--timer", String(want)],
-      // The timer runs as the command, so its root is said: this project's.
-      { ...process.env, WORKFLOW_ROOT: root },
+  const dueOf = (record) => dailyDue({ now, given: record.given?.at || 0, minutes: daily.minutes });
+  const stands = (record) => {
+    const { timer } = record;
+    if (!timer || timer.pid === process.pid) return false;
+    if (logged ? timer.pid : !DAILY_TIMER.test(commandOf(timer.pid))) return false;
+    if (timer.pid && timer.pid === record.giving) return true;
+    const due = dueOf(record);
+    return (
+      now - timer.at <= MINUTE &&
+      (timer.at === (at ?? due.next) ||
+        (at === undefined && due.due && timer.at <= now + AGAIN_LATER))
     );
-  patchDaily((one) => ({ ...one, timer: { pid, at: want } }));
+  };
+  if (stands(readDaily())) return;
+  replaceTimer({
+    patch: patchDaily,
+    stands,
+    pattern: DAILY_TIMER,
+    start: (record) => {
+      const want = at ?? dueOf(record).next;
+      if (logged) appendFileSync(process.env.WORKFLOW_STOP_LOG, `daily at ${want}\n`);
+      const pid = logged
+        ? null
+        : detached(
+            process.execPath,
+            [join(here, "plan-queue.mjs"), "daily", "--timer", String(want)],
+            // The timer runs as the command, so its root is said: this project's.
+            { ...process.env, WORKFLOW_ROOT: root },
+          );
+      return { pid, at: want };
+    },
+  });
 }
 
 /** Arms the timer, and breaks nothing when the record cannot be written. */
@@ -15106,8 +14965,8 @@ export function giveDaily({ now = dailyNow() } = {}) {
   if (pausedSince()) return DAILY_HELD;
   // One run gives it at a time: its pid in the record while it gives; a guard
   // not taken is another run's at this moment (Codex C5).
-  const guard = `${files.daily()}.guard`;
-  if (!takeGuard(guard)) return DAILY_BUSY;
+  const release = lock(`${files.daily()}.guard`);
+  if (!release) return DAILY_BUSY;
   try {
     const record = readDaily();
     const other = record.giving;
@@ -15115,7 +14974,7 @@ export function giveDaily({ now = dailyNow() } = {}) {
       return DAILY_BUSY;
     writeJson(files.daily(), { ...record, giving: process.pid });
   } finally {
-    rmSync(guard, { force: true });
+    release();
   }
   try {
     return giveDue(daily, now);
@@ -15284,14 +15143,8 @@ function readReports() {
 }
 
 /** Changes the record under its guard, as `patchDaily` does. */
-function patchReports(change) {
-  const guard = `${files.reports()}.guard`;
-  const guarded = takeGuard(guard);
-  try {
-    writeJson(files.reports(), change(readReports()));
-  } finally {
-    if (guarded) rmSync(guard, { force: true });
-  }
+function patchReports(change, options) {
+  return patchRecord(files.reports(), change, options);
 }
 
 /** Whether the look passes over a folder: one named `.git` or `node_modules`, or `.claude/worktrees`. */
@@ -15366,14 +15219,15 @@ export function reportsDue({ files: written, since = 0, told = {}, now, added = 
 /**
  * The record's start for the key's paths: `since`, when the key was first
  * read, and in `added` when each path written later was, so files already
- * there are never told; a path taken out of the key is dropped.
+ * there are never told; a path taken out of the key is dropped. Whether the
+ * record has it: not when its guard was not taken.
  */
 function startReports(paths, now) {
   const record = readReports();
   const known = record.paths || [];
   if (record.since && paths.length === known.length && paths.every((one) => known.includes(one)))
-    return;
-  patchReports((one) => {
+    return true;
+  return patchReports((one) => {
     const added = {};
     if (one.since)
       for (const path of paths)
@@ -15438,8 +15292,8 @@ export function lookReports({ now = dailyNow() } = {}) {
     armReportsSafely({ now });
     return REPORTS_BUSY;
   };
-  const guard = `${files.reports()}.guard`;
-  if (!takeGuard(guard)) return busy();
+  const release = lock(`${files.reports()}.guard`);
+  if (!release) return busy();
   let another = false;
   try {
     const record = readReports();
@@ -15449,7 +15303,7 @@ export function lookReports({ now = dailyNow() } = {}) {
     );
     if (!another) writeJson(files.reports(), { ...record, looking: process.pid });
   } finally {
-    rmSync(guard, { force: true });
+    release();
   }
   // Armed once the guard is let go, since the arm writes under it.
   if (another) return busy();
@@ -15467,8 +15321,9 @@ export function lookReports({ now = dailyNow() } = {}) {
 
 /** `lookReports`' look, its record written. */
 function lookDue(reports, now) {
-  // Files there before the key, or a path of it, was first read are never told.
-  startReports(reports.paths, now);
+  // Files there before the key, or a path of it, was first read are never
+  // told, so with that time not recorded the look waits for the next.
+  if (!startReports(reports.paths, now)) return REPORTS_BUSY;
   const record = readReports();
   const found = reportFiles(reports.paths);
   const there = new Set(found.map((one) => one.path));
@@ -15592,28 +15447,34 @@ function armReports({ now = dailyNow() } = {}) {
     return;
   }
   if (pausedSince()) return;
-  startReports(proj().reports.paths, now);
-  const timer = readReports().timer;
+  if (!startReports(proj().reports.paths, now)) return;
   const logged = Boolean(process.env.WORKFLOW_STOP_LOG);
-  const alive =
-    timer &&
-    timer.pid !== process.pid &&
-    (logged ? !timer.pid : REPORTS_TIMER.test(commandOf(timer.pid)));
-  // The run looking at this moment is left, or a send could be cut off
-  // before it is recorded and made again.
-  if (alive && (now - timer.at <= MINUTE || timer.pid === readReports().looking)) return;
-  if (timer?.pid) killTimer(timer.pid, REPORTS_TIMER);
-  const at = now + REPORTS_EVERY;
-  let pid = null;
-  if (logged) appendFileSync(process.env.WORKFLOW_STOP_LOG, `reports at ${at}\n`);
-  else
-    pid = detached(
-      process.execPath,
-      [join(here, "plan-queue.mjs"), "reports", "--timer", String(at)],
-      // The timer runs as the command, so its root is said: this project's.
-      { ...process.env, WORKFLOW_ROOT: root },
-    );
-  patchReports((one) => ({ ...one, timer: { pid, at } }));
+  const stands = ({ timer, looking }) => {
+    if (!timer || timer.pid === process.pid) return false;
+    if (logged ? timer.pid : !REPORTS_TIMER.test(commandOf(timer.pid))) return false;
+    // The run looking at this moment is left, or a send could be cut off
+    // before it is recorded and made again.
+    return now - timer.at <= MINUTE || timer.pid === looking;
+  };
+  if (stands(readReports())) return;
+  replaceTimer({
+    patch: patchReports,
+    stands,
+    pattern: REPORTS_TIMER,
+    start: () => {
+      const at = now + REPORTS_EVERY;
+      if (logged) appendFileSync(process.env.WORKFLOW_STOP_LOG, `reports at ${at}\n`);
+      const pid = logged
+        ? null
+        : detached(
+            process.execPath,
+            [join(here, "plan-queue.mjs"), "reports", "--timer", String(at)],
+            // The timer runs as the command, so its root is said: this project's.
+            { ...process.env, WORKFLOW_ROOT: root },
+          );
+      return { pid, at };
+    },
+  });
 }
 
 /** Arms the look's timer, and breaks nothing when the record cannot be written. */
@@ -15937,33 +15798,21 @@ const ANOTHER_READ = "GitHub: another read is running here, so this one read not
  * read's fetching never holds up a delivery's handling.
  */
 async function judgedAlone(judge) {
-  const guard = files.githubGuard();
-  let held = false;
+  let release = null;
   try {
-    mkdirSync(dirname(guard), { recursive: true });
-    held = takeHoldGuard(guard, 60_000);
+    release = lock(files.githubGuard(), { wait: 60_000, stale: "dead" });
   } catch {
     // A folder it cannot write: the read runs unguarded, and its own write
     // of the seen file says what is wrong.
     return judge();
   }
-  if (!held) return null;
-  const release = () => dropGuard(guard);
+  if (!release) return null;
   process.on("exit", release);
   try {
     return await judge();
   } finally {
     release();
     process.off("exit", release);
-  }
-}
-
-/** Removes a guard file while it holds this process's pid. */
-function dropGuard(guard) {
-  try {
-    if (readFileSync(guard, "utf8") === String(process.pid)) unlinkSync(guard);
-  } catch {
-    // Gone already.
   }
 }
 
@@ -16646,18 +16495,7 @@ export function messageLine(path, pluginRoot = join(here, "..")) {
 export function tellMessages({ live, send = relay, open = start, mayOpen = true } = {}) {
   const waiting = messagesUntold();
   if (!waiting.length || proj().form === "compact") return [];
-  const file = files.inboxTold();
-  const guard = `${file}.guard`;
-  mkdirSync(dirname(file), { recursive: true });
-  const patch = (change) => {
-    if (!takeGuard(guard)) return false;
-    try {
-      writeJson(file, change(readJson(file) || {}));
-      return true;
-    } finally {
-      rmSync(guard, { force: true });
-    }
-  };
+  const patch = (change) => update(files.inboxTold(), (told) => change(told || {}));
   const now = Date.now();
   let fresh = [];
   const took = patch((told) => {
@@ -17581,8 +17419,9 @@ export function loadLine({
  * process could not touch it (stopped, say) is written again with its time.
  */
 function takeSlot(name, me) {
-  const guard = holdFiles.guard(name);
-  if (!takeHoldGuard(guard)) return 0;
+  // Held while its process lives, so a waiter paused inside it keeps it.
+  const release = lock(holdFiles.guard(name), { stale: "dead" });
+  if (!release) return 0;
   try {
     const ticket = holdFiles.ticket(name, me.pid);
     if (!existsSync(ticket)) writeJson(ticket, me);
@@ -17598,41 +17437,7 @@ function takeSlot(name, me) {
     unlinkSync(ticket);
     return k;
   } finally {
-    try {
-      if (readFileSync(guard, "utf8") === String(process.pid)) unlinkSync(guard);
-    } catch {
-      // Gone already.
-    }
-  }
-}
-
-/**
- * A resource's guard, created exclusively with this process's pid; waits up to
- * `wait` milliseconds, three seconds by default. Unlike the lock's guard it
- * never goes stale by age, only when the process that wrote it is gone, so a
- * waiter paused inside it keeps it.
- */
-function takeHoldGuard(guard, wait = 3000) {
-  const deadline = Date.now() + wait;
-  for (;;) {
-    try {
-      writeFileSync(guard, String(process.pid), { flag: "wx" });
-      return true;
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-    }
-    try {
-      const pid = Number(readFileSync(guard, "utf8"));
-      if (pid && !pidAlive(pid)) {
-        unlinkSync(guard);
-        continue;
-      }
-    } catch {
-      // Released between the create and the look: try again.
-      continue;
-    }
-    if (Date.now() > deadline) return false;
-    sleep(25);
+    release();
   }
 }
 

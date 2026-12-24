@@ -357,6 +357,42 @@ branch: test
     expect(proj.branch).toBe("test");
   });
 
+  it("reads a list whose items sit at the key's indent", () => {
+    const { values, unread } = readFrontmatter(
+      '---\nui:\n- "a/**"\n- b/**\nname: Lab\ndeny:\n  assistant:\n    - "mcp__a__.*"\n- "mcp__b__.*"\n---\n',
+    );
+    expect(values).toMatchObject({
+      ui: ["a/**", "b/**"],
+      name: "Lab",
+      deny: { assistant: ["mcp__a__.*"] },
+    });
+    // Under a name of a map, an item at the key's indent is no list's.
+    expect(unread).toEqual([{ line: 9, text: '- "mcp__b__.*"', under: "deny", item: true }]);
+  });
+
+  it("keeps a # inside quotes", () => {
+    const front = `name: "Lab #1" # the first
+branch: 'it''s #2'   # the second
+ui:
+  - "a #b" # a comment
+  - 'c #d'
+  - "say \\"e #f\\"" # another
+  - g #h
+  - "i" and "j" # as written
+deny:
+  assistant: "mcp__i #j" # and one
+`;
+    expect(readFrontmatter(`---\n${front}---\n`)).toMatchObject({
+      values: {
+        name: "Lab #1",
+        branch: "it''s #2",
+        ui: ["a #b", "c #d", 'say \\"e #f\\"', "g", 'i" and "j'],
+        deny: { assistant: ["mcp__i #j"] },
+      },
+      unread: [],
+    });
+  });
+
   it("gives deny as {} when absent or a flat list, which names no agent", () => {
     expect(withFront("name: Lab\n").deny).toEqual({});
     expect(withFront('name: Lab\ndeny:\n  - "mcp__lab__.*"\n').deny).toEqual({});

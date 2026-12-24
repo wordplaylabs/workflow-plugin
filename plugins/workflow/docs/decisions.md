@@ -2727,3 +2727,13 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   - ~~Screenshots on a pull request or an issue go up through gh's
     `--attach`, as the project's app with Contents read and write.~~
     (Javi, 25 November)
+- `one-lock-one-update` **A script that changes a state file takes its
+  lock and makes its update through `scripts/store.mjs`, and an update
+  that did not get its lock writes nothing.** (Javi, 24 December) The
+  lock was written three times and the take, read, write and release
+  sixteen, and two of those wrote without the lock, so a change made at
+  the same moment could be lost. Giving up a hold, a claim or an
+  executor's lock still writes without it: one not given up keeps a plan
+  from every executor. A guard keeps its name, its pid and its stale
+  rule, ten seconds old or its process gone, since older copies of the
+  plugin run beside newer ones. plans/queue-script-consolidated.md.

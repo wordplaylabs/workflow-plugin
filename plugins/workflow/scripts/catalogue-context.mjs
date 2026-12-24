@@ -57,8 +57,16 @@ import {
 import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { agentsChoice, catalogueFiles, paragraphs, tierOf, untiered } from "./catalogue.mjs";
-import { data } from "./plan-queue.mjs";
-import { checkoutOf, globToRegExp, kindOf, matches, owner, project } from "./project.mjs";
+import {
+  checkoutOf,
+  globToRegExp,
+  kindOf,
+  matches,
+  owner,
+  project,
+  readFrontmatter,
+} from "./project.mjs";
+import { data } from "./store.mjs";
 
 const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const MAX_RULES = 8; // rules listed in full
@@ -69,23 +77,10 @@ const KINDS_TEXT = 4000; // characters of the text the model reads
 
 /** The frontmatter's lists: {paths: [...], signals: [...]}. */
 export function frontmatter(text) {
-  const lists = { paths: [], signals: [] };
-  if (!text.startsWith("---\n")) return lists;
-  const end = text.indexOf("\n---", 4);
-  let key = null;
-  for (const line of text.slice(4, end).split("\n")) {
-    const k = line.match(/^(\w+):\s*$/);
-    if (k) {
-      key = k[1] in lists ? k[1] : null;
-      continue;
-    }
-    const m =
-      line.match(/^\s*-\s*"(.*)"\s*$/) ||
-      line.match(/^\s*-\s*'(.*)'\s*$/) ||
-      line.match(/^\s*-\s*(\S.*?)\s*$/);
-    if (m && key) lists[key].push(m[1]);
-  }
-  return lists;
+  const { paths, signals } = readFrontmatter(text).values;
+  // An item left empty names nothing: as a signal it would match every edit.
+  const list = (value) => (Array.isArray(value) ? value.filter(Boolean) : []);
+  return { paths: list(paths), signals: list(signals) };
 }
 
 /**

@@ -26871,6 +26871,26 @@ describe("the daily prompt", () => {
     expect(dailyTimers(dir).at(-1)).toBe(`daily at ${at(31, 7)}`);
   });
 
+  // plans/queue-script-consolidated.md
+  it("When another process holds the daily record's guard, then a chat's start starts no timer and ends within its hook's ten seconds", () => {
+    const dir = project();
+    const file = join(dir, ".claude", "assistant.daily.json");
+    const guard = `${file}.guard`;
+    const before = JSON.stringify({ given: { at: at(29, 7), to: "Runs Assistant", how: "sent" } });
+    writeFileSync(file, before);
+    writeFileSync(guard, String(process.pid));
+    // Dated ahead, so it never grows old enough to be a crashed process's.
+    utimesSync(guard, Date.now() / 1000 + 600, Date.now() / 1000 + 600);
+    const from = Date.now();
+    session(dir, at(29, 9));
+    expect(Date.now() - from).toBeLessThan(10_000);
+    expect(dailyTimers(dir)).toEqual([]);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    rmSync(guard);
+    session(dir, at(29, 9, 1), "daily-s2");
+    expect(dailyTimers(dir)).toEqual([`daily at ${at(30, 7)}`]);
+  });
+
   // plans/assistant-cold-takes-fresh.md: a message for a cold assistant chat opens a fresh one.
 
   it(

@@ -40,7 +40,8 @@ export const LOCAL_TOO = ["timezone", "executors", "reuse", "daily", "mcp"];
  * the map. With them, the lines it could not read (`unread`): `{ line, text,
  * under, item }`, `line` the file's line number, `under` the key the line
  * sits under, `item` whether it is a `- item` line. Comments and blank lines
- * are not lines here.
+ * are not lines here. As YAML reads them, a list's items may sit at their
+ * key's own indent, and a `#` inside quotes is no comment.
  */
 export function readFrontmatter(text) {
   const block = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? "";
@@ -50,12 +51,12 @@ export function readFrontmatter(text) {
   let sub = null;
   let subIndent = 0;
   block.split("\n").forEach((raw, index) => {
-    const line = raw.replace(/\s+#.*$/, "");
+    const line = uncommented(raw);
     if (/^\s*(#|$)/.test(line)) return;
     // The opening `---` is the file's line 1.
     const at = { line: index + 2, text: line.trim(), under: list, item: /^\s*-\s/.test(line) };
     const indent = /^\s*/.exec(line)[0].length;
-    const item = /^\s+-\s+(.*)$/.exec(line);
+    const item = /^\s*-\s+(.*)$/.exec(line);
     if (item && list) {
       // An item belongs to the agent above when indented as deep as the
       // agent's line or deeper, as YAML reads it; a shallower one would join
@@ -102,6 +103,19 @@ export function readFrontmatter(text) {
     }
   });
   return { values: out, unread };
+}
+
+/**
+ * A frontmatter line without its comment. A value in quotes, with nothing but
+ * a comment after the quote that closes it, keeps a `#` of its own: in double
+ * quotes a backslash escapes the next character, in single ones two quotes are
+ * one. Any other line is cut at its first ` #`.
+ */
+function uncommented(raw) {
+  const quoted = /^(\s*(?:-|[\w:-]+:)\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'))\s*(?:\s#.*)?$/.exec(
+    raw,
+  );
+  return quoted ? quoted[1] : raw.replace(/\s+#.*$/, "");
 }
 
 function unquote(value) {

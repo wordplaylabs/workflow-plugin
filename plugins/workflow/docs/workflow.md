@@ -1597,6 +1597,15 @@ project the workflow runs in, and `test/public.test.ts` refuses each.
 The one exception is the repository's own address, as "Installing"
 gives it. (decisions.md#public-names-no-project)
 
+**A script changes a state file through `scripts/store.mjs`.** A state
+file is JSON the queue's scripts keep between runs; its guard is a file
+beside it that a process creates to keep the others from changing it
+meanwhile. A change waits a few seconds for the guard. Without it by
+then, it writes nothing and tells its caller so. Three are written even
+without the guard: a change to the holds, a claim given up and an
+executor's lock given up.
+(decisions.md#one-lock-one-update)
+
 ## Installing
 
 ```

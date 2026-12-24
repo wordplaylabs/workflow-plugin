@@ -127,6 +127,39 @@ signals:
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
 describe("catalogue-context", () => {
+  it("reads a catalogue file's paths whether indented or not, quoted or bare", () => {
+    const lists = [
+      '  - "docs/none.md"\n  - "apps/forum/src/components/Keys.tsx"',
+      '- "docs/none.md"\n- "apps/forum/src/components/Keys.tsx"',
+      "- 'apps/forum/src/components/Keys.tsx' # the keys",
+      "  - apps/forum/src/components/Keys.tsx",
+      "- apps/forum/src/components/Keys.tsx",
+    ];
+    const file = join(repo, "docs", "patterns", "keys.md");
+    try {
+      for (const [n, list] of lists.entries()) {
+        writeFileSync(
+          file,
+          `---\npaths:\n${list}\n---\n\n# Keys\n\n- **Keys sit in rows of five.** (Javi, 2 October)\n`,
+        );
+        const edit = (path: string) =>
+          run(context, [], {
+            // A session of its own each: a rule shown once is not shown again in one.
+            session_id: `paths-${n}-${path}`.replace(/\W/g, "-"),
+            tool_input: { file_path: join(repo, path), new_string: "x" },
+          });
+        expect(edit("apps/forum/src/components/Keys.tsx"), list).toContain(
+          "Keys sit in rows of five",
+        );
+        expect(edit("apps/forum/src/components/Other.tsx"), list).not.toContain(
+          "Keys sit in rows of five",
+        );
+      }
+    } finally {
+      rmSync(file, { force: true });
+    }
+  });
+
   it("names the person's rules first for a file the catalogue maps by path", () => {
     const out = run(context, [], {
       tool_input: { file_path: join(repo, "packages/player/src/components/Keypad.tsx") },

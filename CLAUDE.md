@@ -8,7 +8,8 @@ result reviewer and the cold reader (`agents/`), the plan queue, the
 catalogue's edit-time hook, the project's tool denials and the plain-words check of every
 question to Javi (`scripts/`, run by `hooks/hooks.json`) and the
 install check (`scripts/install-check.mjs`, run from the manifest and by
-`bin/plans`), the upload of a picture with the owner's login
+`bin/plans`), where the scripts keep their files and how they read,
+write and lock one (`scripts/store.mjs`), the upload of a picture with the owner's login
 (`scripts/github-attach.mjs`), the messages between projects
 (`scripts/messages.mjs`, `plans send`), the queue's cost report (`scripts/cost.mjs`, `plans
 cost`), the build times (`scripts/times.mjs`, `plans times`), the weekly token

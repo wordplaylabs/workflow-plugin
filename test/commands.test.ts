@@ -1,5 +1,5 @@
-// The commands of `plans` and their options (plans/queue-timers-and-commands-shorter.md),
-// through the command itself in a project of its own.
+// The commands of `plans` and their options, through the command itself in a
+// project of its own.
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";

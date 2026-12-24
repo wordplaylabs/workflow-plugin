@@ -24,7 +24,7 @@ import {
 } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import { here, stateFile, withOrigin } from "./helpers";
 
-/** plans/idle-chats-end.md: a finished chat ends an hour after it goes quiet. */
+/** A finished chat ends an hour after it goes quiet. */
 describe("a finished chat ends", () => {
   const MIN = 60_000;
   const now = Date.UTC(2026, 9, 27, 22, 0);
@@ -38,9 +38,8 @@ describe("a finished chat ends", () => {
       why: "its cache is still warm",
     });
     expect(decideEnd({ row: done, usage: used(20), now, force: true })).toEqual({ end: true });
-    // plans/waiting-means-a-question.md: a blocked chat whose turn is over
-    // with no prompt open is finished; one with a prompt open, or with no
-    // process, is kept.
+    // A blocked chat whose turn is over with no prompt open is finished; one
+    // with a prompt open, or with no process, is kept.
     const blocked = { ...done, state: "blocked" };
     expect(
       decideEnd({ row: { ...blocked, pid: 1, status: "idle" }, usage: used(70), now }),
@@ -67,7 +66,7 @@ describe("a finished chat ends", () => {
       end: false,
       why: "its state is blocked",
     });
-    // plans/put-first-review-fixes.md, part 5: `done` with a prompt standing is never finished.
+    // `done` with a prompt standing is never finished.
     const prompted = { ...done, pid: 1, status: "waiting", waitingFor: "permission prompt" };
     const open = { end: false, why: "a question or a prompt is open in it" };
     expect(decideEnd({ row: prompted, usage: used(70), now })).toEqual(open);
@@ -96,7 +95,7 @@ describe("a finished chat ends", () => {
     });
   });
 
-  // plans/end-a-stuck-chat.md: `--now` ends a named chat whatever it is doing.
+  // `--now` ends a named chat whatever it is doing.
   it("decideEnd: immediate ends a working or warm one, and returns the plan it had under way", () => {
     const working = { ...done, state: "working" };
     expect(decideEnd({ row: working, now, force: true })).toEqual({
@@ -118,7 +117,6 @@ describe("a finished chat ends", () => {
     ).toMatchObject({ end: false });
   });
 
-  // plans/changed-plan-under-build-costs-less.md
   it("stoppedEdit puts a Stopped section in place of the build's lines and keeps the plan's head", () => {
     const head = "Short plan, 18 December 2026, by the assistant.\n\nLands: topic one.\n";
     const at = { path: "plans/a.md", day: "18 December 2026" };
@@ -189,8 +187,8 @@ describe("a finished chat ends", () => {
     expect(endedEdit(plan, { sessionId: "other" })).toBe(plan);
   });
 
-  // plans/short-session-id-is-live.md: `plans end --now` finds a plan by a
-  // short line, so the line it ends is the short one too.
+  // `plans end --now` finds a plan by a short line, so the line it ends is the
+  // short one too.
   it("endedEdit hands over a plan and frees a brief whose line names the session by a short id", () => {
     const id = "abcd1234-0000-4000-8000-000000000001";
     const plan = `# A plan\n\n## Building, 25 November 2026, session abcd1234\n\nShort plan, 25 November 2026, by the assistant.\n`;
@@ -208,7 +206,6 @@ describe("a finished chat ends", () => {
     expect(endedEdit(under, { sessionId: id })).toBe(under);
   });
 
-  // plans/waiting-means-a-question.md
   it("reads a chat as waiting for input only while a prompt stands", () => {
     const usage = {
       at: now / 1000,
@@ -283,8 +280,8 @@ describe("a finished chat ends", () => {
     expect(canStart({ now, usage, name: "Ends", sessions: [executor] })).toMatchObject({
       refuse: true,
     });
-    // plans/put-first-review-fixes.md, part 6: an executor with no process,
-    // holding the lock with a plan under way, is not alive: the start replaces it.
+    // An executor with no process, holding the lock with a plan under way, is
+    // not alive: the start replaces it.
     const goneId = "e1000000-0000";
     const lock = { sessionId: goneId, pid: 999_999, name: "Ends Executor 1" };
     const [goneExecutor] = sessionsOf(
@@ -462,8 +459,8 @@ describe("a finished chat ends", () => {
         id: "bg-l",
         name: "Ends Planner 3",
         kind: "background",
-        // Its turn is over with no prompt open, read blocked from its text
-        // (plans/waiting-means-a-question.md): a finished chat.
+        // Its turn is over with no prompt open, read blocked from its text:
+        // a finished chat.
         state: "blocked",
         status: "idle",
       },
@@ -511,7 +508,7 @@ describe("a finished chat ends", () => {
       writeFileSync(stateFile(lone), JSON.stringify({ agent: "planner", plans: [] }));
     });
     // Each case starts with no name held by the case before it: a failed
-    // start keeps its name for two minutes (plans/late-session-keeps-its-name.md).
+    // start keeps its name for two minutes.
     beforeEach(() => rmSync(join(dir, ".claude", "starts.log.names.json"), { force: true }));
     afterAll(() => {
       for (const id of [exec, planner, asker, lone, tty]) rmSync(stateFile(id), { force: true });
@@ -653,7 +650,6 @@ describe("a finished chat ends", () => {
       expect(logged()).toEqual(["bg-e"]);
     });
 
-    // plans/end-a-stuck-chat.md
     it(
       "plans end --now ends a named chat whatever it is doing, its plan handed over first",
       { timeout: 30_000 },
@@ -688,7 +684,7 @@ describe("a finished chat ends", () => {
           /^Ended Ends Executor 1 \[e2000000\]: done\. plans\/taken\.md is handed over\.\n/,
         );
         // start's own answer follows: the owner's chat in the checkout is no
-        // executor's number (plans/parallel-executors.md), so a fresh one is started.
+        // executor's number, so a fresh one is started.
         expect(ended).toContain("Ends Executor 3 (lab) was started");
         expect(logged()).toEqual(["bg-e"]);
         const text = readFileSync(taken, "utf8");
@@ -713,7 +709,6 @@ describe("a finished chat ends", () => {
       },
     );
 
-    // plans/changed-plan-under-build-costs-less.md
     describe("plans change", () => {
       const path = "plans/changed.md";
       const other = "e8000000-0000-0000-0000-000000000000";
@@ -1008,7 +1003,6 @@ describe("a finished chat ends", () => {
       });
     });
 
-    // plans/put-first-review-fixes.md, part 6.
     it("plans start hands a plan over from an executor with no process, and starts a fresh one on it", () => {
       const gone = "e7000000-0000-0000-0000-000000000000";
       const plan = join(dir, "plans", "gone.md");
@@ -1021,7 +1015,7 @@ describe("a finished chat ends", () => {
         JSON.stringify({ sessionId: gone, pid: 999_999, name: "Ends Executor 7", at: Date.now() }),
       );
       const goneRows = [
-        // In its worktree, executor-1, whose lock it holds (plans/parallel-executors.md).
+        // In its worktree, executor-1, whose lock it holds.
         {
           sessionId: gone,
           id: "bg-g",
@@ -1041,7 +1035,7 @@ describe("a finished chat ends", () => {
       ];
       // A stand-in for claude: `agents` lists the rows, `--bg` adds the chat it
       // starts and says so, since a row counts as the start's own once its
-      // launcher has spoken (plans/duplicate-executor-name-seen.md).
+      // launcher has spoken.
       const rowsFile = join(dir, "gone-rows.json");
       const script = join(dir, "gone-claude.js");
       writeFileSync(rowsFile, JSON.stringify(goneRows));

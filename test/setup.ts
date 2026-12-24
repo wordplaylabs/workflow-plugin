@@ -8,17 +8,16 @@
 // state files by session ids such as `s1`: in one folder they would overwrite each
 // other's. A test file's own WORKFLOW_* settings come after this and stay. Git's fsmonitor
 // is turned off above every settings file (GIT_CONFIG_COUNT), so a repository a test makes,
-// and deletes, leaves no daemon behind when the person's settings turn it on
-// (plans/resources-and-time-to-done.md); a test that sets GIT_CONFIG_COUNT itself carries
-// this pair among its own.
-// Three more keep a test that gives none of its own off the machine's real project, chats
-// and claude (plans/tests-touch-no-real-project.md): CLAUDE_PROJECT_DIR is a folder in the
-// file's, since a script with no project takes its working folder, and from an executor's
-// worktree that is the main checkout; WORKFLOW_SOCKS is a folder there, not the open
-// chats' sockets; and the first `claude` on PATH is a stand-in that prints nothing and
-// exits 1, made once in the run's folder for every file. WORKFLOW_ROOT and
-// WORKFLOW_CLAUDE stay unset: each would win over the CLAUDE_PROJECT_DIR or the fake
-// `claude` on PATH a test gives.
+// and deletes, leaves no daemon behind when the person's settings turn it on;
+// a test that sets GIT_CONFIG_COUNT itself carries this pair among its own.
+// Three more keep a test that gives none of its own off the machine's real
+// project, chats and claude: CLAUDE_PROJECT_DIR is a folder in the file's,
+// since a script with no project takes its working folder, and from an
+// executor's worktree that is the main checkout; WORKFLOW_SOCKS is a folder
+// there, not the open chats' sockets; and the first `claude` on PATH is a
+// stand-in that prints nothing and exits 1, made once in the run's folder for
+// every file. WORKFLOW_ROOT and WORKFLOW_CLAUDE stay unset: each would win over
+// the CLAUDE_PROJECT_DIR or the fake `claude` on PATH a test gives.
 import {
   accessSync,
   constants,
@@ -41,11 +40,10 @@ process.env.WORKFLOW_LOAD = "0";
 process.env.WORKFLOW_LIVE_KEEP = "0";
 // No test's executors follow this machine's `executors` option, which the home
 // folder's settings may give: the option, read before the settings, caps nothing
-// at 99 (plans/executors-per-machine.md); the cap's own tests give theirs.
+// at 99; the cap's own tests give theirs.
 process.env.CLAUDE_PLUGIN_OPTION_EXECUTORS = "99";
 // No test's heavy steps follow this machine's `machine_slots` option either: one
-// slot, as a machine that sets none has (plans/machine-slots-per-machine.md); the
-// slots' own tests give theirs.
+// slot, as a machine that sets none has; the slots' own tests give theirs.
 process.env.CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS = "1";
 process.env.GIT_CONFIG_COUNT = "1";
 process.env.GIT_CONFIG_KEY_0 = "core.fsmonitor";
@@ -57,7 +55,7 @@ if (dir) {
     ["WORKFLOW_DATA", "data"],
     ["WORKFLOW_BIN", "bin"],
     ["WORKFLOW_PROJECTS", "projects"],
-    // No test writes the numbers of this machine's projects (plans/workflow-tuned-from-all-projects.md).
+    // No test writes the numbers of this machine's projects.
     ["WORKFLOW_NUMBERS", "numbers"],
     ["CLAUDE_PROJECT_DIR", "project"],
     ["WORKFLOW_SOCKS", "socks"],

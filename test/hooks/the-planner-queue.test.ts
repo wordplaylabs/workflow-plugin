@@ -59,8 +59,7 @@ import {
 } from "./helpers";
 
 /**
- * **Briefs reach a fresh planner the way plans reach the executor**
- * (plans/planner-queue.md).
+ * **Briefs reach a fresh planner the way plans reach the executor**.
  */
 describe("the planner queue", () => {
   const brief = (day: string, extra = "") =>
@@ -81,8 +80,8 @@ describe("the planner queue", () => {
     for (const file of written) rmSync(file, { force: true });
   });
   // An executor holds the lock, alive as this process, so a planner's or an
-  // assistant's stop in this checkout of ready plans starts none
-  // (plans/executor-takes-next-ready-plan.md, part 2); the release puts it back.
+  // assistant's stop in this checkout of ready plans starts none; the release
+  // puts it back.
   const executorHeld = () => {
     const lock = join(repo, ".claude", "executor.1.lock");
     const before = existsSync(lock) ? readFileSync(lock, "utf8") : null;
@@ -90,7 +89,6 @@ describe("the planner queue", () => {
     return () => (before === null ? rmSync(lock, { force: true }) : writeFileSync(lock, before));
   };
 
-  // plans/one-assistant-chat.md, parts 1 and 2.
   it(
     "opens the one assistant chat on a built plan or on nothing, sends it the message when open, and lists it",
     { timeout: 60_000 },
@@ -223,8 +221,8 @@ describe("the planner queue", () => {
     },
   );
 
-  // plans/one-assistant-after-handover.md: two rows named Test Assistant, the
-  // older handed on, the newer the one the queue addresses.
+  // Two rows named Test Assistant, the older handed on, the newer the one the
+  // queue addresses.
   const oneChat = () => {
     const log = process.env.WORKFLOW_STOP_LOG!;
     const starts = join(repo, ".claude", "starts-one-chat.log");
@@ -297,7 +295,7 @@ describe("the planner queue", () => {
       markCopy(old.sessionId);
       const gone = { ...old, pid: undefined, status: undefined };
       queue([gone, fresh], ["end", "--timer", String(Date.now()), old.sessionId]);
-      // Nothing to stop (plans/assistant-takeover-never-leaves-none.md), its state cleared.
+      // Nothing to stop, its state cleared.
       expect(lines()).not.toContain(old.sessionId);
       expect(lines().some((line) => line.startsWith(`end ${old.sessionId} at `))).toBe(false);
       const cleared = JSON.parse(readFileSync(stateFile(old.sessionId), "utf8"));
@@ -400,9 +398,9 @@ describe("the planner queue", () => {
     }
   });
 
-  // plans/assistant-takeover-never-leaves-none.md: a project of its own with a
-  // fake claude, no WORKFLOW_LIVE, the old chat to be copied since twenty
-  // minutes ago; `calls` records each call to claude whole.
+  // A project of its own with a fake claude, no WORKFLOW_LIVE, the old chat to
+  // be copied since twenty minutes ago; `calls` records each call to claude
+  // whole.
   const takeover = (first: string, front = "") => {
     const dir = fixture("Test", front);
     withOrigin(dir);
@@ -607,8 +605,8 @@ describe("the planner queue", () => {
     ).toBe(false);
   });
 
-  // plans/assistant-handover-that-happens.md: the hooks an assistant chat runs, in a
-  // takeover project, with its input on stdin.
+  // The hooks an assistant chat runs, in a takeover project, with its input on
+  // stdin.
   const hookOf =
     (dir: string, script: string) =>
     (mode: string, sessionId: string, input: object = {}, extra: Record<string, string> = {}) => {
@@ -1050,7 +1048,7 @@ describe("the planner queue", () => {
         const built =
           '<cross-session-message from="uds:/tmp/x.sock" from-name="Executor">\nBuilt: plans/q.md.\n</cross-session-message>';
         expect(said(built)).toBe(closed);
-        // The queue check's message is passed on too (plans/heartbeat-only-when-quiet.md).
+        // The queue check's message is passed on too.
         expect(
           said(
             '<cross-session-message from="uds:/tmp/q.sock">\nQueue check, for the assistant: plans/a.md\'s executor is not running.\n</cross-session-message>',
@@ -1193,8 +1191,8 @@ describe("the planner queue", () => {
     }
   });
 
-  // plans/assistant-handover-that-happens-follow-up.md: a chat opened before the copy runs
-  // older hooks, which clear a mark in its state at his prompt and re-arm its state's timer.
+  // A chat opened before the copy runs older hooks, which clear a mark in its
+  // state at his prompt and re-arm its state's timer.
   it(
     "an old chat's prompt and stop hooks leave the copy's mark and timer alone",
     { timeout: 60_000 },
@@ -1355,7 +1353,7 @@ describe("the planner queue", () => {
     }
   });
 
-  // plans/hand-opened-assistant-is-heard.md, part 1: the record follows him.
+  // The record follows him.
   it("a chat he writes in becomes the open assistant chat", { timeout: 60_000 }, () => {
     const { dir, rows, old, timer, lines, ends, record, stateNow, clean } = takeover("96200000");
     const hook = hookOf(dir, join(dir, "claude"));
@@ -1550,7 +1548,7 @@ describe("the planner queue", () => {
     },
   );
 
-  // plans/simpler-agents.md, part 3: the agent file carries the workflow.
+  // The agent file carries the workflow.
   describe("a start prompt names the work", () => {
     it("is one line: the path and what it is", () => {
       expect(plannerPrompt("plans/x.md")).toBe("Plan plans/x.md: it is a brief.");
@@ -1558,7 +1556,7 @@ describe("the planner queue", () => {
         { state: "ready", path: "plans/a.md" },
         { state: "ready", path: "plans/b.md" },
       ];
-      // plans/parallel-executors.md, part 2: one plan a start.
+      // One plan a start.
       expect(startPrompt("plans/a.md", plans)).toBe("Build plans/a.md.");
       expect(startPrompt("plans/x.md", [{ state: "handed", path: "plans/x.md" }])).toBe(
         'Resume plans/x.md from its "Handing over" section.',
@@ -1646,8 +1644,8 @@ describe("the planner queue", () => {
       retired: false,
       on: "plans/x.md",
     };
-    // plans/briefs-reach-a-free-planner.md, part 2: a busy planner with room
-    // takes the brief at its Stop hook, and nothing is sent.
+    // A busy planner with room takes the brief at its Stop hook, and nothing is
+    // sent.
     const now = Date.UTC(2026, 10, 6, 4, 25);
     const until = new Date(now + 30 * 60_000).toTimeString().slice(0, 5);
     expect(
@@ -1716,11 +1714,11 @@ describe("the planner queue", () => {
     }
   });
 
-  // plans/planner-continues.md, part 2: the executor's rule, for briefs.
+  // The executor's rule, for briefs.
   it("keeps a planner under its ceiling on the oldest waiting brief, one over it for a brief that shares nothing on the oldest it has room for, and retires a tired one", () => {
     const now = Date.now();
     const usage = (k: number) => ({ context: k * 1000, at: now });
-    // A planner here: fresh start 35k, 70 turns, Fable (plans/adaptive-reuse.md).
+    // A planner here: fresh start 35k, 70 turns, Fable.
     const inputs = {
       planner: { sessions: 21, start: 35_000, turns: 70, model: "claude-fable-5-1" },
     };
@@ -1755,7 +1753,6 @@ describe("the planner queue", () => {
     });
   });
 
-  // plans/collaborating-when-claude-writes-the-code.md, part 2.
   it("tells a planner what the brief it is handed looks related to, once", () => {
     const dir = mkdtempSync(join(tmpdir(), "planner-related-"));
     const id = `planner-related-${process.pid}`;
@@ -1819,8 +1816,7 @@ describe("the planner queue", () => {
   it("a brief's paths take plans/ and .claude/; the executor's rule does not", () => {
     const own = "Read `scripts/hooks/plan-queue.mjs` and `.claude/agents/planner.md`.";
     expect(briefPaths(own)).toEqual(["scripts/hooks/plan-queue.mjs", ".claude/agents/planner.md"]);
-    // A root file by its bare name (plans/shared-count-fixes.md, part 2); a
-    // number or an abbreviation is not a name.
+    // A root file by its bare name; a number or an abbreviation is not a name.
     expect(briefPaths("Read CLAUDE.md and README.md, e.g. the rules in 5.1.")).toEqual([
       "CLAUDE.md",
       "README.md",
@@ -1863,12 +1859,12 @@ describe("the planner queue", () => {
     );
   });
 
-  // plans/planner-open-decisions.md: a retired planner keeps one write.
+  // A retired planner keeps one write.
   it("lets a retired planner edit its own plan and its sketch folder, and nothing else", () => {
     const base = "/repo";
     const may = (toolName: string, filePath: string, brief = "plans/x.md") =>
       plannerMayEdit({ plans: brief ? [brief] : [], toolName, filePath, base });
-    // plans/planner-continues.md, part 5: any plan the planner wrote.
+    // Any plan the planner wrote.
     const plans = ["plans/a.md", "plans/b.md"];
     expect(plannerMayEdit({ plans, toolName: "Edit", filePath: "plans/b.md", base })).toBe(true);
     expect(plannerMayEdit({ plans, toolName: "Write", filePath: "plans/a/s.svg", base })).toBe(
@@ -1887,7 +1883,7 @@ describe("the planner queue", () => {
     expect(may("Bash", "plans/x.md")).toBe(false);
   });
 
-  // plans/no-agent-marks-ready.md: only the owner marks a pull request ready, on GitHub.
+  // Only the owner marks a pull request ready, on GitHub.
   it("refuses every session's `gh pr ready` without `--undo`, and no quoted mention of it", () => {
     for (const command of [
       "gh pr ready 12",
@@ -1970,8 +1966,8 @@ describe("the planner queue", () => {
       expect(tool("Edit", { file_path: join(repo, "plans", "late.md") })).toContain(
         '"permissionDecision":"deny"',
       );
-      // plans/planner-talks-until-built.md: once an executor writes its
-      // Building line, the plan is its, retired planner or not.
+      // Once an executor writes its Building line, the plan is its, retired
+      // planner or not.
       retire(true);
       writeFileSync(
         join(repo, "plans", "late.md"),
@@ -2117,7 +2113,7 @@ describe("the planner queue", () => {
     }
   });
 
-  // plans/brief-lease-per-brief.md, part 3: two planners never plan one brief.
+  // Two planners never plan one brief.
   it("never names at a stop a brief sent by message to another live planner, and names it at the holder's", () => {
     const id = `stopping-${process.pid}`;
     const holder = `holding-${process.pid}`;
@@ -2184,7 +2180,6 @@ describe("the planner queue", () => {
     }
   });
 
-  // plans/two-takers-on-one-brief.md
   it("a planner's stop never names a twin brief", () => {
     const id = `twin-stop-${process.pid}`;
     const twin = (other: string) =>
@@ -2277,7 +2272,7 @@ describe("the planner queue", () => {
     const live = [{ sessionId: "b92bfc2b-9684", name: "Executor 5" }];
     expect(whoTook(building, live)).toBe("Executor 5 [b92bfc2b] on 26 October 2026");
     expect(whoTook(building, [])).toBe("session b92bfc2b on 26 October 2026");
-    // plans/short-session-id-is-live.md: a short line names the live executor too.
+    // A short line names the live executor too.
     const short = "# X\n\n## Building, 26 October 2026, session b92bfc2b\n";
     expect(whoTook(short, live)).toBe("Executor 5 [b92bfc2b] on 26 October 2026");
     expect(
@@ -2291,7 +2286,7 @@ describe("the planner queue", () => {
         "# X\n\nPlan only, 26 October 2026, for Javi.\n\n## Built, 28 October 2026\n\nPull request #21 (https://github.com/o/r/pull/21) to test from branch x, commit 61c4a812; open.\n",
       ),
     ).toBe("built, pull request #21");
-    // plans/pull-requests-by-topic.md: a fix pushed straight, and a topic waiting.
+    // A fix pushed straight, and a topic waiting.
     const head = "# X\n\nPlan only, 30 October 2026, for Javi.\n\n## Built, 30 October 2026\n\n";
     expect(
       whoTook(`${head}Pushed straight to test as a fix, commit 61c4a812; checks.yml green.\n`),
@@ -2321,7 +2316,7 @@ describe("the planner queue", () => {
       null,
       (path) => texts[path],
     );
-    // plans/simpler-agents.md, part 3: one line per plan, the state alone.
+    // One line per plan, the state alone.
     const lines = said.split("\n");
     expect(lines).toHaveLength(5);
     expect(lines).toContain("plans/own.md is in the queue and still yours.");
@@ -2340,7 +2335,7 @@ describe("the planner queue", () => {
     );
   });
 
-  // plans/agents-pass-messages-directly.md: the follow-up a planner writes itself is its own.
+  // The follow-up a planner writes itself is its own.
   it("adds a new plan a planner writes to its own, never a brief and never when retired", () => {
     const plan = "# Y\n\nPlan only, 30 October 2026, for Javi; the executor builds it.\n";
     const brief = "# Z\n\nBrief for the planner, 30 October 2026, by the assistant with Javi.\n";
@@ -2401,7 +2396,7 @@ describe("the planner queue", () => {
     const two = { agent: "planner", plans: ["plans/a.md", "plans/b.md"] };
     expect(run({ ...two, retired: true }, own)).toEqual([]);
     expect(run({ ...two, retired: true }, taken)).toEqual(["p7"]);
-    // plans/dropped-plan-state.md: a plan dropped on Javi's word is done with, as a taken one is.
+    // A plan dropped on Javi's word is done with, as a taken one is.
     const dropped = `${own}\n## Dropped, 30 October 2026\n\nDropped on Javi's word: #31 already decides it.\n`;
     expect(run({ ...two, retired: true }, dropped)).toEqual(["p7"]);
     const sweep: string[] = [];

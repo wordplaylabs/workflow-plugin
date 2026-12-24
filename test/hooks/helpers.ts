@@ -24,7 +24,7 @@ export const here = new URL("../../plugins/workflow/scripts/", import.meta.url).
 process.env.CLAUDE_PLUGIN_OPTION_OWNER = "Javi";
 process.env.CLAUDE_PLUGIN_OPTION_MACHINE = "lab";
 // The end timer and the stops are recorded here, so no hook a test runs
-// leaves a timer sleeping for an hour (plans/idle-chats-end.md).
+// leaves a timer sleeping for an hour.
 process.env.WORKFLOW_STOP_LOG = join(tmpdir(), `workflow-stops-hooks-${process.pid}.log`);
 
 export let repo: string;

@@ -74,10 +74,9 @@ order:
    dates (`15 October` or `2026-10-15`). An entry another may override
    opens with an id in backticks, `` - `id` **Rule.** ``.
    One or two sentences, present tense, the reason in a sentence. An
-   entry that followed a product or a source names the plan whose
-   Sources keeps the address, or carries the address itself when there
-   is no plan. A string's entry goes in the file for its control, with
-   the string in full. Add the
+   entry that followed a product or a source gives the web address of
+   the page it followed, and no entry names a plan. A string's entry goes in the file for its
+   control, with the string in full. Add the
    component to the file's `paths` and the control's word to its
    `signals`, so the next edit of similar UI meets the rule. A kind of
    control with no file gets one, with the same frontmatter and a row in

@@ -2,11 +2,10 @@
 
 The plugin's own catalogue, in the shape "The catalogue is the record"
 asks of every project: one entry per rule of the handbook
-(`docs/workflow.md`), which cites each as `decisions.md#<id>`, with its
-tier and date, its reason and the plans that decided it. The rules are
-in the handbook; why each was decided is here. The plans are in `plans/`
-on the machine that planned them. An entry says its rule as it stands;
-how it was decided before is in this file's history (`git log -p --
+(`docs/workflow.md`), which cites each as `decisions.md#<id>`,
+with its tier and date and its reason. The rules are in the handbook;
+why each was decided is here. An entry says its rule as it stands; how
+it was decided before is in this file's history (`git log -p --
 plugins/workflow/docs/decisions.md`, searched for the entry's id).
 
 ## The agents
@@ -25,133 +24,96 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   and cut what the reader would find by looking; its prompt library's
   six patterns (outcome, check, reference, target, artifact, answer's
   form); Anthropic's prompting best practices give the why and number
-  steps only when order matters. plans/briefs-and-plans-as-prompts.md.
+  steps only when order matters.
 - `read-cold` **What an agent writes for another to read is read cold,
   by more readers the more people read it and the longer it lasts: a
   plan, a short plan or a brief by one, once; a project's own doc by
   two, two rounds at most, when it is read whole, and by one, once, for
-  its passages; what a user reads by three, three rounds at most; a
-  text posted on GitHub by one, once, and by those three, two rounds at
-  most, only where a second person the project names reads it. No
-  reader is given the handbook.** (Javi, 1 December, the texts posted on
-  GitHub, 5 December, and one reader for most of them, 9 December, and
-  one reader for a doc's passages, 17 December) A writer
-  cannot unknow what it knows, so its own reading finds nothing: the
-  curse of knowledge (Camerer, Loewenstein and Weber, 1989; Pinker's The
-  Sense of Style). The loop is Anthropic's evaluator-optimizer workflow,
-  which fits where the criteria are clear and a reader's feedback
-  improves the text, with the stop its post gives agents, a maximum
-  number of iterations. A reader's own words set against the writer's
-  intent is the federal plain-language guidelines' paraphrase testing,
-  and a term explained where it is first used is theirs too. One reader
-  for a plan, a short plan or a brief: most changes at Google are
-  reviewed by one reviewer (Software Engineering at Google, chapter 9),
-  and GitLab asks for one approval and to minimize the number of
-  reviewers (its code review guidelines). Once: a model's revision
-  gains in its first step and little after (arXiv 2607.28908). On
-  `sonnet`: of the nine readers of plans/cold-reader-context.md, the
-  `sonnet` reader of the last round flagged four words and the `opus`
-  reader none, so the smaller model is the stricter test of whether a
-  text can be followed. No handbook: each of the 27 readers of five
-  short plans in one project loaded about 45,000 tokens, most of it
-  the handbook, the project's `CLAUDE.md` and docs named whole, though
-  a reader judges the writing and need not know how the agents work; a
-  doc is given at the part the header names, by its lines. Two readers
-  on `opus` and `fable` for a project's own doc, which lasts and is
-  read many times: larger models critique better (arXiv 2402.13764 and
+  its passages; what a user reads by three, three rounds at most; a text
+  posted on GitHub by one, once, and by those three, two rounds at most,
+  only where a second person the project names reads it. No reader is
+  given the handbook.** (Javi, 1 December, the texts posted on GitHub, 5
+  December, and one reader for most of them, 9 December, and one reader
+  for a doc's passages, 17 December) A writer cannot unknow what it
+  knows, so its own reading finds nothing: the curse of knowledge
+  (Camerer, Loewenstein and Weber, 1989; Pinker's The Sense of Style).
+  The loop is Anthropic's evaluator-optimizer workflow, which fits where
+  the criteria are clear and a reader's feedback improves the text, with
+  the stop its post gives agents, a maximum number of iterations. A
+  reader's own words set against the writer's intent is the federal
+  plain-language guidelines' paraphrase testing, and a term explained
+  where it is first used is theirs too. One reader for a plan, a short
+  plan or a brief: most changes at Google are reviewed by one reviewer
+  (Software Engineering at Google, chapter 9), and GitLab asks for one
+  approval and to minimize the number of reviewers (its code review
+  guidelines). Once: a model's revision gains in its first step and
+  little after (arXiv 2607.28908). On `sonnet`: of one plan's nine
+  readers, the `sonnet` reader of the last round flagged four words and
+  the `opus` reader none, so the smaller model is the stricter test of
+  whether a text can be followed. No handbook: each of the 27 readers of
+  five short plans in one project loaded about 45,000 tokens, most of it
+  the handbook, the project's `CLAUDE.md` and docs named whole, though a
+  reader judges the writing and need not know how the agents work; a doc
+  is given at the part the header names, by its lines. Two readers on
+  `opus` and `fable` for a project's own doc, which lasts and is read
+  many times: larger models critique better (arXiv 2402.13764 and
   2402.14809), and the US plain language guide says to test at least
   twice (digital.gov), with later rounds of model review adding little.
-  A plan is read once by an agent who must follow it, and whether it
-  can be followed is what `sonnet`, the smaller model, tests best; a
+  A plan is read once by an agent who must follow it, and whether it can
+  be followed is what `sonnet`, the smaller model, tests best; a
   project's own doc lasts and is read for what to improve, which larger
-  models do better, so its two readers are not on `sonnet`.
-  Three readers on three models for what a user reads: a panel of
-  different models agrees with people better than one large judge
-  (arXiv 2404.18796), and three rounds of test and redesign is
-  usability testing's practice (Nielsen Norman Group); a flag two share
-  is the signal, and one alone the writer judges. Those readers screen
-  the words and replace no test with people: the one study of models
-  as stand-in readers calls the method a screen (JMIR, 2026). It
-  replaces the two fresh readers of the example under
-  `brief-is-a-prompt`. A plan, a short plan or a brief is read as a
-  draft the queue does not see, since a file in `plans/` can be taken
-  the moment it is written (Codex's review of the first build). The
-  executor counts its readers per text by the skill's table, with no
-  count for a plan: the nine it once allowed a plan was the single
-  loop's most, before readers went by who reads, and a plan changing
-  two kinds of doc is rare. The people of a project read GitHub with
-  none of the chat, the plans or the agents' words; an issue, a
-  description and a review are opened by everyone and kept, a reply is
-  read once by the person it answers with their comment above it.
-  GitHub hides a collapsed section until it is clicked, so only the
-  open part is read; the title is read with the body, since Google's
-  guide to change descriptions asks that a first line stand alone; only
-  the writer's own words are read, a step file's line having been read
-  with that file; a description written again is read at its new lines,
-  so a push is not slowed by a folded line; the record is by the text's
-  address in one file, the text being for the people. Javi found on 5
-  December that a review read by three readers in three rounds with no
-  context grew far too long with definitions of the project's own
-  words, so a comment's readers are given the page it goes on, a flag
-  on what its reader knows is refused, and a reading never lengthens
-  the text. The readers of a text posted on GitHub also report where it
-  breaks the rules it is written by (`github-writing`).
-  In the week of 3 to 9 December one project's cold readers took 11.4%
-  of its dollars against a limit of 5%, 394 of them readers of texts on
-  GitHub, nine to nearly every writing of a pull request's description;
-  33 of 37 such readings went to the third round and 30 of those still
-  shared a flag in it, so a third round did not end the rewriting.
-  Javi, 9 December: one reader for most, and several rounds only for a
-  pull request he would have a second person review. In that project's
-  history those are the ones he asks that person to review on GitHub,
-  by hand, once it is open, 6 of about 120, and nothing written before
-  told them apart, neither a `Touches` line nor a comment on the plan's
-  issue. So the mark is what GitHub's page shows, read at each writing,
-  and a description written before he asks has had its one reader.
-  The owner is not a second person: he comments on the queue's pull
-  requests himself, so counting him would give most pages three
-  readers (the planner's check of the build). Two
-  rounds for a text read whole is a project's own doc's count;
-  passages, a few bullets, get one.
-  In this plugin's week of 10 December its cold readers took 17.4% of the
-  dollars against a limit of 5%: 34 readers of changed passages cost $25.70
-  of the $31.30, each reading whole docs, about 50,000 tokens, to judge a
-  few lines. Given the passages' own lines, one reading cost $0.23 on
-  `fable` and $0.14 on `opus`, where the week's averages were $1.03 and
-  $0.48, and flagged about as many sentences. 8 of 9 builds ran a second
-  round, and all 8 still shared a flag in it.
-  plans/cold-reader-loop.md, plans/short-plan-one-read.md,
-  plans/cold-reader-context.md, plans/cold-reader-context-follow-up.md,
-  plans/github-text-read-cold.md, plans/github-writing-short.md,
-  plans/cold-readers-scaled.md, plans/token-costs-back-under-limits.md.
-  - ~~What an agent writes for another to read is read cold, by more
-    readers the more people read it and the longer it lasts: a plan, a
-    short plan or a brief by one, once; a project's own doc by two, two
-    rounds at most; what a user reads by three, three rounds at most; a
-    text posted on GitHub by one, once, and by those three, two rounds
-    at most, only where a second person the project names reads it. No
-    reader is given the handbook.~~ (Javi, 1 December, the texts posted
-    on GitHub, 5 December, and one reader for most of them, 9 December)
-  - ~~What an agent writes for another to read is read cold, by more
-    readers the more people read it and the longer it lasts: a plan, a
-    short plan or a brief by one, once; a project's own doc by two, two
-    rounds at most; what a user reads by three, three rounds at most; a
-    text posted on GitHub by those three when everyone on the project
-    reads it and by one, once, when it answers a person. No reader is
-    given the handbook.~~ (Javi, 1 December, and the texts posted on
-    GitHub, 5 December)
-  - ~~What an agent writes for another to read is read cold, by more
-    readers the more people read it and the longer it lasts: a plan, a
-    short plan or a brief by one, once; a project's own doc by two, two
-    rounds at most; what a user reads by three, three rounds at most.
-    No reader is given the handbook.~~ (Javi, 1 December)
-  - ~~What an agent writes for another to read is read cold by three
-    readers, in rounds, until no two share a flag, three rounds at
-    most.~~ (Javi, 30 November)
-  - ~~What an agent writes for another to read is read cold by three
-    readers, in rounds, until no two share a flag, three rounds at
-    most, one for a short plan.~~ (Javi, 30 November, and one round
-    for a short plan, 1 December)
+  models do better, so its two readers are not on `sonnet`. Three
+  readers on three models for what a user reads: a panel of different
+  models agrees with people better than one large judge (arXiv
+  2404.18796), and three rounds of test and redesign is usability
+  testing's practice (Nielsen Norman Group); a flag two share is the
+  signal, and one alone the writer judges. Those readers screen the
+  words and replace no test with people: the one study of models as
+  stand-in readers calls the method a screen (JMIR, 2026). A plan, a
+  short plan or a brief is read as a draft the queue does not see, since
+  a file in `plans/` can be taken the moment it is written. The executor
+  counts its readers per text by the skill's table, with no count for a
+  plan, since a plan changing two kinds of doc is rare. The people of a
+  project read GitHub with none of the chat, the plans or the agents'
+  words; an issue, a description and a review are opened by everyone and
+  kept, a reply is read once by the person it answers with their comment
+  above it. GitHub hides a collapsed section until it is clicked, so
+  only the open part is read; the title is read with the body, since
+  Google's guide to change descriptions asks that a first line stand
+  alone; only the writer's own words are read, a step file's line having
+  been read with that file; a description written again is read at its
+  new lines, so a push is not slowed by a folded line; the record is by
+  the text's address in one file, the text being for the people. A
+  review read by three readers in three rounds with no context grew far
+  too long with definitions of the project's own words, so a comment's
+  readers are given the page it goes on, a flag on what its reader knows
+  is refused, and a reading never lengthens the text. The readers of a
+  text posted on GitHub also report where it breaks the rules it is
+  written by (`github-writing`). In the week of 3 to 9 December one
+  project's cold readers took 11.4% of its dollars against a limit of
+  5%, 394 of them readers of texts on GitHub, nine to nearly every
+  writing of a pull request's description; 33 of 37 such readings went
+  to the third round and 30 of those still shared a flag in it, so a
+  third round did not end the rewriting. So most texts have one reader,
+  and only a pull request he would have a second person review has
+  several rounds (Javi). Those are the ones he asks that person to
+  review on GitHub, by hand, once it is open, 6 of about 120 in that
+  project, and nothing written before tells them apart, neither a
+  `Touches` line nor a comment on the plan's issue. So the mark is what
+  GitHub's page shows, read at each writing, and a description written
+  before he asks has had its one reader. The owner is not a second
+  person: he comments on the queue's pull requests himself, so counting
+  him would give most pages three readers. Two rounds are for a
+  project's own doc read whole; passages, a few bullets, get one. In
+  this plugin's week of 10 December its cold readers took 17.4% of the
+  dollars against a limit of 5%: 34 readers of changed passages cost
+  $25.70 of the $31.30, each reading whole docs, about 50,000 tokens, to
+  judge a few lines. Given the passages' own lines, one reading cost
+  $0.23 on `fable` and $0.14 on `opus`, where the week's averages were
+  $1.03 and $0.48, and flagged about as many sentences. 8 of 9 builds
+  ran a second round, and all 8 still shared a flag in it. It replaced
+  three readers for every text, in rounds until no two shared a flag,
+  and one for a short plan.
 - `agent-file-is-instructions` **An agent file is the agent's
   instructions, each rule once, short, with the why in this catalogue;
   a start prompt names the work.** (Javi, 6 November) Anthropic's Claude
@@ -172,7 +134,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   shares with Claude Code's own fifty; the four big agent files were 30
   to 57 thousand characters, each rule in two or three of them. The
   start prompt said again what the agent file says, and was partly
-  wrong. plans/simpler-agents.md, plans/simpler-agent-files.md.
+  wrong.
 - `step-file-length` **A file an agent reads whole at a step is thirty
   thousand characters at most, held by a test; one over it is split by
   the step each part is read at, and a bigger cap is the
@@ -188,7 +150,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   moved to description.md, read when one is written. The number is a
   plan's, the other file an agent reads whole. The handbook and this
   file are looked up by a rule's name or id and have none.
-  plans/landing-doc-length.md.
 - `agent-file-length` **An agent file is fifteen thousand characters at
   most, held by a test; one over it gives a procedure to the step file
   read at that step, or loses a repeat, and a bigger cap is the owner's
@@ -207,7 +168,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   each heading a hook names stays in the agent file with the pointer.
   The owner's name and the plugin's folder are written `<the owner>`
   and `<the plugin>` there, since Claude Code fills its variables in
-  an agent file only. plans/agent-files-length.md.
+  an agent file only.
 - `report-is-short` **An agent's report is short: what changed, what
   waits on the owner, the evidence by command and count, nothing the
   plan says.** (Javi, 6 November) He reads the final messages on his
@@ -217,7 +178,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   than "all tests pass", and for short summaries back; Anthropic's
   context engineering post has a sub-agent return one to two thousand
   tokens of a run that spent tens of thousands; its Claude 4 best
-  practices say to prompt explicitly for conciseness. plans/simpler-agents.md.
+  practices say to prompt explicitly for conciseness.
 - `github-writing` **What the queue writes on GitHub and in a commit
   message is short and leads with its point: seven rules and a shape
   for each kind of text, in one doc every agent reads first; a title 70
@@ -241,21 +202,18 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   look-alikes, since the repository holds nothing of a project
   (`public-names-no-project`), a project's own being under its
   **Writing** heading; the rules name no person.
-  plans/github-writing-short.md.
 - `behavior-as-scenario` **A behavior a person sees is written as a
   scenario, When <what they do>, then <what they see>, one per line, each
   in a plan's Done when naming its test.** (Javi, 2 November) As OpenSpec's
   and Kiro's acceptance scenarios: a line the owner reads as what he will
   see, and the executor turns into one test. A scenario looked at on
   screen has the screenshot that shows it, which the plan review reads
-  (Javi, 2 November). plans/behavior-as-when-then.md,
-  plans/behavior-as-when-then-follow-up-2.md.
+  (Javi, 2 November).
 - `reading-beside-a-build` **The checkout is for reading: the planner and
   the assistant read the project there, from the project's branch when
   the tree is dirty.** (Javi, 27 October) A plan must not rest on
   half-built files; nobody builds in the checkout since each executor
   has a worktree, so the rule covers a tree someone left dirty.
-  plans/executors-build-in-worktrees.md.
 - `bounded-sweeps` **The planner and the assistant read the specifics
   themselves and hand out only bounded, read-only sweeps.** (Javi, 27
   October) A subagent's summary drops the detail a plan names, and a
@@ -268,12 +226,10 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   answered, a person's call, a short plan or a brief.** (per Anthropic's
   best practices, 27 October; the second exit Javi's, 2 November) A diff
   you can describe in a sentence needs no plan; Shape Up keeps a small
-  batch and a big batch apart, each with one way in. The person's call is
-  said in a line, its message drafted only on request, as
-  `group-message`. plans/messages-for-people-only-on-request.md.
-  - ~~The assistant ends every topic in one of four exits: answered, a
-    message, a short plan or a brief.~~ (per Anthropic's best practices,
-    27 October)
+  batch and a big batch apart, each with one way in. The person's call
+  is said in a line, its message drafted only on request, as
+  `group-message`. An idea is asked about first (`idea-asked-first`),
+  and may end there as an issue or not yet.
 - `idea-asked-first` **An idea is asked about before anything is
   written: an issue, a brief or not yet.** (Javi, 4 November) Ideas went
   from a sentence in the chat to a built draft pull request before he had
@@ -281,151 +237,111 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   puts the friction where the idea is, and a fix, which has nothing to
   sit with, asks nothing. The issue is offered only with `land:
   pull-request`, since issues need pull requests.
-  plans/ask-before-briefing.md,
-  plans/related-plans-share-a-pull-request-follow-up-6.md.
 - `one-chat` **The owner talks to one assistant chat; planners and
   executors work behind it, never ask him and never report to him, and
-  are in no list of his.** (Javi, 24 November) He had to know which chat did
-  what, and a planner with everything read sent him to open another
-  chat, which he could not. Roo Code's orchestrator hands work to its
-  other modes and takes back their summaries, VS Code's plan agent
-  hands off to the implementing one, and Aider's editor model is never
-  addressed: the roles are machinery behind one conversation, and the
-  separate contexts stay (`plan-then-build`). A worker's start alerted
-  his phone for as long as its chat was in the Claude app's list, and he
-  does not need to know one started; a stuck chat is looked at through
-  the assistant, which reads its conversation for him. The assistant
+  are in no list of his.** (Javi, 24 November) With several chats to
+  talk to he had to know which did what, and a planner with everything
+  read sent him to open another chat, which he could not. Roo Code's
+  orchestrator hands work to its other modes and takes back their
+  summaries, VS Code's plan agent hands off to the implementing one, and
+  Aider's editor model is never addressed: the roles are machinery
+  behind one conversation, and the separate contexts stay
+  (`plan-then-build`). A worker in the Claude app's list alerts his
+  phone at its start, and he does not need to know one started; a stuck
+  chat is looked at through the assistant, which reads its conversation
+  for him. The workers keep nothing that was for him (a task list, files
+  sent, a message written to be read): what one makes for him to see is
+  kept beside its plan and the assistant brings it up. The assistant
   speaks up for a question, a failure and each plan built; a decision
-  taken waits for the summary (`asked-only-when-costly`, 24 December). One chat that takes everything
-  fills within a day, and he chose to keep it where it is, compacted. A
-  scheduled `/compact` reached a background chat as a plain message, so
-  until 28 November a chat past its ceiling wrote a hand-over file and a
-  fresh chat took over once it was quiet ten minutes. In one project that
-  never happened: the chat wrote the file before the hook asked, so no
-  timer was armed; each stop moved the timer ten minutes on while other
-  chats wrote every few; his own message cancelled it; and the chat, at
-  343k a day later, kept what it owed as lines of the file. Claude Code's
-  `--autocompact` sets the window at launch (tried 28 November: a
-  background chat compacted mid-turn and at the start of a turn another
-  chat's message began, and its PreCompact hook's lines were kept), so
-  the chat is compacted where it is, its window worked out by
-  `compaction-window`, and no file holds what it owes. A
-  chat with no window is replaced once by a copy of itself, which
-  `claude --bg --resume <id>` with flags starts with the conversation
-  kept; the flag is left out only for a Claude Code that reads as older,
-  from `~/.local/bin/claude` when the launch runs it, else from `claude
-  --version`. A chat opened before then runs the hooks it started with,
-  which cleared a mark in its state at his prompt and killed the timer
-  there at every stop, as the hand-over had been held off; so the copy's
-  mark and timer are a file of the queue's own,
-  `.claude/assistant.copy.json`, which no older hook writes, and a
-  planner's or an executor's prompt arms the copy too, so an old chat is
-  reached within minutes. Which chat was the one was read from the rows'
-  order, which a restarted chat changes: the queue records the chat it
-  started last, and any other of the name takes no new work, as a
-  terminating endpoint takes no new traffic, names the open chat by the
-  short id his list and `plans` share, since one opened by hand may be
-  newer, and is stopped once idle. While work runs it is kept warm: a
+  taken waits for the summary (`asked-only-when-costly`). One chat that
+  takes everything fills within a day, and he chose to keep it where it
+  is, compacted. Claude Code's `--autocompact` sets the window at launch
+  (tried 28 November: a background chat compacted mid-turn and at the
+  start of a turn another chat's message began, and its PreCompact
+  hook's lines were kept), its window worked out by `compaction-window`,
+  and no file holds what the chat owes: a scheduled `/compact` reaches a
+  background chat as a plain message, and a hand-over file with a fresh
+  chat, taking over after ten quiet minutes, never happened in one
+  project, where each stop and each message of his put the timer off and
+  the chat stood at 343k a day later. A chat with no window is replaced
+  once by a copy of itself, which `claude --bg --resume <id>` with flags
+  starts with the conversation kept; the flag is left out only for a
+  Claude Code that reads as older, from `~/.local/bin/claude` when the
+  launch runs it, else from `claude --version`. The copy's mark and
+  timer are a file of the queue's own, `.claude/assistant.copy.json`,
+  which no older hook writes: a chat runs the hooks it started with, and
+  an old one's clear a mark in its state at his prompt and kill the
+  timer there at every stop. A planner's or an executor's prompt arms
+  the copy too, so an old chat is reached within minutes. The queue
+  records which chat is the open one, since the rows' order changes when
+  a chat restarts, and the record follows him (Javi, 20 December): it
+  names the chat the queue started last or the chat of the name he wrote
+  in, whichever is later. At his prompt in another chat of the name, the
+  chat that was open is stopped when the queue started it, and the new
+  one is told which chat it replaced and what was last said there, as a
+  chat that replaces a cold one is (`cold-takes-fresh`). In one project
+  a chat he opened by hand and talked to all day stood beside the one on
+  record, which asked him a planner's question in a dialog he never saw,
+  with some fifteen `Built:` messages and seven failed check runs behind
+  it for four hours (`question-moves-on`). Slack sends a notification to
+  the device a person is active on, and to the phone only once the
+  desktop is idle, so the messages follow the person; sending him back
+  to the older chat sent him to one that might be cold, and put his own
+  words to him a second time as passed on. Any other chat of the name,
+  background or opened by hand, takes no new work, as a terminating
+  endpoint takes no new traffic: it sends a worker's message on to the
+  open chat, named by the short id his list and `plans` share, and one
+  the queue started is stopped once idle. A start names the record's
+  chat alone while it has a process, never another picked by its name
+  alone (Javi). Claude Code lists a chat opened by hand as
+  `interactive`, so both kinds are read. A chat runs the hooks it
+  started with, so the record follows him only into chats opened since
+  the queue does this. While work runs the open chat is kept warm: a
   turn that reads the cache renews its hour for about a fortieth of what
-  the first turn of a cold chat costs (`context-cost`).
-  The workers keep nothing that was for him (a task list, files sent, a
-  message written to be read): what one makes for him to see is kept
-  beside its plan and the assistant brings it up. Three chats of the
-  name were once live for hours: the takeover's timer tried once and
-  gave up while a question stood, a second chat was opened while `claude
-  agents` could not be read, and the old one, never stopped, kept the
-  webhook's notes. So the replacement is tried until the old chat is
-  stopped, with nothing started beside another open chat, quiet read
-  from the process's own status, and none is opened on a list that
-  cannot be read. A takeover that stopped the old chat first left him
-  with none when the fresh one's launch failed, and the launch was
-  confirmed by the stopped chat's own row, which stays listed under the
-  name for weeks. So the copy is started first, confirmed by a session
-  not listed before, and the old one is stopped once it is, as a rolling
-  update brings the new copy up before it takes the old one down; and a
-  chat with no process is not open, since it takes no message: one is
-  opened beside its row. Two chats to be replaced at once each counted
-  the other as open, so neither was; one on its way out is not open to a
-  copy's start, and one copy replaces both; with the mark one file, one
-  chat is marked at a time. A stopped row beside the live chat made its
-  name shared, so a note waited; only rows with a process share it.
-  plans/one-assistant-chat.md, plans/quiet-worker-starts.md,
-  plans/prs-close-their-issues.md, plans/one-assistant-after-handover.md,
-  plans/assistant-takeover-never-leaves-none.md,
-  plans/assistant-chat-counts-live-rows.md,
-  plans/assistant-handover-that-happens.md,
-  plans/assistant-handover-that-happens-follow-up.md.
-  On 20 December one project had two live chats of the name: the one
-  the queue started at 03:50, which its record named, and one he opened
-  by hand at 17:25 and talked to all day. Claude Code lists a chat
-  opened by hand as `interactive`, and only a background chat was told
-  another was open, so the senders were named first one chat and then
-  the other: a start left the record's chat out while it was cold and
-  named the next live chat of the name. At 19:04 the record's chat
-  asked him a planner's question in the dialog, which he never saw, and
-  some fifteen `Built:` messages and seven failed check runs waited
-  behind it for four hours (`question-moves-on`). So the record follows
-  him (Javi, 20 December): a chat of the name he writes in becomes the
-  open chat at that prompt, the chat that was open is stopped when the
-  queue started it, and the new one is told which chat it replaced and
-  what was last said there, as a chat that replaces a cold one is
-  (`cold-takes-fresh`). Slack sends a notification to the device a
-  person is active on, and to the phone only once the desktop is idle,
-  so the messages follow the person. Telling him in the new chat to go
-  back to the older one sent him to a chat that might be cold and put
-  his own words to him a second time as passed on. Any other chat of
-  the name, background or opened by hand, sends a worker's message on
-  to the open chat; a start names the record's chat alone while it has
-  a process, never another picked by its name alone (Javi). A chat
-  opened before this change runs the hooks it started with, so the
-  record follows him only into chats opened after the update.
-  plans/hand-opened-assistant-is-heard.md.
-  - ~~One he writes in passes his words to the open chat and tells him
-    which chat to use.~~ (Javi, 24 November)
-  - ~~Planners and executors stay openable, in his chat list.~~
-    (Javi, 24 November)
-  - ~~A chat past its ceiling writes a hand-over file and a fresh chat of
-    the same name takes over once it is quiet.~~ (Javi, 24 November, as
-    the fallback)
+  the first turn of a cold chat costs (`context-cost`). A replacement is
+  tried until the old chat is stopped, with nothing started beside
+  another open chat, quiet read from the process's own status, and none
+  opened on a list that cannot be read, since three chats of the name
+  were once live for hours after a timer that tried once. The copy is
+  started first, confirmed by a session not listed before, and the old
+  one is stopped once it is, as a rolling update brings the new copy up
+  before it takes the old one down: stopping the old chat first left him
+  with none when the launch failed, and the stopped chat's own row stays
+  listed under the name for weeks. A chat with no process is not open,
+  since it takes no message: one is opened beside its row, and only rows
+  with a process share a name. Two chats to be replaced at once would
+  each count the other as open, and neither would be replaced: one on
+  its way out is not open to a copy's start, and one copy replaces both;
+  the mark being one file, one chat is marked at a time.
 - `new-topic-to-assistant` **Every new topic starts in the assistant's
-  chat, and what he writes in a worker's chat is passed there.** (Javi, 24 November, `one-chat`) A planner's chat holds the plans
-  it wrote until an executor takes them; a new topic there would mix two
-  plans in one context. plans/agents-pass-messages-directly.md,
-  plans/one-assistant-chat.md.
-  - ~~A planner sends a new topic to the assistant as `New topic from
-    <owner>`.~~ (Javi, 24 November) Every word of his in a worker's chat
-    goes as `From <owner>:` (`one-chat`).
+  chat, and what he writes in a worker's chat is passed there.** (Javi,
+  24 November, `one-chat`) A planner's chat holds the plans it wrote
+  until an executor takes them; a new topic there would mix two plans in
+  one context. How his words in a worker's chat are passed on is told in
+  `handed-to-the-assistant`. It replaced a planner's sending a new topic
+  on as `New topic from <owner>`.
 - `chat-that-heard-it` **The assistant writes what he asks, and the
-  agents pass the rest.** (Javi, 24 November, `one-chat`)
-  What he wanted gone was the copying between chats; a peer's message is
-  never the user's consent (Claude Code's own rule), so his words passed
-  on from a worker's chat are put to him once in the assistant's. A
-  change he asks the assistant for, to a plan a planner holds, is his
-  word in the one chat he speaks in, and the planner writes it with no
-  second question. A person's comment on a plan's issue goes to its
-  planner by the same message, under the commenter's name
-  (`comment-answered`). plans/agents-pass-messages-directly.md,
-  plans/one-assistant-chat.md, plans/issue-comments-reach-assistant.md.
-  - ~~The chat he said it in writes it, and a change relayed to a planner
-    is confirmed in the planner's chat.~~ (Javi, 24 November) He speaks
-    in one chat (`one-chat`).
+  agents pass the rest.** (Javi, 24 November, `one-chat`) What he wanted
+  gone was the copying between chats; a peer's message is never the
+  user's consent (Claude Code's own rule), so his words passed on from a
+  worker's chat are put to him once in the assistant's. A change he asks
+  the assistant for, to a plan a planner holds, is his word in the one
+  chat he speaks in, and the planner writes it with no second question.
+  A person's comment on a plan's issue goes to its planner by the same
+  message, under the commenter's name (`comment-answered`). It replaced
+  a rule by which the chat Javi spoke in wrote what he asked for, and a
+  change relayed to a planner was confirmed in the planner's chat.
 - `handed-to-the-assistant` **Every worker's message for the owner goes
   to this project's assistant chat on this machine, the one `plans start
-  --agent assistant` names, opened when there is none or the open one
-  is cold: a planner's question and plan, every built plan, his words
+  --agent assistant` names, opened when there is none or the open one is
+  cold: a planner's question and plan, every built plan, his words
   passed on.** (Javi, 24 November, `one-chat`; the cold chat, 12
-  December, `cold-takes-fresh`) Four
-  follow-ups and several decisions went into a final message nobody
-  acted on once the to-do page was gone; now no worker's final message
-  is written for him. plans/agents-pass-messages-directly.md,
-  plans/executor-never-waits.md, plans/one-assistant-chat.md,
-  plans/assistant-cold-takes-fresh.md.
-  - ~~Every worker's message for the owner goes to this project's
-    assistant chat on this machine, opened when there is none.~~ (Javi,
-    24 November)
-  - ~~Only a plan with items or a decision taken goes, as `Follow-ups
-    ready: <path>.`~~ (Javi, 24 November) Every built plan goes, as
-    `Built: <path>.`, since the assistant tells him each (`one-chat`).
+  December, `cold-takes-fresh`) Four follow-ups and several decisions
+  went into a final message nobody acted on once the to-do page was
+  gone; now no worker's final message is written for him. His words in a
+  worker's chat, every one of them, are passed on as `From <owner>:`. It
+  replaced a rule by which a built plan was sent only when it had items
+  or a decision taken, as `Follow-ups ready: <path>.`
 - `asked-only-when-costly` **The assistant and a planner take by its
   recommended option any decision a short plan could undo, and ask the
   owner only what is costly to undo or his alone; what is taken is
@@ -442,7 +358,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   the list comes after, and is shown because in small details he
   sometimes chose otherwise. Three topics went round the result review
   and brought 6, 7 and 7 questions, so a follow-up of details has none.
-  plans/small-details-decided.md.
 - `asked-in-plain-words` **A question to the owner is written for a
   reader on a phone with none of the chat in front of him.** (Javi, 28
   October) Apple's alerts (a title that says what it is about, buttons
@@ -450,7 +365,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   question pages and clear language; Anthropic's note that the dialog may
   be all that is on the screen. A choice named by its place sent him back
   to a chat he did not have (Javi, 25 November).
-  plans/owner-questions-plain-and-once.md, plans/owner-requests-nov-25.md.
 
 ## The project file
 
@@ -465,7 +379,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   them by one line. A talk is this form with a project file (`mcp`,
   `inherits`, `tools`, `catalogue`, no `branch`), opened by `plans chat`,
   its slide steps a skill of its own workspace (Javi, 27 October).
-  plans/sizes-and-decisions.md, plans/sizes-and-decisions-follow-up.md.
 - `chats-open-as-the-agent` **A project's chats open as its agent, set
   in the project's own local settings, never by the plugin.** (per
   Claude Code's changelog, 2.1.323, 14 November) Claude Code deprecated
@@ -476,18 +389,13 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   whether a person has the plugin is theirs, a tracked file changed at
   a session's start would dirty the checkout, and Claude Code gives
   that file to one person's overrides for one project.
-  plans/agent-set-by-the-project.md.
-- `land-by-pull-request` **With `land: pull-request`, a plan lands by its
-  `Lands` line: a topic's pull request, the day's fixes or straight to
-  the branch.** (Javi, 30 October) A pull request per topic, opened once
-  nothing more of the topic is queued; the fixes, what the owner need
-  not judge alone, one pull request a day; one wanted at once straight
-  to the branch. plans/land-by-pull-request.md,
-  plans/pull-requests-by-topic.md, plans/topic-opens-when-nothing-waits.md,
-  plans/topic-first-pull-request-five.md,
-  plans/decision-no-longer-makes-a-topic.md.
-  - ~~One pull request per plan.~~ (Javi, 28 October; made nine in a
-    day)
+- `land-by-pull-request` **With `land: pull-request`, a plan lands by
+  its `Lands` line: a topic's pull request, the day's fixes or straight
+  to the branch.** (Javi, 30 October) A pull request per topic, opened
+  once nothing more of the topic is queued; the fixes, what the owner
+  need not judge alone, one pull request a day; one wanted at once
+  straight to the branch. It replaced one pull request per plan, which
+  made nine in a day.
 - `topic-landing` **A topic's plans are built on one branch, pushed after
   each, and its pull request opens by itself once a plan of it is built
   and no other plan of it is queued.** (Javi, 28 November) In the project
@@ -535,28 +443,13 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   said by the draft, as GitHub's draft pull requests, GitLab's
   `merge_request.create` push option and Gerrit's work in progress open the request at the push. A
   plan with no `Lands` line is a topic of its own, so
-  nothing lands unread by omission. plans/pull-requests-by-topic.md,
-  plans/topic-opens-when-nothing-waits.md,
-  plans/topic-first-pull-request-five.md,
-  plans/stacked-topic-recovery-compares-parent.md,
-  plans/stacked-branch-merge-base-fallback.md,
-  plans/stacked-base-edge-cases.md, plans/stacked-merged-parent-gaps.md,
-  plans/fewer-pull-requests-no-closes-lines.md.
-  - ~~A topic's plans are built on one branch, pushed after each, and its
-    pull request opens by itself once a plan of it is built and no other
-    plan of it is queued, or once it holds five plans.~~ (Javi, 27
-    November; retired 28 November, the limit it rested on being gone)
-  - ~~A topic's plans are built on one branch, pushed after each, and its
-    pull request opens with the first plan marked ready.~~ (Javi, 30
-    October)
+  nothing lands unread by omission.
 - `joined-pull-request` **A later plan joins an open pull request: the
-  description is written again, its screenshots attached with `gh pr edit
-  --attach`, and nothing is posted.** (Javi, 31 October) The description
-  is what he reads when he reviews it, and a draft asks nothing of anyone
-  else. plans/joined-pull-request-no-comment.md.
-  - ~~A later plan joins an open pull request: the description is
-    written again and one comment says what was added, since GitHub tells
-    the people of a comment and not of a push.~~ (Javi, 28 October)
+  description is written again, its screenshots attached with `gh pr
+  edit --attach`, and nothing is posted.** (Javi, 31 October) The
+  description is what he reads when he reviews it, and a draft asks
+  nothing of anyone else. It replaced a comment saying what was added,
+  posted because GitHub tells people of a comment and not of a push.
 - `fix-landing` **A plan lands in the day's fixes pull request unless a
   pull request or a topic takes it, or the owner will foreseeably want
   to look at it alone and give his opinion, or to try it locally,
@@ -578,19 +471,9 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   reads and merges the day's pull request too, each fix listed with its
   picture. A plan with an `Issue` line stays a topic, its issue having
   told the people there of a draft pull request.
-  plans/pull-requests-by-topic.md, plans/topic-opens-when-nothing-waits.md,
-  plans/fewer-pull-requests-no-closes-lines.md,
-  plans/decision-no-longer-makes-a-topic.md.
-  - ~~A fix, a short plan with no decision, goes into the day's fixes
-    pull request; only a commit that decides something lands as a topic
-    of its own.~~ (Javi, 28 November)
-  - ~~A fix, a short plan with no decision that changes no catalogue or
-    doc rule, goes into the day's fixes pull request.~~ (Javi, 30
-    October)
 - `fix-now-landing` **A fix wanted now, on the owner's word only, is
   pushed straight to the branch and listed in the day's fixes.** (Javi,
   30 October) A fix the site needs today cannot wait for a merge.
-  plans/pull-requests-by-topic.md.
 - `short-description` **The description shows a pull request's main
   changes, five bullets at most, each a bold lead and one plain sentence
   of what a person can now do or see, one screenshot under a bullet only
@@ -610,77 +493,37 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   pull request itself added: Google's CL descriptions guide has the
   description read again before submitting so that it still reflects
   what the change does, so it is written for the pull request as it
-  stands. Five bullets fit one screen with the fold closed. The decisions are in the catalogue, whose diff
-  the pull request shows. A bullet that replaces another person's call
-  names them, is always shown and goes first, past five if need be; a
-  pull request of housekeeping alone lists it; the commits no plan here
-  accounts for stay, as bullets with their author, last under `Other
-  changes`. A section the owner adds anywhere in the body, a topic's or
-  the day's fixes, is kept on every rewrite (Javi). GitHub shows a
-  reference alone in a list item with its title and state ("Autolinked
-  references and URLs"), and an issue linked to it under Development
-  (`closes-its-issues`).
-  plans/short-pull-request-descriptions.md,
-  plans/short-pull-request-descriptions-follow-up.md,
-  plans/pull-requests-small-and-plain.md,
-  plans/pr-description-main-changes.md.
-  - ~~The description is a short list of what changed: a few bullets,
-    each a bold lead and one plain sentence of what a person can now
-    do or see, one screenshot under a bullet only where it shows it,
-    then To try it; the related pull requests, issues and branches in
-    one list, each once; no tiers, dates, struck rules or ids.~~
-    (Javi, 27 November)
-  - ~~The description is a short list of what changed: a few bullets,
-    each a bold lead and one plain sentence of what a person can now do
-    or see, one screenshot under a bullet only where it shows it, then
-    To try it; no tiers, dates, struck rules or ids.~~ (Javi, 8
-    November)
-  - ~~The description is the catalogue's diff: New, Changed and Retired,
-    each entry as the catalogue stores it, a conflict first, each
-    screenshot under its decision, then Also and To try it.~~ (Javi, 31
-    October; replaced 8 November, nobody reading the diff of decisions
-    in a description)
+  stands. Five bullets fit one screen with the fold closed. The
+  decisions are in the catalogue, whose diff the pull request shows. A
+  bullet that replaces another person's call names them, is always shown
+  and goes first, past five if need be; a pull request of housekeeping
+  alone lists it; the commits no plan here accounts for stay, as bullets
+  with their author, last under `Other changes`. A section the owner
+  adds anywhere in the body, a topic's or the day's fixes, is kept on
+  every rewrite (Javi). GitHub shows a reference alone in a list item
+  with its title and state ("Autolinked references and URLs"), and an
+  issue linked to it under Development (`closes-its-issues`). It
+  replaced the catalogue's diff in the description, each entry as the
+  catalogue stores it, which nobody read there.
 - `stack-only-on-use` **A plan that rests on an open draft pull request
   of the queue's own lands in it, however many plans it holds, and one
-  that rests on another person's is stacked on it.** (Javi, 28
-  November) A draft is not done yet, so
-  work that belongs to it goes into it, as he had to ask three times in
-  a day for a stacked pull request to be joined into the draft it built
-  on; the queue never pushes to another person's branch. A fork's pull
-  request is not stacked on, and its commits are not merged in: they are
-  unreviewed, and the queue builds with the container's tokens, as
-  GitHub Actions passes a fork's pull request no secrets; the plan is
-  built on the branch and its "Built" says so. How the rest
-  group is the project's, since grouping is a cost the project carries,
-  not the plugin. For a day a pull request was held to five, after
-  twenty-six plans had landed in one that nobody could read; the limit then
-  stacked a page's removal and a rename on that pull request, and he
-  could not tell why they were not simply in it. What could not be read
-  was the description, which now shows five main changes and folds the
-  rest (`short-description`), so the size of a pull request is no longer
-  a reason to open another. Known limit: no size is read, so one pull
-  request may grow large. plans/stack-only-when-it-depends.md,
-  plans/draft-takes-its-follow-ups.md,
-  plans/related-plans-share-a-pull-request.md,
-  plans/pull-requests-small-and-plain.md,
-  plans/stacked-base-edge-cases.md,
-  plans/fewer-pull-requests-no-closes-lines.md.
-  - ~~A plan that rests on an open draft pull request of the queue's own
-    lands in it while it has room, and one that rests on another
-    person's is stacked on it.~~ (Javi, 27 November)
-  - ~~A pull request takes five plans; the next related plan lands on a
-    topic stacked on it, and only a fix to what it added still lands in
-    it.~~ (Javi, 27 November; retired 28 November)
-  - ~~A plan that rests on an open draft pull request of the queue's own
-    lands in it, and one that rests on another person's is stacked on
-    it.~~ (Javi, 7 November)
-  - ~~A plan that rests on an open draft pull request of the queue's own
-    lands in it; one that rests on a pull request marked ready, or
-    someone else's, is stacked on it; one that only changes the same
-    file is neither.~~ (Javi, 4 November)
-  - ~~A plan that rests on an open pull request (uses what it adds) is
-    stacked on it; one that only changes the same file is not.~~ (Javi,
-    30 October)
+  that rests on another person's is stacked on it.** (Javi, 28 November)
+  A draft is not done yet, so work that belongs to it goes into it: he
+  had to ask three times in a day for a stacked pull request to be
+  joined into the draft it built on. The queue never pushes to another
+  person's branch. A fork's pull request is not stacked on, and its
+  commits are not merged in: they are unreviewed, and the queue builds
+  with the container's tokens, as GitHub Actions passes a fork's pull
+  request no secrets; the plan is built on the branch and its "Built"
+  says so. How the rest group is the project's, since grouping is a cost
+  the project carries, not the plugin. A draft has no limit of plans:
+  one of five, set after twenty-six plans had landed in one that nobody
+  could read, stacked a page's removal and a rename on that pull
+  request, and he could not tell why they were not simply in it. What
+  could not be read was the description, which shows five main changes
+  and folds the rest (`short-description`), so the size of a pull
+  request is no reason to open another. Known limit: no size is read, so
+  one pull request may grow large.
 - `pull-requests-heading` **How plans group into pull requests is the
   project's rule, under `## Pull requests` in its file; the plugin
   suggests one at setup and holds none.** (Javi, 28 November) Grouping is
@@ -688,12 +531,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   more run of its suites, so the project says it; Gerrit's
   submit-whole-topic is a server setting for the same reason. The first
   project to say it chose that related plans share one pull request.
-  plans/related-plans-share-a-pull-request.md,
-  plans/pull-requests-small-and-plain.md,
-  plans/fewer-pull-requests-no-closes-lines.md.
-  - ~~How plans group into pull requests is the project's rule, under
-    `## Pull requests` in its file; the plugin suggests one at setup and
-    holds only how many plans one takes.~~ (Javi, 27 November)
 - `pull-request-title` **A pull request's title is one sentence saying
   what the whole pull request does now, written again when a plan adds
   what it does not cover; a person's title stays.** (Javi, 27 November)
@@ -703,9 +540,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   that stands alone in the history, and the description is read again
   before submitting, since a change can alter much in review. The queue
   knows its own title by the `Title:` line of "Built", as it knows the
-  owner's paragraphs in the body. plans/pull-requests-small-and-plain.md.
-  - ~~The topic's first plan titles its pull request, and a join leaves
-    the title as it is.~~ (Javi, 26 November)
+  owner's paragraphs in the body.
 - `merge-never-force` **A branch is brought up to date by merging, never
   force-pushed.** (Javi, 29 October) Merge, never force, which a project
   may enforce in its settings; a squash merge keeps the merge commit off
@@ -724,8 +559,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   base a rebase of the stack takes, by `git merge-tree --merge-base`:
   git's own base is older than the parent's files, and a file the parent
   added and the topic renamed came back beside its new name with no
-  conflict. plans/refresh-by-merge.md, plans/stacked-base-edge-cases.md,
-  plans/stacked-merged-parent-gaps.md.
+  conflict.
 - `refresh-only-your-own` **The executor refreshes only the queue's own
   pull requests, those its plans name as their own, with the checks
   alone.** (Javi, 3
@@ -733,9 +567,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   one no longer tells them apart, and the checkout's plans name the
   queue's own; another person's pull request is refreshed by their own
   executor, and the suites run in the pull request's CI on the push.
-  plans/refresh-only-your-own.md, plans/plans-as-github-issues.md.
-  - ~~The executor refreshes only its own person's pull requests, with
-    the checks alone.~~ (Javi, 30 October)
 - `merge-refreshes-the-rest` **A merge into a branch refreshes only
   those of the queue's other open pull requests it left conflicting: the
   queue tries each merge, and a conflict reaches the assistant, which
@@ -751,10 +582,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   request behind its base is refreshed. One plan for all; another
   person's is left (`refresh-only-your-own`). Workflow job is not read:
   its run's failure arrives when the run ends, and a rerun needs that.
-  plans/merged-pr-refreshes-the-rest.md, plans/refresh-only-on-conflict.md.
-  - ~~A pull request merged into a branch brings the queue's other open
-    pull requests on it up to date, behind and not only conflicting.~~
-    (Javi, 15 November; the checks ran again with no conflict to settle)
 - `stack-retargeted-on-merge` **The queue moves its own pull requests
   stacked on a merged one to that one's base as soon as it reads the
   merge, opens again one closed as it was moved, and one it could not
@@ -787,8 +614,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   base by then; one reopened and closed again was closed by a person
   and is left; a reopen refused, or a read that failed, is an
   `unretargeted` note.
-  plans/stacked-pr-survives-base-merge.md,
-  plans/stacked-pr-closed-after-retarget.md.
 - `draft-until-reviewed` **A topic's pull request opens as a draft and
   stays one until its owner has reviewed it himself; once he marks it
   ready, it stays ready when work is added to it.** (Javi, 15 November,
@@ -799,18 +624,13 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   ready, a joining plan's push runs its checks again and the merge stays
   his, so making it a draft again only had him press Ready for review
   once more, three times on one pull request in a day; the Stop hook
-  reads a draft's checks as any open pull request's.
-  plans/owner-reviews-before-anyone-else.md,
-  plans/no-agent-marks-ready.md, plans/draft-says-nothing-about-itself.md,
-  plans/ready-stays-ready.md.
-  - ~~A plan that joins a pull request its owner marked ready runs `gh pr
-    ready --undo` before its push.~~ (Javi, 30 October)
-  - ~~A pull request opens ready, never as a draft.~~ (Javi, 28 October)
+  reads a draft's checks as any open pull request's. It replaced a pull
+  request that opened ready, and `gh pr ready --undo` before the push of
+  a plan joining one its owner had marked ready.
 - `mcp-configs` **`mcp` names the MCP configs a chat here needs, which
   every chat the queue starts passes on the command line.** (Javi, 27
   October) The tools then exist in the project's chats and nowhere else,
   and a token in a config stays where the config keeps it.
-  plans/sizes-and-decisions-follow-up.md.
 - `settings-by-agent` **A chat the queue starts gets its agent's own
   settings file on the command line, and a plan that names a connector
   the file turns off lifts it.** (Javi, 3 December) A project's
@@ -826,22 +646,17 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   `.claude/executor.<n>.settings.json`, readable by its owner alone,
   and that path given, never the settings themselves on the command
   line, where `ps` and a dry run would show their values (/code-review).
-  plans/connectors-by-agent.md.
 - `deny-key` **`deny` keeps an agent off a tool the project gives
   another.** (Javi, 27 October) A plugin agent's frontmatter cannot be
   extended from a project, and a settings deny holds for every agent
   alike, so the hook is the one place a per-agent deny can live.
-  plans/deny-key-review-findings.md.
 - `body-headings` **The project file's body headings are the executor's
   steps for this project: Before a build, While working, Before the push,
   After the push, Reading, Products, People, Issues, Pull requests,
   Writing.** (Javi, 27 October, and the Writing heading, 5 December) A
   project's own steps belong in its file, so no agent or script names a
   project's specifics; a project's own examples of good writing are its
-  specifics too. plans/sizes-and-decisions.md,
-  plans/land-by-pull-request.md,
-  plans/related-plans-share-a-pull-request.md,
-  plans/github-writing-short.md.
+  specifics too.
 - `setup-interview` **A project is set up in a short interview,
   `/workflow:setup`, with the defaults of its kind.** (Javi, 27 October)
   A project file written by hand drifted from what the queue reads; the
@@ -852,9 +667,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   owner builds here, and keeps them only so, since issues assume pull
   requests: a run again that ends without pull requests takes out issues
   and the Pull requests heading, and says so. It writes the agent
-  a plain chat opens as. plans/project-setup-interview.md,
-  plans/related-plans-share-a-pull-request.md and its follow-ups 1 to
-  6, plans/agent-set-by-the-project.md.
+  a plain chat opens as.
 - `connectors-off` **A project turns off the claude.ai connectors it does
   not use, whole, in its own settings.** (Javi, 27 October) The account's
   connectors otherwise reach every chat in every project; a project
@@ -862,8 +675,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   names out of a public repository. Whole, by `deniedMcpServers` and the
   server's name as `claude mcp list` prints it, since a
   `permissions.deny` entry left the connector's instructions loaded
-  (the first project's trial, 3 December). plans/setup-scopes-connectors.md,
-  plans/connectors-by-agent.md.
+  (the first project's trial, 3 December).
 - `no-project-file` **A project with no project file is not the
   workflow's: the hooks do nothing there.** (Javi, 27 October) A project
   with hooks of its own keeps them until its file lands.
@@ -887,17 +699,15 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   is counted and said by `plans` for a day, with no word of the
   request, as sshd logs a refused key and tells the client only that it
   was refused.
-  plans/private-project-settings.md.
 - `sibling-projects` **The private file names the projects this one
   sends messages to (`projects`: a checkout's path on this machine, or
   the address of its queue's listener) and the ones its listener takes
   them from (`senders`: each one's public key).** (Javi, 19 December,
   and the private file, 20 December) How a sibling is reached is one
-  person's setup, never the plugin's nor the repository's.
-  plans/cross-project-assistant-opens.md,
-  plans/private-project-settings.md.
-  - ~~The project file names them.~~ (Javi, 19 December; a path on his
-    machine and another project's key were tracked)
+  person's setup, never the plugin's nor the repository's. It replaced
+  the project file's naming them, which put a path on his machine and
+  another project's key in git.
+
 
 ## Decisions
 
@@ -905,12 +715,13 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   bold list item with its tier and date, read there and nowhere else.**
   (Javi, 27 October) What is not there was not decided, as far as the
   next agent can tell; one place to read a tier means one reader for the
-  hook and the lint. An entry is rewritten when its rule
-  changes (Javi, 24 November): in a month the plugin's own catalogue had
-  grown to 61 KB, a quarter of it dated notes telling how each fix was
-  reached, which no agent needs to follow the rule.
-  plans/sizes-and-decisions.md, plans/tier-pattern-and-readme.md,
-  plans/workflow-sweep-docs.md.
+  hook and the lint. An entry is rewritten when its rule changes (Javi,
+  24 November): in a month the plugin's own catalogue had grown to 61
+  KB, a quarter of it dated notes telling how each fix was reached,
+  which no agent needs to follow the rule. An entry names no plan and no
+  commit, and keeps no struck line (Javi, 24 December): of the 206 plans
+  the entries named, 19 could still be opened, a commit names its plan,
+  and this file's history holds every earlier wording.
 - `only-well-formed-opinions` **The catalogue is only for well-formed
   opinions, researched or given by a person; anything not in it is
   assumed to have no reason and is free to change.** (Javi, 30 October)
@@ -918,32 +729,29 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   them the agent's choice, a record of details anyone can see by
   looking; Nygard's and MADR's records are for significant decisions,
   Bezos's two-way doors get a light process, GOV.UK admits a pattern that
-  is useful and unique. plans/log-only-decisions-with-a-reason.md.
+  is useful and unique.
 - `catalogue-inherits` **A catalogue inherits others, farthest first; the
   project's entry of the same id overrides an inherited one and says
   so.** (Javi, 27 October) A workspace's or a talk's rules are written
   once and overridden by id, never copied.
-  plans/sizes-and-decisions-follow-up.md.
-- `tier-says-who` **The tier says who may change a rule.** (as MADR does,
-  27 October) MADR's accepted, superseded and deprecated, in the
+- `tier-says-who` **The tier says who may change a rule.** (as MADR
+  does, 27 October) MADR's accepted, superseded and deprecated, in the
   catalogue's shape: a person's call is theirs, a product or source is
-  replaced only by a better-grounded one, named.
-  plans/sizes-and-decisions.md, plans/every-word-researched.md.
-  - ~~`the agent's choice`, the tier for what nothing covered.~~ (Javi,
-    11 October; retired 30 October, a detail with no well-formed opinion
-    behind it being free and not the catalogue's)
+  replaced only by a better-grounded one, named. It replaced the tier
+  `the agent's choice`, for what nothing covered, retired on 30 October:
+  a detail with no well-formed opinion behind it is free and not the
+  catalogue's.
 - `decision-has-a-name` **A decision has a name; a part has none.**
   (Javi, 30 October) When anyone can have Claude build anything, who
   carries a change out no longer matters; collective code ownership as
   Fowler names it, whose one condition is a discipline the team keeps,
   here the catalogue; MADR's `decision-makers`; GitHub's CODEOWNERS is
-  the model not followed. plans/collaborating-when-claude-writes-the-code.md.
+  the model not followed. Nobody owns a file, a screen or a feature.
 - `anyone-goes-on` **A change one person started is anyone's to go on
   with.** (Javi, 30 October) A plan's reasoning stays on the machine that
   planned it; what reaches another machine is the pull request, whose
   diff carries the catalogue's entries and, once merged, the squash commit
   that `git log -S<id>` finds.
-  plans/collaborating-when-claude-writes-the-code.md.
 - `plans-account-for-commits` **The plans account for the queue's
   commits, by hash.** (Javi, 31 October) Every queue commits as `Claude
   <noreply@anthropic.com>`, one shared account on GitHub, so no reader
@@ -959,9 +767,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   the parent nowhere, so its commits were listed as the topic's. A pull
   request further down the stack needs no line once its own base is the
   branch: GitHub's list of its commits then holds every commit of the
-  one under it that its head held. plans/also-knows-whose-commit.md,
-  plans/also-knows-whose-commit-follow-up.md, plans/also-docs-match-the-rule.md,
-  plans/stacked-parent-recorded.md.
+  one under it that its head held.
 - `string-rests-on-source` **A string rests on what produced it: an
   entry or house rule, a product looked up, a person, or free.** (Javi,
   29 October) Even simple text goes through the research, so a grounded
@@ -969,20 +775,16 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   decision is researched and recorded. Each string's row gives its kind
   and what shows it, as Polaris's and Primer's lint rules name the
   component to use in place of a raw element, and the plan review checks
-  the diff. plans/every-word-researched.md,
-  plans/question-only-for-a-new-screen.md,
-  plans/catch-inconsistent-ui-at-build.md.
+  the diff.
 - `reason-gone-ask` **A rule whose reason is gone is put to the owner,
   not followed.** (Javi, 27 October) A deleted component or a fixed bug
   leaves a rule that looks binding and is not; only the owner retires it.
-  plans/sizes-and-decisions.md.
 - `recognized-three-places` **A decision is recognized in a plan's
   Decided section, an edit under `ui` and the chat.** (Javi, 27 October)
   No hook can read the chat, so the edit is where a script can speak:
   before an edit under `ui` the edit-time hook shows the entries that
   cover it or, when it draws a control, says that none does and what
   then gets an entry.
-  plans/sizes-and-decisions.md, plans/one-reply-a-turn.md.
 - `found-three-ways` **A decision is found again by the everywhere rules
   loaded always, the edit-time hook and the `design-research` skill.**
   (Javi, 27 October) A rule the agent never sees before the edit is a
@@ -991,30 +793,25 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   once a session, as the rules are; a small model names the catalogue's
   parts an edit touches, since a rule in a file the path and the
   keywords never reach is one the executor breaks, bounded as every loop
-  over model calls is. plans/sizes-and-decisions.md,
-  plans/catalogue-hook-and-audit.md, plans/catch-inconsistent-ui-at-build.md.
+  over model calls is.
 - `said-at-the-edit` **What an agent must hear about the catalogue is
   said at the edit, beside the tool's result, and no check at a turn's
-  end asks for a second reply.** (Javi, 24 December) Each refusal of a
-  stop made the chat write a second message, which the owner scrolled
-  past to find the first. The assistant counted, in one machine's chat
-  logs from November to 24 December, 1,339 refusals: 1,328 answered
-  with words alone, 8 with another edit, 2 with a revert and 1 with a
-  catalogue entry, in about 970,000 characters of second replies.
-  Claude Code adds a hook's `additionalContext` beside the tool's
-  result and shows it as no chat message, and a fault is cheapest to
-  fix where it is written. Only what the edit itself writes is named,
-  so no session is pushed to sort an entry it did not write; the hook
-  that runs before the edit says it, so an edit starts no process
-  more. A build's reviews look for changes outside its plan, and a
-  maker's diff is read by `/code-review`.
-  code.claude.com/docs/en/hooks. plans/one-reply-a-turn.md.
-  - ~~The turn audit asks once per turn why each file was needed and
-    where the decision went.~~ (Javi, 27 October; retired 24 December,
-    its answers being words in a second reply)
-  - ~~The audit's checks are refused once each, and the second stop
-    passes.~~ (Javi, 27 October; retired 24 December, a rule's faults
-    said at the edit in their place)
+  end asks for a second reply.** (Javi, 24 December) It replaced an
+  audit at each turn's end, which refused the stop until the chat said
+  why each file was needed and where the decision went. Each refusal
+  made the chat write a second message, which the owner scrolled past to
+  find the first. The assistant counted, in one machine's chat logs from
+  November to 24 December, 1,339 refusals: 1,328 answered with words
+  alone, 8 with another edit, 2 with a revert and 1 with a catalogue
+  entry, in about 970,000 characters of second replies. Claude Code adds
+  a hook's `additionalContext` beside the tool's result and shows it as
+  no chat message, and a fault is cheapest to fix where it is written.
+  Only what the edit itself writes is named, so no session is pushed to
+  sort an entry it did not write; the hook that runs before the edit
+  says it, so an edit starts no process more. A build's reviews look for
+  changes outside its plan, and a maker's diff is read by
+  `/code-review`. code.claude.com/docs/en/hooks.
+
 
 ## The queue
 
@@ -1039,10 +836,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   mark it: a stuck plan's "Built" is written under them. An executor
   writes its own record under that heading until `plans add` closes it
   (`record-closed-by-add`, 15 December).
-  plans/handed-plan-stays-in-queue.md, plans/dropped-plan-state.md,
-  plans/short-session-id-is-live.md, plans/resumed-plan-is-taken.md,
-  plans/retired-mid-build-hands-over.md,
-  plans/changed-plan-under-build-costs-less.md.
 - `plan-put-first` **A plan or a brief the owner puts first is taken
   next, at the point between two plans, and the mark is a line in its
   file, above its first `## ` section.** (Javi, 13 November) In a
@@ -1061,14 +854,10 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   without its line, since `plans first` keeps the file's times and
   Claude Code's stale-file check does not see its write. A refresh
   plan is put first by the assistant on his standing word.
-  plans/priority-queue.md, plans/put-first-review-fixes.md,
-  plans/put-first-any-header-place.md,
-  plans/merged-pr-refreshes-the-rest.md.
 - `related-line` **In pull request mode, `plans` says what each brief and
   ready plan looks related to, and the author answers with a `Related`
   line.** (Javi, 30 October) GitHub links a `#<n>` and writes a backlink
   on the other pull request, so its people see it where they read.
-  plans/land-by-pull-request.md.
 - `executor-pool` **A queue has as many executors as its project file
   says, one by default; each builds one plan at a time, the
   lowest-numbered free one takes the next, and its Stop hook holds the
@@ -1102,15 +891,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   running). So the read has 30 seconds and a second try, a hook's
   within its own deadline, and a start nobody watches, a timer's or a
   hook's, is deferred ten minutes rather than dropped.
-  plans/parallel-executors.md,
-  plans/cache-aware-queue.md, plans/base-at-building-line.md,
-  plans/executor-over-ceiling-hands-on.md, plans/simpler-agents.md,
-  plans/executor-never-watches-ci.md,
-  plans/usage-reset-starts-every-free.md, plans/agents-read-under-load.md,
-  plans/retired-mid-build-hands-over.md.
-  - ~~One checkout has one executor, and its Stop hook holds the stop
-    on a red run or pull request, then reuses or retires the
-    session.~~ (Javi, 27 October; one checkout held one build)
 - `executors-per-machine` **A machine's plugin option `executors`
   caps the project file's `executors` there: the queue runs the smaller
   of the two, and the project file's number when the option is unset.**
@@ -1124,7 +904,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   raise, since the project file's number is what its owner judged the
   project can take at once. `plans` says the cap on its executors line,
   so a machine running fewer than the file says is never read as a
-  queue stuck. plans/executors-per-machine.md.
+  queue stuck.
 - `plan-waits-on` **A plan waits on the plan it rests on, and on one
   being built that lands where it lands; a file two plans both change
   holds neither, and a plan is claimed before it is taken.** (Javi, 1
@@ -1132,16 +912,16 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   allowed and fourteen plans were ready, yet one executor stayed free:
   each ready plan shared a file with one being built, and in fourteen of
   the fifteen pairs the shared files were prose alone. Where a project
-  lands by pull request the wait bought nothing, since a plan that waited
-  was still built from the project's branch without the first plan's
-  unmerged work, and the two met at the refresh after a merge either
-  way. Git merges by lines, so two changes to one file merge unless they
-  touch the same or neighbouring lines, and two changes to one method
-  predicted a conflict with 58 percent precision in Java projects
-  (Accioly and others, 2018). GitHub's merge queue and bors test the
-  merged result, never each side alone, so the second plan to land
-  settles a conflict from the two plans and runs the checks again. A
-  conflict in what two changes do, which merges cleanly and breaks
+  lands by pull request the wait bought nothing, since a plan that
+  waited was still built from the project's branch without the first
+  plan's unmerged work, and the two met at the refresh after a merge
+  either way. Git merges by lines, so two changes to one file merge
+  unless they touch the same or neighbouring lines, and two changes to
+  one method predicted a conflict with 58 percent precision in Java
+  projects (Accioly and others, 2018). GitHub's merge queue and bors
+  test the merged result, never each side alone, so the second plan to
+  land settles a conflict from the two plans and runs the checks again.
+  A conflict in what two changes do, which merges cleanly and breaks
   (Fowler's semantic conflict), is the author's to judge, written as the
   plan the new one rests on; the queue tells the author, at the write of
   the plan's file, which plans not yet built change a code file it
@@ -1151,125 +931,105 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   a worktree, and git merges their work. git refuses one branch in two
   worktrees. Where a plan lands is its `Lands` topic. A fix lands from a
   branch of its own, so the day's fixes do not hold one another back
-  (`fixes-side-by-side`). Between two plans in hand, each handed
-  over or claimed and neither building by a live session, one goes first
-  and only the other waits on it: never one that itself waits on a plan it
+  (`fixes-side-by-side`). Between two plans in hand, each handed over or
+  claimed and neither building by a live session, one goes first and
+  only the other waits on it: never one that itself waits on a plan it
   rests on, then the one claimed, by whichever session, of two both
-  claimed the one claimed first, then the one put first, else the earlier
-  in the queue's order; the claim first, so a stop that claims a plan and
-  judges it again gives it back when another was claimed before it, and
-  no executor already started on one is refused for a claim taken after.
-  Two each waiting on the other held a topic's plans and
+  claimed the one claimed first, then the one put first, else the
+  earlier in the queue's order; the claim first, so a stop that claims a
+  plan and judges it again gives it back when another was claimed before
+  it, and no executor already started on one is refused for a claim
+  taken after. Two each waiting on the other held a topic's plans and
   spent a fresh executor at every start (27 November), and two plans of
   one topic claimed by two executors started fifteen seconds apart did
   the same that day; one building by a live session is waited on as
   before, and a plan in hand by a ready plan neither claimed nor handed.
   A usage reset's start that starts several executors holds the plans it
   started as claimed from its next start, so it leases at most one plan
-  of a topic. Every path gives the
-  same one: a claim counts for the order whoever holds it, and the
-  session a hook or a start acts for, its own or the one a start
-  replaces, is only never kept from a plan by its own claim; the shell
-  command's check judges the plans as they stood before the command
-  with the sessions unread too, and a plan whose earlier time it does
-  not have keeps its file's time, so a line a command wrote gains no
-  place over one an edit wrote. A plan asking or held from building is
-  never the one that goes first, since a handed plan never asks:
-  `askingIn` reads only ready and planned plans, and a test pins it, so
-  the order needs no rule for one. Known limits, each a wait `plans`
-  says and none a conflict: the order reads no executor, since the
-  hooks judge with no sessions read and every path must give the same
-  plan, so the plan that goes first may wait for its own worktree's
-  executor while a free one could take the other, until that executor
-  is free or the owner puts the other first; and a handed plan that
-  rests on a ready plan of its own topic, or three or more
-  plans that rest on each other in a ring, hold each other, which takes
-  a header changed after its Building line, since the line is refused
-  on a plan that rests on one not built. A start's claim is its
-  session's for the start's span, two minutes, whatever `claude agents`
-  lists: a session is listed a moment before its process starts, half a
-  second to two and a half when measured, and a reader's rows may be
-  older than the claim, so a claim read by its row alone was lost in
-  that moment (27 November: one plan started on twice, thirteen seconds
-  apart, and the two plans of one topic above); as Kubernetes holds the
-  liveness check off a container until its startup probe passes. The
-  claim carries the start's number, which no other start takes within
-  the start's span, since the second start would retire the first's
-  session as one with no process; past it the session is listed in its
-  number, and the claim neither holds the number nor counts its session
-  at work. A start that cannot hand its claim to the session it launched
-  stops it and writes no claim without the guard, its own lapsing with
-  its process; one it cannot stop keeps all it took. A claim keeps its time when its
-  holder takes it again or a start takes it over, as a Lease keeps its
-  `acquireTime` while its `renewTime` moves, and no two claims share a
-  time, so the order of two claims never changes once written; and a
-  start judges its plan again once it holds the claim, as a stop does,
-  on the plans read again, and gives it back when a claim written since
-  its read makes it wait, or when a Building line written meanwhile
-  makes it no longer ready or handed, or handed over, a session a moment
-  old being read as live, since launching on a taken plan spends a
-  session; a usage reset's start then goes on to the next free plan, as
-  it does past a plan or number another start took at that moment,
-  reading that Building line as live in its next starts.
-  Known limits: a chat begun before this runs the copy it began with
-  and does neither until it ends; a session ended within its span holds
-  its plan and number to the span's end; any other start that gives a
-  plan back starts nothing, and the next hook or timer starts on what
-  is free; a plan sent by message to an idle chat is not judged again, its
-  Building line is. A start's claim holds the
-  session it started: its row's id, else the id `claude --bg` printed
-  before `claude agents` lists it, and its name only when neither is
-  read; a name claim is that session's wherever a claim is read, and its
-  refusal shows no name in the id's place. plans/parallel-executors.md,
-  plans/claim-carries-the-launched-id.md,
-  plans/handed-plans-no-mutual-wait.md,
-  plans/handed-plan-asking-not-ahead.md,
-  plans/handed-plans-order-holds-everywhere.md,
-  plans/claimed-plans-no-mutual-wait.md,
-  plans/claims-held-across-starts.md, plans/claims-held-follow-up.md,
-  plans/lapsed-claims-and-handover-text.md,
-  plans/topic-first-pull-request-five.md,
-  plans/shared-docs-dont-block.md, plans/fixes-side-by-side.md.
-  - ~~A plan waits on the plan it rests on, and on one being built that
-    lands where it lands or changes a file it changes.~~ (as Trunk's
-    merge queue does, 24 November; a shared doc held plans that are
-    merged after)
+  of a topic. Every path gives the same one: a claim counts for the
+  order whoever holds it, and the session a hook or a start acts for,
+  its own or the one a start replaces, is only never kept from a plan by
+  its own claim; the shell command's check judges the plans as they
+  stood before the command with the sessions unread too, and a plan
+  whose earlier time it does not have keeps its file's time, so a line a
+  command wrote gains no place over one an edit wrote. A plan asking or
+  held from building is never the one that goes first, since a handed
+  plan never asks: `askingIn` reads only ready and planned plans, and a
+  test pins it, so the order needs no rule for one. Known limits, each a
+  wait `plans` says and none a conflict: the order reads no executor,
+  since the hooks judge with no sessions read and every path must give
+  the same plan, so the plan that goes first may wait for its own
+  worktree's executor while a free one could take the other, until that
+  executor is free or the owner puts the other first; and a handed plan
+  that rests on a ready plan of its own topic, or three or more plans
+  that rest on each other in a ring, hold each other, which takes a
+  header changed after its Building line, since the line is refused on a
+  plan that rests on one not built. A start's claim is its session's for
+  the start's span, two minutes, whatever `claude agents` lists: a
+  session is listed a moment before its process starts, half a second to
+  two and a half when measured, and a reader's rows may be older than
+  the claim, so a claim read by its row alone was lost in that moment
+  (27 November: one plan started on twice, thirteen seconds apart, and
+  the two plans of one topic above); as Kubernetes holds the liveness
+  check off a container until its startup probe passes. The claim
+  carries the start's number, which no other start takes within the
+  start's span, since the second start would retire the first's session
+  as one with no process; past it the session is listed in its number,
+  and the claim neither holds the number nor counts its session at work.
+  A start that cannot hand its claim to the session it launched stops it
+  and writes no claim without the guard, its own lapsing with its
+  process; one it cannot stop keeps all it took. A claim keeps its time
+  when its holder takes it again or a start takes it over, as a Lease
+  keeps its `acquireTime` while its `renewTime` moves, and no two claims
+  share a time, so the order of two claims never changes once written;
+  and a start judges its plan again once it holds the claim, as a stop
+  does, on the plans read again, and gives it back when a claim written
+  since its read makes it wait, or when a Building line written
+  meanwhile makes it no longer ready or handed, or handed over, a
+  session a moment old being read as live, since launching on a taken
+  plan spends a session; a usage reset's start then goes on to the next
+  free plan, as it does past a plan or number another start took at that
+  moment, reading that Building line as live in its next starts. Known
+  limits: a chat runs the copy of the queue it began with, so one older
+  than this order does neither until it ends; a session ended within its
+  span holds its plan and number to the span's end; any other start that
+  gives a plan back starts nothing, and the next hook or timer starts on
+  what is free; a plan sent by message to an idle chat is not judged
+  again, its Building line is. A start's claim holds the session it
+  started: its row's id, else the id `claude --bg` printed before
+  `claude agents` lists it, and its name only when neither is read; a
+  name claim is that session's wherever a claim is read, and its refusal
+  shows no name in the id's place.
 - `push-not-waited-on` **The executor runs the checks once, before the
-  push, and waits on no pull request's run of them; a failed run
-  reaches the assistant by the webhook.** (Javi, 14 November) The pull
-  request's run repeated what "Before the push" had just run, four
-  minutes a plan in the project that asked; GitHub tells a person of
-  the runs they set off and lets them hear of the failed ones only. The
-  assistant reruns once what the diff does not explain, since a hosted
-  runner fails on its own some days, and refreshes a pull request
-  behind its base whose rerun fails too. What CI alone can do is the
-  project's `run`. A run is taken whatever set it off and read back by
-  `gh run list`, which needs the token's Actions read alone: in the
-  project that asked, the token could not read a pull request's checks.
-  A cancelled check is no failure: it was superseded or stopped by a
-  person (17 of that project's last 100 runs); one that needs action
-  waits on a person, and only GitHub marks one stale. A check by another service, which no Actions
-  event carries, is named by the Stop hook also while a webhook
+  push, and waits on no pull request's run of them; a failed run reaches
+  the assistant by the webhook.** (Javi, 14 November) The pull request's
+  run repeated what "Before the push" had just run, four minutes a plan
+  in the project that asked; GitHub tells a person of the runs they set
+  off and lets them hear of the failed ones only. The assistant reruns
+  once what the diff does not explain, since a hosted runner fails on
+  its own some days, and refreshes a pull request behind its base whose
+  rerun fails too. What CI alone can do is the project's `run`. A run is
+  taken whatever set it off and read back by `gh run list`, which needs
+  the token's Actions read alone: in the project that asked, the token
+  could not read a pull request's checks. A cancelled check is no
+  failure: it was superseded or stopped by a person (17 of that
+  project's last 100 runs); one that needs action waits on a person, and
+  only GitHub marks one stale. A check by another service, which no
+  Actions event carries, is named by the Stop hook also while a webhook
   listens, since GitHub notifies of Actions runs alone. An app
   registered before its line named Actions and Workflow run sent no
   failed run, so the listener asks GitHub what the app's registration
-  and installation have, tells the owner once what to add or accept,
-  as `gh` names a missing scope, and reads failed runs every five
-  minutes meanwhile, that project's checks taking about four. The Stop
-  hook reads checks with the person's token, then the app's when GitHub
-  refuses it, since an app registered by the plugin's line has no
-  Checks and the handbook's token does; refused by both, `plans` says
-  so. Where the checks run a suite whole the local run is of the
-  touched tests only: in a project whose checks ran every unit test in
-  eight minutes, four executors also ran them all before each push,
-  and 43 of 49 builds reported timeouts in files they had not changed.
-  plans/executor-never-watches-ci.md,
-  plans/failed-runs-the-webhook-misses.md,
-  plans/app-old-registration-said.md, plans/checks-read-with-the-app.md,
-  plans/merged-pr-refreshes-the-rest.md,
-  plans/resources-and-time-to-done.md.
-  - ~~The checks are watched after every push and fixed before the
-    next plan.~~ (Javi, 28 October)
+  and installation have, tells the owner once what to add or accept, as
+  `gh` names a missing scope, and reads failed runs every five minutes
+  meanwhile, that project's checks taking about four. The Stop hook
+  reads checks with the person's token, then the app's when GitHub
+  refuses it, since an app registered by the plugin's line has no Checks
+  and the handbook's token does; refused by both, `plans` says so. Where
+  the checks run a suite whole the local run is of the touched tests
+  only: in a project whose checks ran every unit test in eight minutes,
+  four executors also ran them all before each push, and 43 of 49 builds
+  reported timeouts in files they had not changed. It replaced watching
+  the checks after every push and fixing them before the next plan.
 - `record-closed-by-add` **A plan is its executor's until `plans add`
   closes its record: the record is written as a draft, with the
   Building line standing, and `plans add` makes it "Built" once it holds
@@ -1292,8 +1052,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   `rebase-merge` or `rebase-apply`, as git's own prompt tests; a
   `REBASE_HEAD` left behind is none) a plan git keeps is staged as it
   reads, and `plans add` says its record is still to be closed.
-  plans/executor-retired-before-deploy-check.md,
-  plans/planner-finishes-its-hand-off.md.
 - `plans-reach-an-executor` **A free plan never waits while an executor
   is free: a plan named to a session that stops without taking it goes
   to a fresh executor, `plans start` gives the next to the
@@ -1313,9 +1071,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   hand-over written onto the plan as it reads then, never over an edit
   made since the start read it. A plan
   handed over too often goes to the assistant, the owner not asked
-  (`executor-never-waits`). plans/executor-takes-next-ready-plan.md,
-  plans/put-first-review-fixes.md, plans/executor-never-waits.md,
-  plans/parallel-executors.md, plans/lapsed-claims-and-handover-text.md.
+  (`executor-never-waits`).
 - `starts-bounded` **Starts are bounded, as every loop over model calls
   is.** (Javi, 27 October) A queue that starts sessions on its own must
   not spend the subscription's window or loop on a session that dies. At
@@ -1330,10 +1086,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   start limit refuses. An assistant's progress counts a note from
   GitHub it handled, since answering a comment writes no plan; the loop
   guard and the quick death count no executor at work in another
-  number. plans/queue-faults-carried-over.md,
-  plans/loop-guard-counts-failures.md, plans/parallel-executors.md.
-  - ~~A tripwire at twenty-four starts of a kind a day.~~ (Javi, 27
-    October)
+  number.
 - `daily-prompt` **A prompt the project file names is given to the
   assistant chat once a day by the queue, and a missed day is made up
   once.** (Javi, 29 November) He wanted a project's problem reports
@@ -1348,7 +1101,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   chat, or five failed launches of one, and none more before the next
   day's time; a refused or deferred start makes no call and is not
   counted (/code-review, checked with Workflow Planner 70, which
-  agreed). plans/daily-prompt-for-the-assistant.md.
+  agreed).
 - `label-prompt` **When one of the repository's own GitHub Actions
   workflows opens an issue carrying a label the project file names, or
   comments on an open one, the assistant is given the prompt named for
@@ -1378,7 +1131,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   issue, writing as `github-actions[bot]`, prompts the assistant again
   each time it answers. The note's heading holds the issue's number
   alone, the title being the workflow's words too (/code-review, Codex).
-  plans/bot-issue-prompts-assistant.md.
 - `report-prompt` **When a file the project file's `reports` key names
   is written or rewritten, the queue tells the open assistant chat
   within five minutes, and the assistant does the key's prompt.** (Javi,
@@ -1404,41 +1156,34 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   look passes over `.git` and `node_modules`, as nodemon does. Known
   limits: a path with a space in it is never told, since the message's
   first line is read up to a space; one prompt a project.
-  plans/report-wakes-assistant.md.
-- `session-names` **Only the assistant's chat is a Remote Control
-  chat, of one name, `<Project> Assistant`; a planner or an executor
-  is a background chat named after the project and the machine, and
-  started without Remote Control.** (Javi, 24 November, `one-chat`)
-  The Claude app alerts for each chat that joins its list, and he
-  asked not to be told that a worker started. A chat started with
-  `--bg` alone registers nothing with the app, and `claude agents`
-  and the other chats on the machine still reach it by its name
-  (tried in Claude Code 2.1.331, where his phone alerted for the two
-  test chats in the list and not for the one outside it); no two
-  sessions on any machine share a name. A start holds its name beside
-  the starts log from its numbering until it is logged, so two starts
-  at one moment, in one checkout or two, a planner's as an
-  executor's, number apart. It waits for the names' guard past the ten
-  seconds at which a crashed holder's is removed; only a names file
-  that cannot be written leaves a start with an unheld name, a known
-  limit. A start whose launch fails keeps its name for two minutes
-  from its numbering, since its session may still come up under it;
-  one that comes up later still, and is not yet listed when the next
+- `session-names` **Only the assistant's chat is a Remote Control chat,
+  of one name, `<Project> Assistant`; a planner or an executor is a
+  background chat named after the project and the machine, and started
+  without Remote Control.** (Javi, 24 November, `one-chat`) The Claude
+  app alerts for each chat that joins its list, and he asked not to be
+  told that a worker started. A chat started with `--bg` alone registers
+  nothing with the app, and `claude agents` and the other chats on the
+  machine still reach it by its name (tried in Claude Code 2.1.331,
+  where his phone alerted for the two test chats in the list and not for
+  the one outside it); no two sessions on any machine share a name. A
+  start holds its name beside the starts log from its numbering until it
+  is logged, so two starts at one moment, in one checkout or two, a
+  planner's as an executor's, number apart. It waits for the names'
+  guard past the ten seconds at which a crashed holder's is removed;
+  only a names file that cannot be written leaves a start with an unheld
+  name, a known limit. A start whose launch fails keeps its name for two
+  minutes from its numbering, since its session may still come up under
+  it; one that comes up later still, and is not yet listed when the next
   start numbers, could share its name, a known limit. A chat runs its
   hooks and timers from the copy it began with, so a start by one begun
   before the names were held holds none: a start beside it that finds
   its name on another session, in any checkout, within its ten seconds
   stops its own session and says so, and a confirmed start claims its
   plan for the row of its own id; a session listed later than that
-  shares the name until one is ended, a known limit. The assistant is his one chat, so
-  it has no number. GitHub Actions tells a person that a run
-  of theirs ended, never that it started.
-  plans/session-names-across-machines.md, plans/one-assistant-chat.md,
-  plans/quiet-worker-starts.md, plans/overlapping-starts-own-names.md,
-  plans/names-guard-taken.md, plans/late-session-keeps-its-name.md,
-  plans/duplicate-executor-name-seen.md, plans/claim-goes-to-own-row.md.
-  - ~~Every session the queue starts is a Remote Control chat.~~
-    (Javi, 24 November)
+  shares the name until one is ended, a known limit. The assistant is
+  his one chat, so it has no number. GitHub Actions tells a person that
+  a run of theirs ended, never that it started. It replaced every
+  session the queue starts being a Remote Control chat.
 - `chat-filed-by-origin` **The Claude app files the assistant's chat
   under the folder of the repository Claude Code reads from the
   checkout's `origin`, and under "No folder" when it reads none.**
@@ -1461,13 +1206,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plugin changes no project's remote, so the fix is the project's. A
   check of the origin in `plans` was left out: it would copy a test
   inside Claude Code and go stale with it.
-  plans/workers-folder-in-remote-control.md, a project's
-  plans/assistant-chat-under-its-folder.md.
 - `chat-ends-after-an-hour` **A finished chat ends an hour after it goes
   quiet.** (Javi, 27 October) The cache lives an hour; Claude Code's own
   supervisor stops a done background session on its own clock, about an
   hour by its docs and eight by this machine's log, so idle chats
-  lingered. plans/idle-chats-end.md.
+  lingered.
 - `end-now` **`plans end <id> --now` ends a named chat whatever it is
   doing, on the owner's word or the assistant's own.** (Javi, 25
   November) A stuck turn or a question no one will
@@ -1477,9 +1220,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   was the owner's word alone from 31 October. An assistant chat he names
   is ended the same way, with nothing started in its place: archiving it
   stopped nothing.
-  plans/end-a-stuck-chat.md, plans/parallel-executors.md,
-  plans/owner-requests-nov-25.md, plans/one-assistant-after-handover.md,
-  plans/changed-plan-under-build-costs-less.md.
 - `changed-under-build` **A change that takes back what a plan builds
   stops its build before the push, by `plans change`, and the plan is
   built again from its first step once the change is written; any
@@ -1500,7 +1240,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   counts as pushed, since a draft names it only some turns later.
   scrum.org/resources/blog/when-cancel-sprint,
   docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency.
-  plans/changed-plan-under-build-costs-less.md.
 - `short-plan-held` **A short plan the assistant writes is held from
   every executor until `plans start` names it.** (Javi, 19 December)
   Twice in an hour in one project an executor was started on a short
@@ -1515,61 +1254,52 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   resumed. A hold nobody lifts is a fault the queue check tells after
   thirty minutes (`queue-check`), so no plan is ignored.
   kubernetes.io/docs/concepts/workloads/controllers/job/#suspending-a-job.
-  plans/plan-leased-before-handed-on.md.
 - `hiccups-fixed` **A hiccup of the queue is fixed by whatever works,
   never asked about or reported.** (Javi, 25 November) He was asked
   whether to close an idle executor holding a lease; such faults change
   nothing in the product, and each fix is one the queue can undo.
   Bounded at two tries for one fault, as every loop here is.
-  plans/owner-requests-nov-25.md.
 - `archiving` **Archiving a chat in the Claude app does not stop it.**
   (observed in Claude Code 2.1.113, 27 October) The app is a window into
   the session; the process's exit is what archives the chat.
-  plans/idle-chats-end.md.
 - `waiting-is-an-open-prompt` **A chat waits for the owner only while a
   question or a prompt is open in it.** (Javi, 14 November) `plans`
   called a planner "waiting for input" for 22 hours and the assistant
   relayed a question owed, with none open: Claude Code marks a session
   blocked from the text of its last turn too, "an error only you can
   clear" by its agent view page, here a refused GitHub token. The
-  process's own `status: waiting` is the prompt on screen. Retakes part
-  4 of plans/idle-chats-end.md. plans/waiting-means-a-question.md.
+  process's own `status: waiting` is the prompt on screen.
 - `executors-in-worktrees` **An executor builds in its own worktree,
   made, named and kept by the queue, and the queue's files stay in the
-  checkout.** (Javi, 24 November) One checkout held one build, so
-  every ready plan waited behind the one in hand. Claude Code's own
-  worktree per background session was the 27 October trouble: a new
-  one each session, from the default branch, with a fresh install,
-  left behind. So the queue makes one per executor number with plain
-  git and starts the chat inside it, where Claude Code makes none; as
-  Jenkins keeps a workspace per executor and exports
-  `EXECUTOR_NUMBER`, and as Claude Code's `.worktreeinclude` and
-  linked directories carry what a fresh checkout lacks. The number
-  goes in the worktree's settings `env`, since `claude --bg` hands the
-  chat to a process started before the launch, with the daemon's
-  environment (the plan's trial, 24 November), and a tracked local
-  settings file refuses the start: the worktree would start dirty. A
-  `plans/` kept in git is left out of the worktree by git's sparse
-  checkout, so the link stands where the folder would be and a plan
-  stays one file, the checkout's; `plans add` stages it from there,
-  since git adds nothing through a link, and the checkout's copy wins a
-  conflict. The checkout moves past its own edits as `git switch` does
-  and is never held by a file under `plans/`, which the move leaves as
-  it reads (Javi, 29 November: a project keeps `plans/` in git as the
-  record of what was built). An untracked project file is copied in
-  and kept out of git status like the `plans/` link, so the executor
-  and its hooks read one file at one path; and a repository with a
-  separate git folder, which records nowhere where its checkout is, is
-  read by where the queue puts a worktree. A carried file changed in
-  the checkout is copied again at the executor's next start.
-  plans/executors-build-in-worktrees.md,
-  plans/executors-build-in-worktrees-follow-up.md,
-  plans/tracked-plans-worktrees.md, plans/connectors-by-agent.md.
-  - ~~A background session works in the checkout, one executor
-    holding the lock.~~ (Javi, 27 October; a worktree per session
-    made the queue lose track of what was built where)
-  - ~~A project that tracks `plans/` in git is refused.~~ (Javi, 24
-    November; a project keeps its built plans in git as its record)
+  checkout.** (Javi, 24 November) One checkout held one build, so every
+  ready plan waited behind the one in hand. Claude Code's own worktree
+  per background session was the 27 October trouble: a new one each
+  session, from the default branch, with a fresh install, left behind.
+  So the queue makes one per executor number with plain git and starts
+  the chat inside it, where Claude Code makes none; as Jenkins keeps a
+  workspace per executor and exports `EXECUTOR_NUMBER`, and as Claude
+  Code's `.worktreeinclude` and linked directories carry what a fresh
+  checkout lacks. The number goes in the worktree's settings `env`,
+  since `claude --bg` hands the chat to a process started before the
+  launch, with the daemon's environment (tried 24 November), and a
+  tracked local settings file refuses the start: the worktree would
+  start dirty. A `plans/` kept in git is left out of the worktree by
+  git's sparse checkout, so the link stands where the folder would be
+  and a plan stays one file, the checkout's; `plans add` stages it from
+  there, since git adds nothing through a link, and the checkout's copy
+  wins a conflict. The checkout moves past its own edits as `git switch`
+  does and is never held by a file under `plans/`, which the move leaves
+  as it reads (Javi, 29 November: a project keeps `plans/` in git as the
+  record of what was built). An untracked project file is copied in and
+  kept out of git status like the `plans/` link, so the executor and its
+  hooks read one file at one path; and a repository with a separate git
+  folder, which records nowhere where its checkout is, is read by where
+  the queue puts a worktree. A carried file changed in the checkout is
+  copied again at the executor's next start. It replaced a background
+  session working in the checkout, with one executor holding the lock.
+  It also replaced the queue's refusal of a project that tracks `plans/`
+  in git, dropped because a project keeps its built plans in git as its
+  record.
 - `resource-slots` **A heavy step takes a slot of a named resource,
   and the executor that built a change still runs its checks and
   reviews.** (Javi, 24 November) With each executor running its own
@@ -1587,7 +1317,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   shell's builtins use, with the word named on stderr: a `plans hold`
   step on a copy older than it had printed the usage, exited 0 and
   passed having run nothing.
-  plans/parallel-executors-follow-up.md, plans/unknown-subcommand-fails.md.
 - `machine-slot` **A resource named `machine` is shared by every queue
   on the machine and has one slot, or as many as the machine's plugin
   option `machine_slots` gives; `plans` says the load over twice the
@@ -1624,11 +1353,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   folder and so no slot; where the environment and the settings both
   give a number and they differ, a command run in a chat reads the
   environment's while Claude Code may hand a hook the settings', so a
-  machine sets one of the two. plans/resources-and-time-to-done.md,
-  plans/machine-slots-per-machine.md.
-  - ~~A resource named `machine` has one slot on every machine, whatever
-    its cores.~~ (Javi, 3 December; a desktop of sixteen threads ran one
-    heavy step at a time)
+  machine sets one of the two.
 - `token-review` **The queue prices its own week from the transcripts
   every seven days, with no model call, and tells the assistant only a
   signal newly past its threshold.** (Javi, 3 December) He asked for the
@@ -1643,43 +1368,38 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   that started it, a fifth of that week. The last twelve reviews'
   numbers are kept, so a week is compared with the one before once its
   transcripts are gone. `plans tokens` prints the last review's week and
-  says when it is not the latest: on 17 December it was read as the week
-  after three fixes and was the week before them. Tool names are counted once between two
-  compactions and at their length as read, not as JSON at every
-  announcement, and a fresh chat's first turn, which holds the tools
-  given whole, has its own line. The executors' signal counts commands,
-  a chained shell call by each it runs (Javi, 4 December): 74 percent of
-  an executor's shell calls chain, and a count of tool calls read a full
-  turn as one call; its limit asks what 1.2 asked of tool calls, a tenth
-  fewer turns. An assignment that takes its value from a command counts
-  one, for that command (10 December): an executor finds a line number
-  and prints from it in one call, and the count read that as one
-  command, in 56 of a week's 583 one-command turns. Known limit: a
+  says when it is not the latest, since one was read as the week after
+  three fixes and was the week before them. Tool names are counted once
+  between two compactions and at their length as read, not as JSON at
+  every announcement, and a fresh chat's first turn, which holds the
+  tools given whole, has its own line. None of the eleven limits rests
+  on a trial yet: each is marked not yet tested (`worth-by-trial`), and
+  idle chats and context paid for again are spend no build uses. `plans
+  numbers` shows each limit against every project's weeks
+  (`numbers-compared`). The executors' signal counts commands, a chained
+  shell call by each it runs (Javi, 4 December): 74 percent of an
+  executor's shell calls chain, and a count of tool calls reads a full
+  turn as one call. An assignment that takes its value from a command
+  counts one, for that command: an executor finds a line number and
+  prints from it in one call, as in 56 of a week's 583 one-command
+  turns. A `$(` closes at its own parenthesis; the 74 percent and the 56
+  of 583 were counted while it still hid the rest of its shell call. The
+  limit is 2.8 commands a turn (Javi, 10 December), which asks a tenth
+  fewer turns than the 2.56 of the week of 27 November. Known limit: a
   script in a heredoc counts one command however many edits it makes,
   and the 9 chats after the rule of 4 December made every edit that way,
-  176 scripts with about 570 edits. A `$(` closes at its own
-  parenthesis since the same day; before, it hid the rest of its shell
-  call, so the figures above were counted that way: the week of 3
-  December reads 2.44 counted so, 2.46 with the assignment counted, 2.53
-  with both. The limit was set again from the same week of 27 November,
-  recounted with both (Javi, 10 December): 2.56 commands a turn, not
-  2.40, so the limit is 2.8, a tenth fewer turns as before. None of the
-  eleven limits rests on a trial yet: each is marked not yet tested
-  (`worth-by-trial`), and idle chats and context paid for again are
-  spend no build uses. `plans numbers` shows each limit against every
-  project's weeks (`numbers-compared`). The signal for executors' spend
-  with no build to show (`unbuilt`, `idle` until 18 December, whose kept
-  weeks are not compared with it) counts a chat that built nothing, the
-  turns a chat needed to pick up a handed-over build and a build stopped
-  for a change; it had counted the whole of any chat that resumed a
-  build, $7.34 of a pushed build in a week of $350, and nothing of the
-  $1.12 chat whose work was put aside. Its limit, 1 percent, is twice
-  the highest week recounted: 0.5 percent with 19 hand-overs.
-  The signal for long results (`longAlone`, `long` until 18 December,
-  whose kept weeks are not compared with it) counts a result over 20,000
-  characters that is one file read or one command's output. It had
-  counted every result, and of 70 in this plugin's 89 builds of 26
-  November to 17 December, 45 were the plan being built, which an
+  176 scripts with about 570 edits. The signal for executors' spend with
+  no build to show (`unbuilt`; weeks kept as `idle` are not compared
+  with it) counts a chat that built nothing, the turns a chat needed to
+  pick up a handed-over build and a build stopped for a change, and
+  never the whole of a chat that resumed a build: that counted $7.34 of
+  a pushed build in a week of $350, and nothing of a $1.12 chat whose
+  work was put aside. Its limit, 1 percent, is twice the highest week
+  recounted: 0.5 percent with 19 hand-overs. The signal for long results
+  (`longAlone`; weeks kept as `long` are not compared with it) counts a
+  result over 20,000 characters that is one file read or one command's
+  output. Every result is not counted: of 70 in this plugin's 89 builds
+  of 26 November to 17 December, 45 were the plan being built, which an
   executor reads whole, and 5 a shell call that chained its commands as
   `reads-together` asks; of 950 in a second project's 492 builds, 539
   were chained calls and 142 the plugin's docs, read whole as the
@@ -1688,20 +1408,13 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   figure holds at most 10,000 more. Held to the end of a build, a long
   result cost $0.11 to $0.25 in three builds of 12 and 17 December, and
   a further turn about $0.02: a reading split in two keeps every
-  character and adds the turn. Counted the new way the plugin made 0.22
-  a built plan and the second project 0.46; the limit, 0.5, is the old 1
-  less the plan's own reading, 0.51 a built plan here. A week of fewer
-  than four builds is not measured, since two results would flag it, and
-  a flag told before such a week is not told as new after it. Known
-  limit: a command left uncut inside a chained call is not seen, up to
-  those 30,000 characters.
-  plans/token-efficiency-review.md, plans/connectors-by-agent.md,
-  plans/executor-fuller-turns.md, plans/executor-turns-fuller-still.md,
-  plans/token-limits-tested.md, plans/commands-limit-recounted.md,
-  plans/workflow-tuned-from-all-projects.md,
-  plans/token-costs-back-under-limits.md,
-  plans/changed-plan-under-build-costs-less.md,
-  plans/long-readings-back-under-limit.md.
+  character and adds the turn. The plugin makes 0.22 a built plan and
+  the second project 0.46; the limit, 0.5, is one long result a built
+  plan less the plan's own reading, 0.51 a built plan here. A week of
+  fewer than four builds is not measured, since two results would flag
+  it, and a flag told before such a week is not told as new after it.
+  Known limit: a command left uncut inside a chained call is not seen,
+  up to those 30,000 characters.
 - `listing-given-once` **The prompt hook gives the queue's listing
   whole once a session, then only the lines that changed.** (Javi, 3
   December) The listing, about 1,900 tokens, was 2.6 percent of the
@@ -1710,7 +1423,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   size and a count of minutes change at every prompt and are no change;
   a line gone is said as gone, so no chat acts on work that left the
   queue; a compaction takes the listing out, so it is given whole again.
-  plans/token-efficiency-review.md.
 - `reads-together` **The executor does in one response all that waits on
   no result still to come: the outline of every file a plan names, then
   the ranges of all; from then on, a function or a passage found and
@@ -1720,45 +1432,36 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   whole context again: executors made 1.06 calls a turn where planners
   made 1.86, and 368 results a week were over 20,000 characters. Claude
   Code's cost page: a hook or a command filters output before the model
-  reads it. The rule of 3 December named reads alone, and the five
-  builds after it made 1.08, 1.05, 1.03, 1.08 and 1.55 calls a turn: an
-  executor already chained its reads in one shell call, about 2.4
-  commands a turn, and what was left was runs of turns that each did one
-  thing, file after file and edit after edit. In a second project's week
-  of 27 November a third of executor turns did one thing (planners' 18
-  percent), 38 percent one read alone and 20 percent one edit alone, in
-  351 runs of lone reads and 189 of lone edits; halving each run saves
-  about a fifth of the turns, and a turn read $0.026 of cache there, so
-  a tenth fewer is about $13 a week; 163 turns were a lone ToolSearch,
-  and one build took nine turns after its push. So the rule names the
-  order that ends a run. Known limit: nothing checks a build's turns as
-  it runs; the weekly review is the check. In this plugin's week of 3
-  December the 14 executor chats started before that rule made 2.36
-  commands a turn and the 9 after it 2.59, a third of turns doing one
-  thing before and a quarter after; the week's 2.44 mixed the two. In
-  the 9, a turn that only read followed another 191 times, and in 107
-  the first found line numbers that the second printed, so the rule
-  names the command that does both. All 14 ScheduleWakeup calls were a
-  turn of their own beside a notification that came first; of the week's
-  6 timers that fired, 4 sent a built plan's prompt into a finished chat
-  and none found a stuck job, and the tool's own description says a chat
-  is called back when work it started ends, so the tool is taken away
-  (`one-thread`: a setting, not an instruction). In 5 of the 9
-  `/code-review` started a response after the other reviews, alone.
-  In a build of 17 December 15 of 95 turns only ran `sleep` beside work
-  whose end brings the chat back, so the rule says to wait in the
-  background.
-  On 10 December an executor read its plan through `head -c 20000` to
-  keep under the rule's figure, and took a second call for the rest, so
-  the rule names a command's output and says the plan is read whole (18
-  December).
-  plans/token-efficiency-review.md, plans/executor-fuller-turns.md,
-  plans/executor-turns-fuller-still.md,
-  plans/token-costs-back-under-limits.md,
-  plans/long-readings-back-under-limit.md.
-  - ~~The executor sends reads that do not depend on each other in one
-    response and cuts long output before it enters the chat.~~ (Javi, 3
-    December)
+  reads it. The rule names the order that ends a run of turns that each
+  do one thing, file after file and edit after edit, since naming reads
+  alone left those runs: the five builds after such a rule made 1.08,
+  1.05, 1.03, 1.08 and 1.55 calls a turn, an executor already chaining
+  its reads in one shell call, about 2.4 commands a turn. In a second
+  project's week of 27 November a third of executor turns did one thing
+  (planners' 18 percent), 38 percent one read alone and 20 percent one
+  edit alone, in 351 runs of lone reads and 189 of lone edits; halving
+  each run saves about a fifth of the turns, and a turn read $0.026 of
+  cache there, so a tenth fewer is about $13 a week; 163 turns were a
+  lone ToolSearch, and one build took nine turns after its push. In this
+  plugin's week of 3 December the 14 executor chats started without the
+  order made 2.36 commands a turn and the 9 with it 2.59, a third of
+  turns doing one thing without it and a quarter with it. In the 9, a
+  turn that only read followed another 191 times, and in 107 the first
+  found line numbers that the second printed, so the rule names the
+  command that does both. In 5 of the 9 `/code-review` started a
+  response after the other reviews, alone, so the reviews start
+  together. All 14 ScheduleWakeup calls were a turn of their own beside
+  a notification that came first; of the week's 6 timers that fired, 4
+  sent a built plan's prompt into a finished chat and none found a stuck
+  job, and the tool's own description says a chat is called back when
+  work it started ends, so the tool is taken away (`one-thread`: a
+  setting, not an instruction). In a build of 17 December 15 of 95 turns
+  only ran `sleep` beside work whose end brings the chat back, so the
+  rule says to wait in the background. The figure for long output is a
+  command's, and the plan is read whole: an executor that read its plan
+  through `head -c 20000` to keep under it took a second call for the
+  rest. Known limit: nothing checks a build's turns as it runs; the
+  weekly review is the check.
 - `kept-warm` **The queue keeps warm a chat waiting in the middle of
   its work: an executor with its build under way, and the open
   assistant chat while work is under way, are sent a message fifty
@@ -1786,13 +1489,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   turn would pay the write the message is there to save. Known
   limit: work that starts in the hour's last ten minutes, with no
   turn of the chat, finds the timer fired, and the chat goes cold.
-  plans/fewer-paid-pauses.md,
-  plans/assistant-kept-warm-only-while-work-runs.md.
-  - ~~The queue keeps warm a chat waiting in the middle of its work:
-    an executor with its build under way and the open assistant chat
-    are sent a message fifty minutes after they go quiet, until those
-    turns have cost half of what writing the context again would.~~
-    (Javi, 3 December)
 - `cold-takes-fresh` **A message for an assistant chat that has gone
   cold opens a fresh chat in its place: the sender asks `plans start
   --agent assistant`, which names a warm chat and replaces a cold,
@@ -1810,7 +1506,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   question open is left unless `question-moves-on` applies, and the fresh chat is given the last eight
   messages said in the old one, which the queue reads from its
   transcript with no model call. His own message in a cold chat still
-  pays (`kept-warm`). plans/assistant-cold-takes-fresh.md.
+  pays (`kept-warm`).
 - `another-projects-chat` **A message for another project's assistant
   chat is handed to that project's queue by `plans send`, which opens
   its assistant chat on it or sends it to the open one; one it cannot
@@ -1845,9 +1541,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   the list's own mark is what the rule reads. No script reads the
   list's rows, which are Claude Code's to change
   (`chat-filed-by-origin`).
-  plans/assistant-cold-takes-fresh.md,
-  plans/cross-project-assistant-opens.md,
-  plans/send-by-name-skips-offline.md.
 - `queue-check` **The queue looks for its own faults every half
   hour while work is under way, outside any chat, and the assistant
   chat is sent a message only for a fault.** (Javi, 10 December)
@@ -1864,18 +1557,16 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plan whose executor is not running, a start put off, a note from
   GitHub nobody handled, a short plan nobody handed on, and, since 20
   December, the open chat held by a question (`question-moves-on`).
-  plans/heartbeat-only-when-quiet.md,
-  plans/hand-opened-assistant-is-heard.md.
-- `question-moves-on` **A question that has stood half an hour in
-  the open assistant chat with a message queued behind it no longer
-  holds the chat: the queue check opens a fresh chat in its place, which
-  is given the question and the messages, and asks in text until he
-  writes.** (Javi, 20 December) On 20 December the open chat asked him
-  a planner's question in the question tool's dialog, which he never
-  saw, and waited on it for four hours. About fifteen `Built:` messages
-  and seven failed check runs queued behind it, and the queue check's
-  own faults went to the same chat, so nobody read them. The half hour
-  is the check's own period, and PagerDuty's default: an alert nobody
+- `question-moves-on` **A question that has stood half an hour in the
+  open assistant chat with a message queued behind it no longer holds
+  the chat: the queue check opens a fresh chat in its place, which is
+  given the question and the messages, and asks in text until he
+  writes.** (Javi, 20 December) On 20 December the open chat asked him a
+  planner's question in the question tool's dialog, which he never saw,
+  and waited on it for four hours. About fifteen `Built:` messages and
+  seven failed check runs queued behind it, and the queue check's own
+  faults went to the same chat, so nobody read them. The half hour is
+  the check's own period, and PagerDuty's default: an alert nobody
   acknowledges in thirty minutes moves to the next person. The old
   chat's question and its waiting messages go to the fresh chat, which
   asks in text and nothing in the dialog until he writes there, so one
@@ -1887,14 +1578,12 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   from the moment a message queues behind it, so the check stays armed
   until the half hour. Every waiting message is moved but a note from
   GitHub and the check's own, which the queue sends again by itself: a
-  daily prompt or a token review is given once, and would be lost.
-  Known limits:
-  the messages are read from the transcript's `queue-operation`
+  daily prompt or a token review is given once, and would be lost. Known
+  limits: the messages are read from the transcript's `queue-operation`
   entries, which are Claude Code's own and read as none if their form
-  changes; a chat opened before this change keeps the hooks it started
-  with; and a chat he opened by hand that is held so is left running,
-  its messages moving on only when it next takes a turn.
-  plans/hand-opened-assistant-is-heard.md.
+  changes; a chat runs the hooks it started with, so an older one moves
+  no message; and a chat he opened by hand that is held so is left
+  running, its messages moving on only when it next takes a turn.
 - `compaction-window` **The assistant chat's auto-compact window is
   worked out from its own compactions: what one leaves, what it writes
   again and how fast the chat grows.** (Javi, 3 December) With the
@@ -1903,18 +1592,16 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   A fresh chat's start costs $0.36, so a fresh chat saves nothing;
   the count was the cost. The window is the wash of `context-cost`
   for a compaction, plus the 52k Claude Code 2.1.335 was measured to
-  compact under its window. plans/fewer-paid-pauses.md.
+  compact under its window.
 - `queues-in-parallel` **Each project's queue runs apart from every
   other, in parallel.** (Javi, 27 October) A change to the workflow is
   never held by the project it was noticed in.
-  plans/session-names-across-machines.md, plans/plans-command-reads-cwd.md.
 - `checkout-is-a-queue` **A checkout is a queue: two machines' checkouts
   of one repository are two queues.** (Javi, 27 October) Nothing is
   shared between machines but the branch and a message.
-  plans/session-names-across-machines.md.
 - `briefs-queued` **Briefs are queued like plans.** (Javi, 27 October) A
   brief written while the planner is busy is not lost, and the planner
-  is started under the executor's bounds. plans/cache-aware-queue.md.
+  is started under the executor's bounds.
 - `planner-takes-next-brief` **A planner with room left takes the next
   brief: the oldest it is under its ceiling for, the ceiling raised by
   what the brief shares with its plans.** (Javi, 6 November) For a
@@ -1923,9 +1610,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   cost argument; under one ceiling the median planner planned one brief
   and retired. The share is the tokens the chat holds of the brief's
   files, and the ceiling is worked out from this project's planners
-  (`context-cost`). plans/cache-aware-queue.md,
-  plans/reuse-ceiling-per-agent.md, plans/simpler-agents.md,
-  plans/adaptive-reuse.md.
+  (`context-cost`).
 - `in-hand-until-handed-on` **A brief is its planner's until its plan is
   handed on: a stop before its `Planned:` message retires nobody and
   names no brief.** (Javi, 23 December) Four planners of one project
@@ -1935,12 +1620,10 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   message is the hand-off's last act, so nothing new is asked of the
   planner. Retired, it still runs `plans start` on its own plans and
   `plans gh`: a change after the hand-off needs both.
-  plans/planner-finishes-its-hand-off.md.
 - `draft-seen` **A draft with no plan beside it is a line of `plans`,
   with who is working on it.** (Javi, 23 December) A file a planner wrote
   under `plans/` is never left where no line shows it; read from the
   files, so it holds when its session is gone.
-  plans/planner-finishes-its-hand-off.md.
 - `brief-leased` **A brief left with a live planner is leased to it
   for thirty minutes, each brief its own lease; one over its ceiling or
   waiting on a question gets a fresh planner at once, and a brief not
@@ -1965,8 +1648,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   Planning line. The lease holds for the start's first two minutes
   whether or not the session is listed yet, as an executor's plan is
   claimed for the session a start launches.
-  plans/briefs-reach-a-free-planner.md, plans/brief-lease-per-brief.md,
-  plans/planner-start-holds-its-brief.md.
 - `twins` **A brief can be planned twice, apart: two copies, each to a
   new planner, both plans held until the owner chooses one, compared
   first by a reviewer that wrote neither.** (Javi, 5 December) For a
@@ -1988,7 +1669,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   `## Dropped` in the twin not chosen is the release: no new command.
   Two, not more; a twin plan with an `Issue` line posts nothing on its
   issue until it is the one kept, or the second plan comment would
-  replace the first's. plans/two-takers-on-one-brief.md.
+  replace the first's.
 - `model-limit-falls-back` **A session cut off by its own model's
   limit starts again at once on Opus, and every start of an agent on
   that model is on Opus until the limit's reset; only Opus's own limit,
@@ -2009,16 +1690,12 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   refused as a quick death: usage was the cause; a start with no model
   free, Opus's limit held too, waits for the first reset. One fallback for every project,
   and none for the assistant chat, which the owner's own app runs.
-  plans/planner-falls-back-to-opus.md.
 - `asked-once` **A decision a plan leaves to the owner is asked for its
   planner by the assistant, once, and the plan is the planner's for
   thirty minutes from the planner's `Question for` message.** (Javi, 24 November, `one-chat`) Wait thirty minutes, then decide for
   him; a plan asked in two rounds keeps its hold until the last. A
   question the plan did not foresee is decided by the executor, not
   asked in its session (`executor-never-waits`).
-  plans/owner-questions-plain-and-once.md, plans/asking-window-ends.md,
-  plans/asking-plan-held-by-path.md, plans/asking-plan-guarded.md,
-  plans/executor-never-waits.md, plans/one-assistant-chat.md.
 - `executor-never-waits` **An executor never asks the owner and never
   waits on him: what it would ask it decides by the recommended option,
   checked with the plan's planner or the assistant, and logged for
@@ -2031,18 +1708,15 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   stashed whole and said in Built, with no item. The consent is his
   standing word, not the peer's answer, which only grounds a choice
   among the plan's own options. The tool is taken away in the agent
-  file, since an instruction is advisory. plans/executor-never-waits.md,
-  plans/executors-build-in-worktrees.md.
+  file, since an instruction is advisory.
 - `group-message` **A change to another person's part is built as any
   plan, marked `Touches <name>'s part`; no agent drafts a message for
   another person unless the owner asks for one.** (Javi, 2 November) He
   rarely, if ever, sent the messages the planner drafted; the pull
   request is where the people discuss it, and nothing lands until a
-  person merges, so the plan is not held for their answer.
-  plans/land-by-pull-request.md,
-  plans/messages-for-people-only-on-request.md.
-  - ~~A change to another person's part is built as any plan, with a
-    message for the group the owner sends.~~ (Javi, 28 October)
+  person merges, so the plan is not held for their answer. A person's
+  part is the rules that carry their name and what **People** gives
+  them, never a file (`decision-has-a-name`).
 - `issue-is-the-overview` **A topic the people discuss is a GitHub
   issue, one sentence of what should be true with the detail under it,
   written once; the plan behind it is one collapsed comment, edited in
@@ -2058,92 +1732,72 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   once and no more. The one exception is the standing issue of the
   reviews' rare cases, whoever opened it, whose body each build adds to
   (`findings-by-impact`).
-  plans/plans-as-github-issues.md, plans/owner-requests-nov-25.md,
-  plans/issue-body-set-once-on-refused-upload.md,
-  plans/screenshots-by-owners-login.md.
-  - ~~A topic the people discuss is a GitHub issue, one sentence of what
-    should be true with the detail under it and the plan behind it.~~
-    (Javi, 3 November)
 - `issue-alone` **An issue nobody plans yet carries no status label and
   no plan line until a brief carries its number.** (Javi, 4 November) An
   idea made an issue to discuss would otherwise read on GitHub as being
-  planned, with a plan that does not exist. plans/ask-before-briefing.md.
-- `closes-its-issues` **A pull request is linked to each issue it
-  fixes, which its Development sidebar shows and its description does
-  not, and its merge closes them, whatever branch it merges into.**
-  (Javi, 28 November) A `Closes` line per issue stood at the top of
-  every description, six on one, and he asked why it is shown at all
-  when the pull request can be linked. GitHub lists a linked issue under
-  Development on both pages and closes it on a merge into the default
-  branch, as for a keyword. The executor reads the links made by hand
-  alone (`userLinkedOnly`), since one GitHub made from a keyword goes
-  with its line. GitHub's page gives ten issues linked by hand to a pull
-  request, so one whose link is refused keeps its `Closes` line. The
-  queue closes what is linked, what a line names and the issues of the
-  plans built in the pull request, which are the ones the executor
-  linked, so a merge does not hang on a link or a fallback line having
-  taken: a plan that does only part of an issue names it in its
-  `Related` line and carries no `Issue` line for it, so that issue stays
-  open. Known limit: an issue unlinked by hand from the sidebar is still
-  closed while a plan built in it carries it. A link to
-  another repository's issue closes nothing here, its number being
-  another issue's. Before, he could not tell which
-  pull request fixed which issue: `For #<n>` is no keyword, so GitHub
-  listed no pull request under an issue's Development. GitHub's keyword
-  links and closes only on a pull request into the default branch
-  ("Linking a pull request to an issue"), and the project that asked
-  merges into another, so the executor adds the link the sidebar adds by
-  hand (`addCloseIssueReferences`) and the queue closes each issue on the
-  merge it already hears, not on the release to the default branch,
-  which is one pull request for many topics, days later. A person's own
+  planned, with a plan that does not exist.
+- `closes-its-issues` **A pull request is linked to each issue it fixes,
+  which its Development sidebar shows and its description does not, and
+  its merge closes them, whatever branch it merges into.** (Javi, 28
+  November) A `Closes` line per issue at the top of a description, six
+  on one, says nothing the link does not: GitHub lists a linked issue
+  under Development on both pages and closes it on a merge into the
+  default branch, as for a keyword, and he asked why the lines were
+  shown at all. The link is what tells him which pull request fixes
+  which issue, since GitHub lists none for a `For #<n>`, which is no
+  keyword. GitHub's keyword links and closes only on a pull request into
+  the default branch ("Linking a pull request to an issue"), and the
+  project that asked merges into another, so the executor adds the link
+  the sidebar adds by hand (`addCloseIssueReferences`) and the queue
+  closes each issue on the merge it already hears, not on the release to
+  the default branch, which is one pull request for many topics, days
+  later. The executor reads the links made by hand alone
+  (`userLinkedOnly`), since one GitHub made from a keyword goes with its
+  line. GitHub's page gives ten issues linked by hand to a pull request,
+  so one whose link is refused keeps its `Closes` line. The queue closes
+  what is linked, what a line names and the issues of the plans built in
+  the pull request, which are the ones the executor linked, so a merge
+  does not hang on a link or a fallback line having taken. A plan that
+  does only part of an issue names it in its `Related` line and carries
+  no `Issue` line for it, so that issue stays open. Known limit: an
+  issue unlinked by hand from the sidebar is still closed while a plan
+  built in it carries it. A link to another repository's issue closes
+  nothing here, its number being another issue's. A person's own
   `Closes` line is read the same way, since they wrote it and a writer
-  merged it. An issue done in
-  part is in the plan's `Related` line and stays open; a `For #<n>.` line
-  written before is still read at the merge. `plans` says when plans
-  carry an `Issue` line where the project file turns issues off, since
-  there no comment reaches the queue and no merge closes an issue, and
-  nothing had said so. A close that fails is noted for the assistant,
-  which closes the issue by hand as any hiccup, twice at most, and tells
-  him of one still open: nothing tried it again, and its one line was
-  printed where nobody reads. The queue itself tries once, since gh posts
-  the `Merged as` comment before it closes and a blind second try would
-  post it twice. Links the queue could not read at the merge are noted
-  the same way, `linked issues not read` in the issue's place, since an
-  issue linked by hand that no plan carries and no line names would
-  stay open with nobody told; the assistant reads them and closes what
-  is open. The queue reads once, as it closes once: a merge is an event
-  once, whichever read brings it, and the queue keeps no record of a
-  merge half done. A number that is a pull request is left open, since gh
-  closes a pull request given its number and a typo or a person's own
-  line would close somebody's. A `Closes` line in an HTML comment or a
-  fence is not read, since the description does not show it, and lines
-  ending in CRLF, as GitHub's web editor can save them, are read as any.
-  A comment and a fence are told as GitHub's page tells them, by
-  CommonMark's HTML blocks, raw HTML and fenced code, each case checked
-  on GitHub's own renderer: a `<!--` first on its line hides every line
-  up to the one holding `-->`; one further along a line hides only what
-  its own paragraph closes, and is plain text when the paragraph ends
-  first, so a sentence that mentions `<!--` hides nothing below it; a
-  fence closes at its mark alone on a line. Known limits, each a
-  description GitHub's page already shows cut short or one no template
-  writes: where GitHub finds a comment unclosed and hides the rest of
-  the description (a second `<!--` after a comment's close on its line,
-  a comment that outlasts its list item or block quote, a `<!--` inside
-  `<details>` or another HTML block), the reading goes on from the next
-  `-->`, or, for one further along a line of an HTML block, as past
-  plain text; and code indented inside a list item is read as the item's
-  text, so a `<!--` first on such a line hides what follows.
-  plans/prs-close-their-issues.md, plans/merge-close-retried.md,
-  plans/merge-closes-no-pull-request.md,
-  plans/closes-skips-comments-and-crlf.md,
-  plans/closes-reads-comments-as-github.md,
-  plans/fewer-pull-requests-no-closes-lines.md and
-  plans/lost-issue-link-at-merge.md.
-  - ~~A pull request names each issue it fixes with `Closes #<n>.`, is
-    linked to it, and its merge closes it, whatever branch it merges
-    into.~~ (Javi, 26 November)
-  - ~~The executor writes `For #<n>` on the pull request, with no
-    closing keyword.~~ (Javi, 3 November)
+  merged it, and a `For #<n>.` line is read at the merge. `plans` says
+  when plans carry an `Issue` line where the project file turns issues
+  off, since there no comment reaches the queue and no merge closes an
+  issue. A close that fails is noted for the assistant, since a line the
+  queue prints there is read by nobody; it closes the issue by hand as
+  any hiccup, twice at most, and tells him of one still open. The queue
+  itself tries once, since gh posts the `Merged as` comment before it
+  closes and a blind second try would post it twice. Links the queue
+  could not read at the merge are noted the same way, `linked issues not
+  read` in the issue's place, since an issue linked by hand that no plan
+  carries and no line names would stay open with nobody told; the
+  assistant reads them and closes what is open. The queue reads once, as
+  it closes once: a merge is an event once, whichever read brings it,
+  and the queue keeps no record of a merge half done. A number that is a
+  pull request is left open, since gh closes a pull request given its
+  number and a typo or a person's own line would close somebody's. A
+  `Closes` line in an HTML comment or a fence is not read, since the
+  description does not show it, and lines ending in CRLF, as GitHub's
+  web editor can save them, are read as any. A comment and a fence are
+  told as GitHub's page tells them, by CommonMark's HTML blocks, raw
+  HTML and fenced code, each case checked on GitHub's own renderer: a
+  `<!--` first on its line hides every line up to the one holding `-->`;
+  one further along a line hides only what its own paragraph closes, and
+  is plain text when the paragraph ends first, so a sentence that
+  mentions `<!--` hides nothing below it; a fence closes at its mark
+  alone on a line. Known limits, each a description GitHub's page
+  already shows cut short or one no template writes: where GitHub finds
+  a comment unclosed and hides the rest of the description (a second
+  `<!--` after a comment's close on its line, a comment that outlasts
+  its list item or block quote, a `<!--` inside `<details>` or another
+  HTML block), the reading goes on from the next `-->`, or, for one
+  further along a line of an HTML block, as past plain text; and code
+  indented inside a list item is read as the item's text, so a `<!--`
+  first on such a line hides what follows.
 - `project-app` **The queue writes issues, comments, labels and pull
   requests as the project's own GitHub App, never under a person's
   name.** (Javi, 3 November) A write under his name needed his yes each
@@ -2152,7 +1806,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   runner; who opened a pull request need not be told apart, since the
   checkout's plans name the queue's own. A picture's upload is the one
   thing done with a person's login (`screenshots-attach`).
-  plans/plans-as-github-issues.md, plans/screenshots-by-owners-login.md.
 - `ready-before-built` **A plan with an issue is built once it is
   planned, on the owner's standing word, unless he said to hold that
   one; the issue's stage is one `status:` label.** (Javi, 25 November)
@@ -2163,12 +1816,9 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   own part is their call already (`decision-has-a-name`), and the rest
   is his; a `status:` group is how projects label stages on GitHub,
   which has no standard of its own, and the words are the queue's. The
-  hold is his word on one plan, in its "Decided", not a setting.
-  plans/plans-as-github-issues.md, plans/owner-requests-nov-25.md.
-  - ~~A plan with an issue is built once the issue is labelled ready, or
-    the owner says so, its comments folded by whose call each is; the
-    issue's stage is one `status:` label.~~ (Javi, 3 November) Shape
-    Up's bet is taken at the table after the comments.
+  hold is his word on one plan, in its "Decided", not a setting. It
+  replaced building once the issue was labelled ready or the owner said
+  so, with the comments folded by whose call each was.
 - `github-webhook` **What people write on GitHub reaches the queue by
   the app's webhook to the container, and the assistant acts on it in
   Remote Control.** (Javi, 3 November) He wants the work on his own
@@ -2221,103 +1871,65 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   read asks GitHub who last edited the comment. It is seen once by the
   comment's id, and only once a named person's tick made an event, so a
   tick that started nothing does not hide a later one.
-  plans/github-watched.md, plans/webhook-stale-record.md,
-  plans/executor-never-watches-ci.md,
-  plans/failed-runs-the-webhook-misses.md,
-  plans/app-old-registration-said.md, plans/checks-read-with-the-app.md,
-  plans/merged-pr-refreshes-the-rest.md,
-  plans/open-assistant-reads-github-notes.md,
-  plans/catch-up-read-misses-no-comment.md,
-  plans/catch-up-read-complete.md,
-  plans/issue-comments-reach-assistant.md,
-  plans/people-notes-seen-and-one-click.md,
-  plans/busy-listener-keeps-its-record.md.
-- `people-act-on-github` **A task a person the project names puts to
-  the queue, in an issue or a pull request, is acted on without the
-  owner; their notes on an issue no plan carries get an eyes reaction
-  at once, then one reply, a second look and an offer with a box to
-  tick, and nothing is started until they say yes, by the box or in
-  words.** (Javi, 25 November, put to the queue, 10 December, and the
-  eyes and the box, 10 December) They
-  have write access and the webhook already takes only writers; a small
-  low-level comment waited on him for nothing; what is plainly his is
-  still asked: a rule with a name reversed, a direction beyond the
-  topic, a merge, a production push, money or a secret. Their comments
-  are events wherever they are written, an issue no plan carries and
-  another person's pull request too, by the login **People** gives in
-  backticks, as Prow reads its people from the repository's OWNERS file
-  and acts on their comments on any pull request. On 10 December, in a
-  project, a named person wrote down his own decisions for a feature on
-  an issue no plan carried, headed as decisions for planning it; the
-  assistant read them as a clear task, wrote a brief and labelled the
-  issue, and the owner stopped it: the work was that person's, and
-  nothing in the comment asked the app for it. So there a comment is a
-  task only when its words ask the app, by a mention, by its name or in
-  answer to its own comment, and in doubt it is not: Copilot's coding
-  agent starts on an issue only when it is assigned, and Claude's
-  GitHub action only on its mention. No fixed way of writing is asked
-  of them, since his ask was the task and not a way of writing it: the
-  box is one way to say yes, and a written yes is another. Notes that are no such task get what he
-  asked for: a second set of eyes from the code and the docs and the
-  offer to do the work, once on each issue, as CodeRabbit comments on a
-  new issue unasked and plans it only when a person ticks its box, and
-  Bugbot's finding carries a link that starts the fix. Write access is
-  still required, and on another person's pull request what is not put
-  to the queue gets no reply, so the app stays out of talk between
-  people. The result review of that change found that the notes showed
-  no sign of being read for a minute or more, and that a yes had to be
-  typed. He took both: the app reacts with eyes before it reads the
-  code, as Copilot marks a comment it has seen, and the offer carries a
-  box, as CodeRabbit's Create Plan box; once a yes is taken the offer
-  says so under its box, as Renovate replaces a ticked box with a
-  message. A tick counts as that person's written yes would, so one
-  from a writer the project does not name starts nothing. A project's
-  own trigger phrase was dropped: he saw no need for a project to
-  change the signs. plans/owner-requests-nov-25.md,
-  plans/people-comments-reach-the-queue.md,
-  plans/people-comment-reviewed-not-taken.md and
-  plans/people-notes-seen-and-one-click.md.
-  - ~~A task a person the project names puts to the queue, in an
-    issue or a pull request, is acted on without the owner; their
-    notes on an issue no plan carries get one reply, a second look
-    and an offer, and nothing is started until they say yes.~~
-    (Javi, 25 November, and put to the queue, 10 December)
-  - ~~A clear task from a person the project names, in an issue or a
-    pull request, is acted on without the owner.~~ (Javi, 25 November)
+- `people-act-on-github` **A task a person the project names puts to the
+  queue, in an issue or a pull request, is acted on without the owner;
+  their notes on an issue no plan carries get an eyes reaction at once,
+  then one reply, a second look and an offer with a box to tick, and
+  nothing is started until they say yes, by the box or in words.**
+  (Javi, 25 November, put to the queue, 10 December, and the eyes and
+  the box, 10 December) They have write access and the webhook takes
+  only writers, and a small low-level comment that waited on him waited
+  for nothing; what is plainly his is still asked: a rule with a name
+  reversed, a direction beyond the topic, a merge, a production push,
+  money or a secret. Their comments are events wherever they are
+  written, an issue no plan carries and another person's pull request
+  too, by the login **People** gives in backticks, as Prow reads its
+  people from the repository's OWNERS file and acts on their comments on
+  any pull request. On an issue no plan carries a comment is a task only
+  when its words ask the app, by a mention, by its name or in answer to
+  its own comment, and in doubt it is not: Copilot's coding agent starts
+  on an issue only when it is assigned, and Claude's GitHub action only
+  on its mention. In one project a named person's own decisions for a
+  feature, written on such an issue, were taken for a task and a brief
+  was written, though the work was that person's and nothing in the
+  comment asked the app for it. No fixed way of writing is asked of
+  them, since his ask was the task and not a way of writing it: the box
+  is one way to say yes, and a written yes is another. Notes that are no
+  such task get what he asked for: a second set of eyes from the code
+  and the docs and the offer to do the work, once on each issue, as
+  CodeRabbit comments on a new issue unasked and plans it only when a
+  person ticks its box, and Bugbot's finding carries a link that starts
+  the fix. Write access is still required, and on another person's pull
+  request what is not put to the queue gets no reply, so the app stays
+  out of talk between people. The app reacts with eyes before it reads
+  the code, as Copilot marks a comment it has seen, since for a minute
+  or more nothing else shows that the notes were read; and the offer
+  carries a box, as CodeRabbit's Create Plan box, so that a yes need not
+  be typed. Once a yes is taken the offer says so under its box, as
+  Renovate replaces a ticked box with a message. A tick counts as that
+  person's written yes would, so one from a writer the project does not
+  name starts nothing. A project has no trigger phrase of its own: he
+  saw no need for a project to change the signs.
 - `comment-answered` **Whoever comments on an issue the queue is
-  planning or building is answered once as the app, and the comment
-  goes where the plan is: to the planner that holds it, else into
-  the plan or a follow-up. What corrects or settles something a
-  comment of the queue's own already says goes into that comment;
-  something new and different is a comment of its own.** (Javi, 2
-  December, and an edit for a correction, 5 December) A named person's
-  comment on an issue being planned reached nobody, and the owner
-  found it himself; he wants people told what the plan does with
-  what they said, and the planner told while the plan can still
-  change. Copilot's agent marks each comment it takes up, so its
-  writer knows it was read. The planner answers again once the plan
-  is written, when it changed on their word or differs from what
-  they asked. Nothing is posted under a person's name
-  (`project-app`), and talk between people that bears on nothing in
-  the plan still gets no reply (`people-act-on-github`). Javi asked
-  on 5 December that his answers to a review's open points go into
-  the review comment itself, not into more comments; later that day
-  he said the one-comment rule need not be hard, a second comment
-  being fine for new and different information. GitHub marks an
+  planning or building is answered once as the app, and the comment goes
+  where the plan is: to the planner that holds it, else into the plan or
+  a follow-up. What corrects or settles something a comment of the
+  queue's own already says goes into that comment; something new and
+  different is a comment of its own.** (Javi, 2 December, and an edit
+  for a correction, 5 December) He wants people told what the plan does
+  with what they said, and the planner told while the plan can still
+  change; a named person's comment on an issue being planned had reached
+  nobody until he found it himself. Copilot's agent marks each comment
+  it takes up, so its writer knows it was read. The planner answers
+  again once the plan is written, when it changed on their word or
+  differs from what they asked. Nothing is posted under a person's name
+  (`project-app`), and talk between people that bears on nothing in the
+  plan gets no reply (`people-act-on-github`). Javi asked that his
+  answers to a review's open points go into the review comment itself,
+  not into more comments, and that the rule not be hard, a second
+  comment being fine for new and different information. GitHub marks an
   edited comment and keeps its history for anyone who can read the
   repository, so an edit hides nothing.
-  plans/issue-comments-reach-assistant.md, plans/github-text-read-cold.md,
-  plans/github-writing-short.md.
-  - ~~Whoever comments on an issue the queue is planning or building
-    is answered once as the app, and the comment goes where the plan
-    is: to the planner that holds it, else into the plan or a
-    follow-up. What the queue adds later to a comment of its own goes
-    into that comment, never a second one.~~ (Javi, 2 December, and
-    one comment for what is added, 5 December)
-  - ~~Whoever comments on an issue the queue is planning or building
-    is answered once as the app, and the comment goes where the plan
-    is: to the planner that holds it, else into the plan or a
-    follow-up.~~ (Javi, 2 December)
 - `note-sent-to-open-chat` **A note from GitHub reaches an open
   assistant chat by a message the queue sends itself, within a
   minute.** (Javi, 24 November) A failed run sat forty minutes in a
@@ -2331,8 +1943,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   chat, since a running chat keeps the hooks it started with. The
   message says what to read and do, so a chat with the name and not the
   instructions acts too, and is asked to tell the owner.
-  plans/open-assistant-reads-github-notes.md,
-  plans/one-assistant-after-handover.md.
 - `days-fixes` **The day's fixes are batched in one pull request, `Small
   fixes, <d Month yyyy>`; once it is merged or closed, the next fix that
   day opens the next part at once, `Small fixes, <d Month yyyy>, part
@@ -2346,10 +1956,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   Rust's rollups and Dependabot's grouped updates batch small changes
   the same way. The part's number follows the date in the branch's name
   as the same-day counter does in calendar versions. `plans fixes` reads
-  the parts, so no executor counts them.
-  plans/pull-requests-by-topic.md, plans/fixes-part-two-same-day.md.
-  - ~~The day's fixes are one pull request, `Small fixes, <d Month
-    yyyy>`, never two in a day.~~ (Javi, 30 October)
+  the parts, so no executor counts them. It replaced one fixes pull
+  request a day, never two.
 - `owners-day` **The day of the day's fixes is the owner's: by the
   project file's `timezone`, a time zone's IANA name, else by the
   machine's clock.** (Javi, 7 December) On a machine whose clock is UTC,
@@ -2357,7 +1965,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   and a branch's date and its title came to disagree. Dependabot's
   `schedule.timezone` and Renovate's `timezone` take the same names. The
   daily prompt's hour and the dates plans are headed with stay by the
-  machine's clock. plans/fixes-part-two-same-day.md.
+  machine's clock.
 - `fixes-side-by-side` **Each of the day's fixes is built on a branch of
   its own and lands on the day's branch by a fast-forward push, its
   commit moved onto a fix that landed first; the day's description is
@@ -2383,7 +1991,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   (`resource-slots`) held around the second read and the write. Known
   limit: an edit by a person, or by another machine's queue, in the
   moment between that read and the write is still replaced.
-  plans/fixes-side-by-side.md.
 - `context-cost` **A session's context is worth keeping only while it is
   cheaper than a fresh one, by the wash worked out for each project and
   agent from its transcripts, raised by what the work shares with the
@@ -2402,9 +2009,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   cap, the quality limit no price measures (Chroma's context rot,
   research.trychroma.com/context-rot). Compactions are out of the rule:
   none of this queue's first 60 sessions compacted, nor 56 of the first
-  project's builds, and `plans cost` still counts them. plans/cache-aware-queue.md, plans/reuse-ceiling-per-agent.md,
-  plans/simpler-agents.md, plans/adaptive-reuse.md,
-  plans/shared-file-share.md, plans/token-efficiency-review.md.
+  project's builds, and `plans cost` still counts them.
 - `reuse-check-cheap` **The reuse check costs the agent nothing: the
   scripts measure from the transcripts into a cached summary, and the
   agent reads one verdict line.** (Javi, 6 November) A check that spent
@@ -2414,10 +2019,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plans commands refresh it, a stat per transcript when nothing changed.
   What a chat holds of each file is the tool hook's append-only log
   (`shared-is-what-is-held`), a Read's hook a bare node start.
-  plans/adaptive-reuse.md, plans/reuse-measured-outside-hooks.md,
-  plans/hooks-refresh-reuse-in-background.md,
-  plans/background-refresh-measures-only.md, plans/shared-file-share.md,
-  plans/shared-count-fixes.md.
 - `shared-is-what-is-held` **What a plan or brief shares with a chat is
   what the chat read or wrote of each file it names, at most the file's
   size, never the file's whole size, and nothing for a brief or a plan
@@ -2432,8 +2033,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   output is split evenly among the files it names. (Javi, 23 December) A
   planner wrote briefs that named all it had read, each raising its own
   ceiling, and at 201k tokens of a 204k ceiling was offered them again.
-  plans/shared-file-share.md, plans/shared-count-fixes.md,
-  plans/planner-finishes-its-hand-off.md.
 - `one-thread` **The executor works in one thread, with a subagent only
   in four named cases.** (per Anthropic's multi-agent research post, 27
   October) A plan's steps share one context, coding has few parallel
@@ -2464,25 +2063,21 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   the checkout's file alone sorted such a build by the old list in a
   project that added a sensitive folder). A project's `trial` key leaves
   the code review or Codex out of some larger builds by lot, and the
-  `Reviews:` line says so (`worth-by-trial`). plans/reviews-by-value.md,
-  plans/reviews-read-worktree-lists.md.
+  `Reviews:` line says so (`worth-by-trial`).
 - `second-model` **A second model reviews a plan's diff, but a small
   build's, and never gates.** (Javi, 3 December) A model that did not
-  write the code finds what the writer's reviews share a blind spot
-  for: 934 of its 1,671 findings were fixed, 130 of them High, and it
-  is worth most on the largest builds (30,000 tokens a fixed finding
-  over 500 lines, 131,000 at 30 or fewer). A review that cannot run
-  must not stop the build. plans/project-setup-interview.md,
-  plans/reviews-by-value.md.
-  - ~~A second model reviews every plan's diff, and never gates.~~
-    (Javi, 27 October)
+  write the code finds what the writer's reviews share a blind spot for:
+  934 of its 1,671 findings were fixed, 130 of them High, and it is
+  worth most on the largest builds (30,000 tokens a fixed finding over
+  500 lines, 131,000 at 30 or fewer). A review that cannot run must not
+  stop the build. It replaced a second model's review of every plan's
+  diff.
 - `screens-reviewed` **The plan review reads the executor's screenshots
   against the catalogue entries for the kinds on screen.** (Javi, 2
   November) A rule can hold in the code and still fail on the screen;
   Chromatic's UI Review puts the rendered change before a reviewer who
   did not make it; the plan review is already a fresh context per plan,
   so it gains the screenshots rather than a fourth review.
-  plans/catch-inconsistent-ui-at-build.md.
 - `result-review` **A plan that asks for it by a `Result review` line
   has its result judged last, by an agent given the plan and what a
   person sees and never the diff; the planner writes the line for a new
@@ -2506,12 +2101,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   first. The plan review keeps the screenshots against the catalogue
   (`screens-reviewed`). What the plan chose is taken by the
   assistant and logged (`asked-only-when-costly`).
-  plans/review-of-the-result.md, plans/small-details-decided.md.
-  - ~~A plan that asks for it by a `Result review` line has its result
-    judged last, by an agent given the plan and what a person sees and
-    never the diff; the planner writes the line for a new feature, and
-    what the plan itself chose is the owner's to keep or change.~~
-    (Javi, 7 December)
 - `review-reads-the-plan` **Each review reads the plan's own commits,
   and a finding in code they did not change is left.** (Javi, 29
   November) On a topic's branch `origin/<branch>...HEAD` is every plan
@@ -2521,7 +2110,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   requests were follow-ups, many to findings on earlier plans' code read
   again at every build. Each plan had its own reviews when it was
   built. Codex's unrefuted Critical or High stays an item (`second-model`).
-  plans/review-findings-by-impact.md.
 - `findings-by-impact` **A review's finding left to decide carries its
   impact, and only one that loses work or breaks a main path becomes a
   plan; the rare ones are one standing issue.** (Javi, 3 December) Each follow-up costs a build, the suites and the reviews,
@@ -2539,10 +2127,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   holds them, a heading a pull request and a box a finding, one writer
   at a time, ticked by the plan that fixes it; its body passes GitHub's
   65,536 characters only after some hundreds of findings, a known limit.
-  plans/review-findings-by-impact.md, plans/findings-one-issue.md.
-  - ~~A review's finding left to decide carries its impact, and only one
-    that loses work or breaks a main path becomes a plan; the rare ones
-    of a pull request are one issue.~~ (Javi, 29 November)
 - `worth-by-trial` **A part of a build is measured by what it caught
   and, by lot, by how many builds come back without it; the owner rates
   none.** (Javi, 10 December) He asked how to tell a part that is needed
@@ -2586,7 +2170,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   anthropic.com/research/statistical-approach-to-model-evals,
   arxiv.org/abs/2305.16459, arxiv.org/abs/2509.18361,
   dora.dev/guides/dora-metrics/history, Newcombe, Statistics in Medicine
-  17 (1998), 873-890. plans/token-limits-tested.md.
+  17 (1998), 873-890.
 - `numbers-compared` **Every project writes its weekly numbers to one
   folder that the owner's own sync carries, and a number past its limit
   in every project is the plugin's to fix, in one project that
@@ -2617,8 +2201,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   builds alike, and the counts by project stand beside the sum.
   code.claude.com/docs/en/monitoring-usage, deming.org/?p=5858,
   sjsu.edu/faculty/gerstman/StatPrimer/stratified.PDF.
-  plans/workflow-tuned-from-all-projects.md,
-  plans/numbers-alone-says-past-limit.md.
 - `reports-one-reader` **The reports that read the chat logs share one
   module, and a day in any of them starts at the machine's midnight.**
   (Javi, 24 December) Five scripts each held their own months, days,
@@ -2627,20 +2209,19 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   four cut at the machine's, and `plans numbers` started a day early to
   make up for it. `chat-logs.mjs` holds one copy; a copy that prints
   differently stays where it is, with its reason beside it.
-  plans/reports-share-one-reader.md.
 
 ## Changing the workflow
 
 - `change-in-plugin-repo` **A change to the workflow is planned and built
   in the plugin's own repository.** (Javi, 27 October) A project's queue
   cannot change the plugin every machine installs; the plugin's own queue
-  and CI can. plans/plans-command-reads-cwd.md.
+  and CI can.
 - `leave-back-as-brief` **A change the plugin leaves for the project it
   came from goes back as a brief.** (Javi, 31 October) Four built plans
   left the project's half under "Not in this plan" and nobody carried it;
   Jira's linked issue created in another project, GitHub's issue
   transfer and Actions' `repository_dispatch` carry work across the same
-  way. plans/project-follow-ups-reach-the-project.md.
+  way.
 - `public-names-no-project` **The plugin's repository is public and
   names no project, except in its own address.** (Javi, 27 October)
   Every machine installs from it and anyone may read it, so no tracked
@@ -2654,7 +2235,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   (Javi), since the address shows the name to anyone who opens the
   repository, and the old address worked only by GitHub's redirect,
   which GitHub deletes when a repository is created there.
-  plans/plugin-address-in-files.md.
 - `one-timer-one-table` **The queue's timers are started, known and
   stopped by one helper, and its commands are the rows of one table,
   which the usage text is made from.** (Javi, 24 December) Eight
@@ -2667,7 +2247,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   on; the refusal of an unknown one keeps the queue's own words. Taken
   out as unused: `plans full`, and the answer to the scheduled prompt
   that assistant chats set themselves until 10 December.
-  plans/queue-timers-and-commands-shorter.md.
 - `rule-told-once` **A step's whole text is in one file, the one the
   agent that takes it reads; the handbook gives each rule once, in a
   few lines, and names that file; what a script does with no agent
@@ -2685,7 +2264,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
 - `install-one-line` **Anyone installs the workflow by pasting one line
   into Claude Code.** (Javi, 27 October) `INSTALL.md`, written for
   Claude, does the rest, and a test holds its settings to the handbook's.
-  plans/install-by-asking-claude.md.
 - `install-checks-itself` **The plugin checks its own install at
   every session's start, and an incomplete copy is said to the owner
   before any work.** (Javi, 3 November) The auto-updated copy of 2
@@ -2702,8 +2280,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   install record does not name is an older version and gets no command.
   The line
   carries the question and the steps, said once by the script.
-  plans/install-checks-itself.md, plans/install-fix-safe.md,
-  plans/install-fix-every-path.md, plans/simpler-agent-files.md.
 - `plans-in-the-terminal` **`plans` is a command in the owner's
   terminal, written by a SessionStart hook to `~/.local/bin`.** (Javi, 8
   November) Claude Code puts a plugin's `bin/` on the Bash tool's PATH
@@ -2718,8 +2294,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   said once it went to whichever chat wrote the file, a queue chat after
   a rebuild. A copy the record names that was removed gave Node's trace,
   so the wrapper checks for `bin/plans` first and says the update
-  command. plans/plans-on-the-terminal-path.md,
-  plans/plans-on-the-terminal-path-follow-up.md.
+  command.
 - `push-token` **A push needs a token in the container.** (Javi, 27
   October) The queue's chats run where no VS Code window may be, and VS
   Code's credential helper answers only while its window is attached; the
@@ -2733,9 +2308,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   the assistant can rerun it, and `plans gh` with no app names its
   permissions and the events the webhook reads, so an app registered by
   that line sends every delivery the queue takes.
-  plans/push-to-github.md, plans/secrets-from-a-file.md,
-  plans/secrets-file-made-on-host.md, plans/executor-never-watches-ci.md,
-  plans/app-words-name-failed-runs.md, plans/screenshots-by-owners-login.md.
 - `screenshots-attach` **Screenshots on a pull request or an issue are
   uploaded with the owner's own gh login and written into text the
   project's app posts.** (Javi, 25 November) GitHub documents no upload
@@ -2752,12 +2324,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   issue attaches when it is made and when its plan comment is first
   posted; a patch of that comment keeps the addresses GitHub already
   gave its images, since `gh api` uploads nothing.
-  plans/land-by-pull-request.md, plans/joined-pull-request-no-comment.md,
-  plans/screenshots-reach-github.md, plans/screenshots-reach-github-follow-up.md,
-  plans/screenshots-by-owners-login.md.
-  - ~~Screenshots on a pull request or an issue go up through gh's
-    `--attach`, as the project's app with Contents read and write.~~
-    (Javi, 25 November)
 - `one-lock-one-update` **A script that changes a state file takes its
   lock and makes its update through `scripts/store.mjs`, and an update
   that did not get its lock writes nothing.** (Javi, 24 December) The
@@ -2770,7 +2336,6 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plugin run beside newer ones. A guard left behind is removed by one
   process at a time, which looks at it again first: two that found the
   same one both took the lock, and a delivery was noted twice.
-  plans/queue-script-consolidated.md.
 - `one-process-an-event` **One process answers each hook event, and
   only the listing reads a saved list of the chats.** (Javi, 24
   December) A prompt started three processes and an edit three, on a
@@ -2781,4 +2346,3 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   rows of every read are saved for three seconds and the listing reads
   them; whatever starts, ends or messages a chat asks again, and a
   start asks at its beginning and before it picks a name.
-  plans/plans-and-hooks-faster.md.

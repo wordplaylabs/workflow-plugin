@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { firstOf, stateOf } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import { here, stateFile, headerLine } from "./helpers";
 
-// plans/priority-queue.md: the owner puts a plan first, and the executor builds it next.
+// The owner puts a plan first, and the executor builds it next.
 describe("a plan put first, in a project", () => {
   const ids = {
     exec: "f1000000-0000-0000-0000-000000000000",
@@ -126,7 +126,7 @@ describe("a plan put first, in a project", () => {
     expect(readFileSync(file("b.md"), "utf8")).toBe(kept);
   });
 
-  it("plans first writes above a section the header sits under (plans/put-first-review-fixes-follow-up.md)", () => {
+  it("plans first writes above a section the header sits under", () => {
     reset();
     // The header on line 7, under a `## ` section of its own.
     const under =
@@ -344,7 +344,7 @@ describe("a plan put first, in a project", () => {
     expect(hook("Write", { content: planText })).toBe("");
   });
 
-  it("the planner's tool hook names one place for a header under the first section (plans/put-first-any-header-place.md)", () => {
+  it("the planner's tool hook names one place for a header under the first section", () => {
     const header = headerLine("13 November 2026");
     reset();
     const mark = "First: 13 November 2026 10:00:00.";
@@ -386,7 +386,7 @@ describe("a plan put first, in a project", () => {
     expect(hook("Write", { content: `# P\n\n${mark}\n\n${body}` })).toBe("");
   });
 
-  it("a header under a later section: the line is kept and written above the first section (plans/put-first-any-header-place.md)", () => {
+  it("a header under a later section: the line is kept and written above the first section", () => {
     const header = headerLine("13 November 2026");
     reset();
     const mark = "First: 13 November 2026 10:00:00.";
@@ -432,7 +432,7 @@ describe("a plan put first, in a project", () => {
     expect(readFileSync(file("x.md"), "utf8")).toBe(bare);
   });
 
-  it("plans first writes under the header the queue read, with a hand-over above it (plans/put-first-any-header-place.md, part 3)", () => {
+  it("plans first writes under the header the queue read, with a hand-over above it", () => {
     const header = headerLine("13 November 2026");
     reset();
     const handed = (step: string) =>
@@ -496,7 +496,7 @@ describe("a plan put first, in a project", () => {
     );
     for (const name of ["building.md", "built.md", "dropped.md"])
       expect(readFileSync(file(name), "utf8")).not.toContain("First:");
-    // One path at a time, and no option but --undo (plans/put-first-review-fixes.md, part 3).
+    // One path at a time, and no option but --undo.
     const one =
       "plans first takes one path at a time: plans first plans/<x>.md, or plans first --undo plans/<x>.md.\n";
     const before = ["a.md", "b.md"].map((name) => readFileSync(file(name), "utf8"));
@@ -714,7 +714,7 @@ describe("a plan put first, in a project", () => {
       expect(readFileSync(file("b.md"), "utf8")).toContain(line);
     });
 
-    it("a plan put first still asking by the hook's time holds nothing back (plans/put-first-review-fixes-follow-up.md)", () => {
+    it("a plan put first still asking by the hook's time holds nothing back", () => {
       reset();
       // b.md put first with a decision unanswered, its planner live, no
       // question recorded: its window is the hook's time for it.
@@ -776,7 +776,7 @@ describe("a plan put first, in a project", () => {
     it("a fresh executor's prompt names the first plan first", () => {
       reset();
       putFirst();
-      // One plan a start (plans/parallel-executors.md, part 2): the first.
+      // One plan a start: the first.
       expect(queue(["start", "--dry"])).toContain("Build plans/b.md.");
       // A timer's start, its paths in the queue's order as it is then.
       const timer = execFileSync(

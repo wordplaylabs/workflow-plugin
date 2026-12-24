@@ -521,7 +521,7 @@ function contextFor(
   if (!shown.has("instruction")) {
     shown.add("instruction");
     lines.push(
-      "A rule with a person's name is their call: do not change it or build against it; bring the reason to them and leave the control as it is, or, if they gave the new call in this session, update the entry with today's date and keep the old line struck through. A new control follows the rules above; one that carries a decision gets its entry in the same change, and a free detail gets none.",
+      "A rule with a person's name is their call: do not change it or build against it; bring the reason to them and leave the control as it is, or, if they gave the new call in this session, rewrite the entry as the new rule with today's date, say in a clause what it replaced where nothing else in the entry does, and keep no struck line. A new control follows the rules above; one that carries a decision gets its entry in the same change, and a free detail gets none.",
     );
   }
   return lines.join("\n");

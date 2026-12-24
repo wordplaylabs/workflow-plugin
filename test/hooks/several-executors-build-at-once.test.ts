@@ -110,8 +110,7 @@ describe("several executors build at once", () => {
       );
     /**
      * Sets the `started` of the claim on `path` three minutes back: past the
-     * start's span, so its session is read by its row, as one with no process
-     * (plans/claims-held-across-starts.md).
+     * start's span, so its session is read by its row, as one with no process.
      */
     const lapse = (path: string) => {
       const file = join(dir, ".claude", "executor.claims.json");
@@ -153,9 +152,9 @@ describe("several executors build at once", () => {
     },
   );
 
-  // plans/executors-per-machine.md: when this machine's `executors` option is
-  // 1 and the project file says 2, then the queue starts one executor and
-  // `plans` says why on its executors line; when the option is unset, two.
+  // When this machine's `executors` option is 1 and the project file says 2,
+  // then the queue starts one executor and `plans` says why on its executors
+  // line; when the option is unset, two.
   it(
     "starts one executor where the machine's executors option is 1 and the project file says 2, and says why",
     { timeout: 60_000 },
@@ -193,9 +192,8 @@ describe("several executors build at once", () => {
     },
   );
 
-  // plans/executors-per-machine.md (/code-review, Codex C1): when the option
-  // is lowered to 1 while executor 2 runs, then executor 2's stop names it no
-  // next plan; uncapped, the same stop names it one.
+  // When the option is lowered to 1 while executor 2 runs, then executor 2's
+  // stop names it no next plan; uncapped, the same stop names it one.
   it(
     "an executor numbered above the machine's cap takes no next plan at its stop",
     { timeout: 60_000 },
@@ -238,9 +236,8 @@ describe("several executors build at once", () => {
     },
   );
 
-  // plans/shared-docs-dont-block.md: when two ready plans share only a doc and
-  // two executors are free, then a start gives one plan to each and `plans`
-  // lists neither as waiting.
+  // When two ready plans share only a doc and two executors are free, then a
+  // start gives one plan to each and `plans` lists neither as waiting.
   it("starts two executors on two plans that share only a doc", { timeout: 60_000 }, () => {
     const one = pool("Docs", {
       "a.md": plan("A", "Change docs/labs.md and src/a.js."),
@@ -261,10 +258,10 @@ describe("several executors build at once", () => {
     expect(listed).toMatch(/in executor-2[^\n]*, building plans\/b\.md/);
   });
 
-  // plans/fixes-side-by-side.md: when two of the day's fixes are ready and two
-  // executors are free, then a start gives one fix to each. The project file
-  // has no `land` key: the queue reads a plan's `Lands: fix.` line whatever
-  // it says, so no project is left with the wait.
+  // When two of the day's fixes are ready and two executors are free, then a
+  // start gives one fix to each. The project file has no `land` key: the queue
+  // reads a plan's `Lands: fix.` line whatever it says, so no project is left
+  // with the wait.
   it("starts two executors on two of the day's fixes", { timeout: 60_000 }, () => {
     const fix = "\n\nLands: fix.";
     const one = pool("Fixes", {
@@ -286,9 +283,9 @@ describe("several executors build at once", () => {
     expect(listed).toMatch(/in executor-2[^\n]*, building plans\/b\.md/);
   });
 
-  // plans/shared-docs-dont-block.md, part 2: when a planner or the assistant
-  // writes a plan that changes a code file a ready plan changes, then the
-  // hook's answer names both and the file, once a chat; a shared doc gets none.
+  // When a planner or the assistant writes a plan that changes a code file a
+  // ready plan changes, then the hook's answer names both and the file, once a
+  // chat; a shared doc gets none.
   it("tells the author of a plan which unbuilt plans change a code file it changes, once a chat", () => {
     const one = pool("Beside", {
       "a.md": plan("A", "Change src/x.js and docs/labs.md."),
@@ -351,9 +348,9 @@ describe("several executors build at once", () => {
     }
   });
 
-  // plans/fewer-pull-requests-no-closes-lines.md, part 1: when six plans of a
-  // new topic are queued and built in turn, then plans topic says the pull
-  // request waits until the sixth, and no plan waits on a stacked topic.
+  // When six plans of a new topic are queued and built in turn, then plans
+  // topic says the pull request waits until the sixth, and no plan waits on a
+  // stacked topic.
   it("six plans queued on a new topic end in one pull request", { timeout: 90_000 }, () => {
     const head = (built = "") =>
       `\n\nLands: topic t.${built ? `\n\n## Built, 24 November 2026\n\n${built}` : ""}`;
@@ -435,7 +432,6 @@ describe("several executors build at once", () => {
     },
   );
 
-  // plans/claimed-plans-no-mutual-wait.md
   it(
     "starts one executor at a usage reset on two plans of one topic, the other waiting on it",
     { timeout: 60_000 },
@@ -449,7 +445,7 @@ describe("several executors build at once", () => {
         "executors: 2\n",
         // Listed with no status, as a session is for a moment before its
         // process starts: the first start's claim, its session's for the
-        // start's span, holds the other plan (plans/claims-held-across-starts.md).
+        // start's span, holds the other plan.
         "",
       );
       reset(one, ["plans/a.md", "plans/b.md"]);
@@ -461,7 +457,6 @@ describe("several executors build at once", () => {
     },
   );
 
-  // plans/claims-held-across-starts.md
   const topicPair = {
     "a.md": plan("A", "Change src/a.js.", "\n\nLands: topic chat."),
     "b.md": plan("B", "Change src/b.js.", "\n\nLands: topic chat."),
@@ -561,7 +556,6 @@ describe("several executors build at once", () => {
     },
   );
 
-  // plans/claims-held-follow-up.md
   /** Runs `script` in git's post-checkout hook when a worktree is made: after a start's read, before its claim. */
   const onTreeMade = (one: ReturnType<typeof pool>, script: string) => {
     const hook = join(one.dir, ".git", "hooks", "post-checkout");
@@ -663,10 +657,9 @@ describe("several executors build at once", () => {
     },
   );
 
-  // plans/lapsed-claims-and-handover-text.md
   /**
    * `claude agents` read with no rows, and a `--bg` start prints claude --bg's
-   * line. An unread list now starts no executor (plans/agents-read-under-load.md).
+   * line. An unread list now starts no executor.
    */
   const noRows = (one: ReturnType<typeof pool>) => {
     writeFileSync(join(one.dir, ".claude", "rows.json"), "[]");
@@ -942,7 +935,7 @@ describe("several executors build at once", () => {
     const f = at("plans/f.md", plan("F", "", " With plans/e.md."));
     expect(freePlans([e, f]).map((p) => p.waitsOn)).toEqual([null, null]);
     // Two of the day's fixes: neither waits on the other, each landing from a
-    // branch of its own (plans/fixes-side-by-side.md), but on one it rests on.
+    // branch of its own, but on one it rests on.
     const x = at("plans/x.md", plan("X", "Change src/x.js.", "\n\nLands: fix."), "building");
     const y = at("plans/y.md", plan("Y", "Change src/y.js.", "\n\nLands: fix."));
     expect(freePlans([x, y])[0].waitsOn).toBeNull();
@@ -952,7 +945,7 @@ describe("several executors build at once", () => {
     );
     expect(freePlans([x, z])[0].waitsOn).toEqual({ path: "plans/x.md", why: "it rests on it" });
     // A file at the repository's root both change holds neither, and a plan
-    // resting on a brief waits (Codex C9, C10; plans/shared-docs-dont-block.md).
+    // resting on a brief waits (Codex C9, C10).
     const r = at("plans/r.md", plan("R", "Change `package.json`."), "building");
     const q = at("plans/q.md", plan("Q", "Change `package.json` too."));
     expect(freePlans([r, q])[0].waitsOn).toBeNull();
@@ -960,7 +953,6 @@ describe("several executors build at once", () => {
     expect(freePlans([c, brief])[0].waitsOn).toEqual({ path: "plans/d.md", why: "it rests on it" });
   });
 
-  // plans/handed-plans-no-mutual-wait.md
   it("lets one of two handed plans of a topic go, the one put first, else the earlier", () => {
     const at = (path: string, text: string, state: string, extra: object = {}) => ({
       path,
@@ -986,11 +978,11 @@ describe("several executors build at once", () => {
       { path: "plans/two.md", why },
       null,
     ]);
-    // Two of the day's fixes, handed both: both go (plans/fixes-side-by-side.md).
+    // Two of the day's fixes, handed both: both go.
     const x = at("plans/x.md", plan("X", "Change src/x.js.", "\n\nLands: fix."), "handed");
     const y = at("plans/y.md", plan("Y", "Change src/y.js.", "\n\nLands: fix."), "handed");
     expect(freePlans([x, y]).map((p) => p.waitsOn)).toEqual([null, null]);
-    // Two handed plans that change one file: both go (plans/shared-docs-dont-block.md).
+    // Two handed plans that change one file: both go.
     const f = at("plans/f.md", plan("F", "Change src/x.js."), "handed");
     const g2 = at("plans/g.md", plan("G", "Change src/x.js."), "handed");
     expect(freePlans([f, g2]).map((p) => p.waitsOn)).toEqual([null, null]);
@@ -1015,7 +1007,6 @@ describe("several executors build at once", () => {
     expect(freePlans([one, live]).map((p) => p.waitsOn)).toEqual([{ path: "plans/live.md", why }]);
   });
 
-  // plans/claimed-plans-no-mutual-wait.md
   it("lets one of two claimed plans of a topic go, and a claimed one still waits on one building", () => {
     const at = (path: string, text: string, state: string) => ({ path, text, state });
     const lands = "\n\nLands: topic chat.";
@@ -1038,7 +1029,7 @@ describe("several executors build at once", () => {
       { path: "plans/two.md", why },
       null,
     ]);
-    // Two of the day's fixes, claimed both: both go (plans/fixes-side-by-side.md).
+    // Two of the day's fixes, claimed both: both go.
     const x = at("plans/x.md", plan("X", "Change src/x.js.", "\n\nLands: fix."), "ready");
     const y = at("plans/y.md", plan("Y", "Change src/y.js.", "\n\nLands: fix."), "ready");
     const fixes = { "plans/x.md": hold, "plans/y.md": hold };
@@ -1071,7 +1062,6 @@ describe("several executors build at once", () => {
     ).toEqual([{ path: "plans/live.md", why }]);
   });
 
-  // plans/handed-plans-order-holds-everywhere.md
   it("between two handed plans, one held by what it rests on never goes first, and two both claimed fall to the queue's order", () => {
     const at = (path: string, text: string, state: string) => ({ path, text, state });
     const lands = "\n\nLands: topic chat.";
@@ -1159,8 +1149,7 @@ describe("several executors build at once", () => {
       );
       expect(building("one.md")).toBe("");
       expect(building("two.md", "pool-other-0000")).toContain("plans/two.md waits on plans/one.md");
-      // Its own claim on one.md orders the two for it too
-      // (plans/handed-plans-order-holds-everywhere.md).
+      // Its own claim on one.md orders the two for it too.
       expect(building("two.md")).toContain(
         "plans/two.md waits on plans/one.md (the same topic, chat)",
       );
@@ -1210,9 +1199,8 @@ describe("several executors build at once", () => {
     },
   );
 
-  // plans/handed-plans-order-holds-everywhere.md: two handed plans of the
-  // topic chat, one.md before two.md, the first started on one.md and
-  // holding its claim.
+  // Two handed plans of the topic chat, one.md before two.md, the first started
+  // on one.md and holding its claim.
   const handedPair = (name: string) => {
     const handed = (title: string) =>
       plan(title, `Change src/${title}.js.`, "\n\nLands: topic chat.").replace(
@@ -1332,7 +1320,7 @@ describe("several executors build at once", () => {
       timer();
       expect(log()).toHaveLength(before + 1);
       expect(JSON.parse(log().at(-1) || "{}").paths).toEqual(["plans/one.md"]);
-      // The claim taken over keeps its time (plans/claims-held-across-starts.md).
+      // The claim taken over keeps its time.
       expect(claims()["plans/one.md"].at).toBe(held.at);
     },
   );
@@ -1416,7 +1404,7 @@ describe("several executors build at once", () => {
     expect(
       takerFor({ path: "plans/a.md", state: "ready" }, { executors: 3, sessions: [] }),
     ).toEqual({ number: 1, session: null });
-    // A number a claim names is not free (plans/claims-held-across-starts.md).
+    // A number a claim names is not free.
     expect(
       takerFor(
         { path: "plans/a.md", state: "ready" },
@@ -1531,8 +1519,7 @@ describe("several executors build at once", () => {
     },
   );
 
-  // plans/short-session-id-is-live.md: when two executors would take one
-  // plan, the live one keeps it.
+  // When two executors would take one plan, the live one keeps it.
   it("a second executor's Building line is refused on a plan a live session holds by a short id", () => {
     const one = pool("Short", { "a.md": plan("A", "Change src/a.js.") });
     const holder = "abcd1234-0000-4000-8000-000000000001";
@@ -1596,8 +1583,8 @@ describe("several executors build at once", () => {
     expect(own.hookSpecificOutput?.permissionDecision).not.toBe("deny");
   });
 
-  // plans/name-claim-is-its-own.md: a start that saw no row yet claims the
-  // plan for the session's name, and that session's line is its own.
+  // A start that saw no row yet claims the plan for the session's name, and
+  // that session's line is its own.
   it("a session started under a name claim writes its own Building line", () => {
     const one = pool("Named", { "a.md": plan("A", "Change src/a.js.") });
     const started = "abcd1234-0000-4000-8000-000000000001";
@@ -1663,13 +1650,13 @@ describe("several executors build at once", () => {
     }
   });
 
-  // plans/retired-mid-build-hands-over.md: when the Stop hook retires a session
-  // whose Building line still holds a plan (here one the listing no longer
-  // shows, so the hook reads no plan of its), then the plan's Handing over
-  // section is written, with the branch, the worktree, the unpushed commits
-  // and the uncommitted files, before the executor started next in that
-  // worktree is given it to resume; and when the section cannot be written,
-  // the session is not retired and nothing is started.
+  // When the Stop hook retires a session whose Building line still holds a plan
+  // (here one the listing no longer shows, so the hook reads no plan of its),
+  // then the plan's Handing over section is written, with the branch, the
+  // worktree, the unpushed commits and the uncommitted files, before the
+  // executor started next in that worktree is given it to resume; and when the
+  // section cannot be written, the session is not retired and nothing is
+  // started.
   it(
     "a session retired at a stop with its Building line standing hands its plan over before the next executor starts in its worktree",
     { timeout: 60_000 },
@@ -1762,7 +1749,7 @@ describe("several executors build at once", () => {
     },
   );
 
-  // plans/start-output-per-start.md: a start reads its own output, never another's.
+  // A start reads its own output, never another's.
   it("two overlapping starts each read their own output", { timeout: 60_000 }, async () => {
     const one = pool("Overlap", {
       "a.md": plan("A", "Change src/a.js."),
@@ -1812,8 +1799,8 @@ describe("several executors build at once", () => {
     expect(claims()["plans/b.md"].holder).toBe("2222bbbb");
   });
 
-  // plans/overlapping-starts-own-names.md: a start holds its name until it
-  // is logged, so a second start at the same moment numbers past it.
+  // A start holds its name until it is logged, so a second start at the same
+  // moment numbers past it.
   it(
     "two overlapping starts get two names, and each claims its plan for its own session",
     { timeout: 60_000 },
@@ -1913,8 +1900,8 @@ describe("several executors build at once", () => {
     expect(existsSync(names)).toBe(false);
   });
 
-  // plans/names-guard-taken.md: a crashed holder's guard is removed at ten
-  // seconds, and a start waits twelve for it, so it never goes on unheld.
+  // A crashed holder's guard is removed at ten seconds, and a start waits
+  // twelve for it, so it never goes on unheld.
   it("a start waits out a crashed holder's guard and holds its name", { timeout: 60_000 }, () => {
     const one = pool("Guard", { "a.md": plan("A", "Change src/a.js.") });
     const names = join(one.dir, ".claude", "starts.log.names.json");
@@ -1935,8 +1922,8 @@ describe("several executors build at once", () => {
     ]);
   });
 
-  // plans/late-session-keeps-its-name.md: a failed launch may still bring
-  // its session up under the name, so the name lapses with its span.
+  // A failed launch may still bring its session up under the name, so the name
+  // lapses with its span.
   it("a start whose launch fails keeps its name for two minutes", { timeout: 60_000 }, () => {
     const one = pool("Overlap", { "a.md": plan("A", "Change src/a.js.") });
     const names = join(one.dir, ".claude", "starts.log.names.json");
@@ -1976,8 +1963,8 @@ describe("several executors build at once", () => {
     ).toEqual(["Late Executor 1 (lab)", "Late Executor 2 (lab)"]);
   });
 
-  // plans/duplicate-executor-name-seen.md: a start that finds its name on
-  // another session, one a start that holds no name launched, stops its own.
+  // A start that finds its name on another session, one a start that holds no
+  // name launched, stops its own.
   const pair = (extra: Record<string, string> = {}) => {
     const one = pool("Pair", { "a.md": plan("A", "Change src/a.js.") });
     const said = one.queue(
@@ -2014,8 +2001,8 @@ describe("several executors build at once", () => {
     expect(readFileSync(join(claude, "stops.log"), "utf8")).toBe("1234abcd\n");
   });
 
-  // plans/claim-goes-to-own-row.md: the clash is read in every checkout,
-  // and the claim goes to the row of the start's own id.
+  // The clash is read in every checkout, and the claim goes to the row of the
+  // start's own id.
   it("a start sees a clash with another checkout's session", { timeout: 30_000 }, () => {
     const { said, claude } = pair({ STUB_OTHER_CWD: temp("pair-other-checkout-") });
     expect(said).toContain(
@@ -2116,8 +2103,8 @@ describe("several executors build at once", () => {
     );
   });
 
-  // plans/claim-carries-the-launched-id.md: a start's claim holds the
-  // launched session's id, and a name claim reads as its session's everywhere.
+  // A start's claim holds the launched session's id, and a name claim reads as
+  // its session's everywhere.
   it(
     "a start confirmed only by claude --bg's line claims the plan for the printed id",
     { timeout: 30_000 },
@@ -2629,7 +2616,7 @@ describe("several executors build at once", () => {
     );
   });
 
-  // plans/resources-and-time-to-done.md: `machine` is every project's, one slot in the data folder.
+  // `machine` is every project's, one slot in the data folder.
   it("a step waits for the machine's slot while another project's step holds it", async () => {
     const shared = { WORKFLOW_DATA: temp("machine-data-") };
     const acme = holding("", "Acme");
@@ -2677,7 +2664,7 @@ describe("several executors build at once", () => {
       );
   });
 
-  // plans/machine-slots-per-machine.md: the machine's option gives its slots, to every project's queue.
+  // The machine's option gives its slots, to every project's queue.
   it("runs three steps at once where the machine's machine_slots option is 3, and the fourth waits", async () => {
     const shared = {
       WORKFLOW_DATA: temp("machine-three-"),
@@ -3384,7 +3371,6 @@ describe("several executors build at once", () => {
     expect(head[1]).toMatch(/^Alpha /);
   });
 
-  // plans/small-details-decided.md
   it("plans numbers gives each project's questions a week", () => {
     const asked = (until: string, questions?: object) => {
       const counts = { commands: 30, withCalls: 10, ...(questions ? { questions } : {}) };
@@ -3531,7 +3517,6 @@ describe("several executors build at once", () => {
     );
   });
 
-  // plans/long-readings-back-under-limit.md
   it("plans numbers adds the long results over the weeks that hold them", () => {
     const old = poolWeek("2026-11-23", { long: 3, longAlone: undefined }, { pushed: 6 });
     const few = poolWeek("2026-11-30", { longAlone: null }, { pushed: 3 });
@@ -3891,7 +3876,6 @@ describe("several executors build at once", () => {
     expect(numbers.signals.commands).toBeCloseTo(4 / 3, 6);
   });
 
-  // plans/long-readings-back-under-limit.md
   it("plans tokens counts a long file read and a lone command's long output, not a plan's reading or a chained call", () => {
     const read = (file_path: string) => ({ name: "Read", input: { file_path } });
     const bash = (command: string) => ({ name: "Bash", input: { command } });
@@ -3960,7 +3944,6 @@ describe("several executors build at once", () => {
       expect([call, longOf([call], 0).n]).toEqual([call, n]);
   });
 
-  // plans/executor-fuller-turns.md
   it("plans tokens counts a shell call by the commands it runs and any other tool call as one", () => {
     const folder = temp("tokens-commands-");
     const bash = (id: string, command: string) => ({
@@ -4017,7 +4000,7 @@ describe("several executors build at once", () => {
       ["echo $((1<<4)); ls\ncat a\ngit log", 3],
       ["cat a <<<'x'\nls\ncat b", 3],
       ["cd /x", 1],
-      // A looked-up value counts the command it runs (plans/executor-turns-fuller-still.md).
+      // A looked-up value counts the command it runs.
       ['n=$(grep -n "^function x" a.mjs | cut -d: -f1); sed -n "$n,$((n+40))p" a.mjs', 2],
       ['n="$(grep -n x a | cut -d: -f1)" && sed -n "${n}p" a', 2],
       ['f=`ls -t | head -1`; cat "$f"', 2],
@@ -4033,7 +4016,6 @@ describe("several executors build at once", () => {
       expect([command, commandsIn(command)]).toEqual([command, n]);
   });
 
-  // plans/connectors-by-agent.md
   it("plans tokens counts a chat's tool names once, at their length as read, however often it was compacted", () => {
     const folder = temp("tokens-names-");
     // 4,000 characters of names as read, 1,000 tokens, and 4,000 of the
@@ -4148,7 +4130,6 @@ describe("several executors build at once", () => {
     );
   });
 
-  // plans/small-details-decided.md
   it("plans tokens counts the questions put to the owner and how many he answered with the recommended option", () => {
     const folder = temp("tokens-questions-");
     const question = (text: string) => ({
@@ -4364,8 +4345,7 @@ describe("several executors build at once", () => {
         { ...numbers, since: "2026-12-03", until: "2026-12-09" },
       ).fresh,
     ).toEqual([]);
-    // A flag a week of few builds did not measure is not new the week after
-    // (plans/long-readings-back-under-limit.md).
+    // A flag a week of few builds did not measure is not new the week after.
     const weekOf = (old: object | null, n: number, longAlone: number | null) =>
       nextReview(
         old,
@@ -4447,7 +4427,7 @@ describe("several executors build at once", () => {
     expect(lastRunLine(first)).toBe(
       "The weekly review last ran on 21 April. Flags it had that no review before it did not, not yet sent to the assistant's chat: a trial that has ended.",
     );
-    // A kept flag whose signal is gone is no flag (plans/long-readings-back-under-limit.md).
+    // A kept flag whose signal is gone is no flag.
     expect(lastRunLine({ ...first, fresh: ["long"], told: true })).toBe(
       "The weekly review last ran on 21 April, with no flag that the review before did not have.",
     );
@@ -4552,7 +4532,7 @@ describe("several executors build at once", () => {
     );
   });
 
-  // plans/machine-slots-per-machine.md: a person who set the option sees it read.
+  // A person who set the option sees it read.
   it("plans prints the machine's line with none taken where machine_slots is above one", () => {
     const one = pool("Slots", {});
     const data = { WORKFLOW_DATA: temp("machine-idle-"), WORKFLOW_LIVE: "[]" };
@@ -4565,8 +4545,8 @@ describe("several executors build at once", () => {
     expect(listed).not.toMatch(/^machine:/m);
   });
 
-  // plans/fixes-part-two-same-day.md, part 1: plans check names a timezone
-  // this machine knows no zone by, and says nothing of a good one.
+  // Plans check names a timezone this machine knows no zone by, and says
+  // nothing of a good one.
   it("plans check names a timezone that is no time zone, and nothing of a good one", () => {
     const checked = (front: string) => {
       try {
@@ -4587,8 +4567,8 @@ describe("several executors build at once", () => {
     expect(checked("").said).not.toContain("timezone");
   });
 
-  // plans/bot-issue-prompts-assistant.md, part 4: plans check says a labels key it cannot read,
-  // and one that has no effect without issues.
+  // Plans check says a labels key it cannot read, and one that has no effect
+  // without issues.
   it("plans check says a labels key that names no label, a label with no prompt and a line it could not read, and that the key has no effect without issues", () => {
     const checked = (front: string) => {
       try {

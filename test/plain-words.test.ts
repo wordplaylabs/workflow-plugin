@@ -129,7 +129,7 @@ describe("the plain-words check", () => {
     ).toBe(refusal('names code ("hooks.json")'));
   });
 
-  // plans/owner-requests-nov-25.md, part 6: a choice is named by what he gets, never by its place.
+  // A choice is named by what he gets, never by its place.
   it("refuses a question that names a choice by its place, with the new clause", () => {
     expect(
       run(lab, "question", call(session(), question("Should it close, as in the first option?"))),
@@ -181,8 +181,8 @@ describe("the plain-words check", () => {
       expect(run(lab, "question", call(session(), question(asked)))).toBe("");
   });
 
-  // plans/ask-before-briefing.md: the assistant's question about an idea, its three options
-  // as the assistant's "Where each topic ends" gives them.
+  // The assistant's question about an idea, its three options as the
+  // assistant's "Where each topic ends" gives them.
   it("passes the assistant's question about an idea: an issue, a brief or not yet", () => {
     const agent = readFileSync(
       new URL("../plugins/workflow/agents/assistant.md", import.meta.url),
@@ -210,12 +210,13 @@ describe("the plain-words check", () => {
     expect(run(lab, "question", call(session(), asked))).toBe("");
   });
 
-  // plans/related-plans-share-a-pull-request-follow-up-2.md: every question the setup skill
-  // quotes whole (Landing, Pull requests, Issues), with its options as the skill gives them, the
-  // first marked recommended as it is when asked, each through the hook; the Issues question
-  // with each description of No (follow-up-3: a first ask, and a run again with issues on), each
-  // with Yes first and with No first, as the collaborators rule orders them; the Landing question
-  // also with Pushed straight's longer description (follow-up-4: a run again with issues on).
+  // Every question the setup skill quotes whole (Landing, Pull requests,
+  // Issues), with its options as the skill gives them, the first marked
+  // recommended as it is when asked, each through the hook; the Issues question
+  // with each description of No (follow-up-3: a first ask, and a run again with
+  // issues on), each with Yes first and with No first, as the collaborators
+  // rule orders them; the Landing question also with Pushed straight's longer
+  // description (follow-up-4: a run again with issues on).
   it("passes the setup skill's Landing, Pull requests and Issues questions, and refuses the Issues one-sentence form", () => {
     const skill = readFileSync(
       new URL("../plugins/workflow/skills/setup/SKILL.md", import.meta.url),

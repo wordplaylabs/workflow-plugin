@@ -12,8 +12,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { here, temp, stateFile, fixture, queueStub } from "./helpers";
 
-// plans/cross-project-assistant-opens.md: a message for another project's
-// plans/report-wakes-assistant.md: a file a job writes tells the open assistant chat.
+// A file a job writes tells the open assistant chat.
 describe("a report written", () => {
   const { socks, chat, project, queue, linesOf, sent, quietProject, launchesOf, freshOf, stopsOf } =
     queueStub("reports-claude-");

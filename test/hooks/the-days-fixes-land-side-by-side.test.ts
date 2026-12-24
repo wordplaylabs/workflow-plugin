@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { here, temp, g } from "./helpers";
 
-// plans/daily-prompt-for-the-assistant.md: the queue gives the assistant chat the prompt the
-// project file's daily key names, once a day, sent to the open chat or opening one.
-// plans/fixes-side-by-side.md: each of the day's fixes is built on a branch of
-// its own and lands on the day's branch by a fast-forward push; the day's
-// description is written by one executor at a time, and only onto the body it read.
+// The queue gives the assistant chat the prompt the project file's daily key
+// names, once a day, sent to the open chat or opening one. Each of the day's
+// fixes is built on a branch of its own and lands on the day's branch by a
+// fast-forward push; the day's description is written by one executor at a
+// time, and only onto the body it read.
 describe("the day's fixes land side by side", () => {
   const day = "fixes-2026-12-01";
 

@@ -29,7 +29,7 @@ import {
 import { noteSeen, seenFile } from "../../plugins/workflow/scripts/seen.mjs";
 import { here, stateFile } from "./helpers";
 
-/** **The cache-aware queue** (plans/cache-aware-queue.md): reuse by context and the cache. */
+/** **The cache-aware queue**: reuse by context and the cache. */
 describe("the cache-aware queue", () => {
   const MIN = 60_000;
   const now = Date.UTC(2026, 9, 27, 14, 0);
@@ -138,7 +138,7 @@ describe("the cache-aware queue", () => {
       "An executor is alive",
     );
     // One with room that was started without a connector the plan names is
-    // replaced (plans/connectors-by-agent.md, Codex C2).
+    // replaced (Codex C2).
     const lacking = { ...one("idle", 100), needs: ["claude.ai Example"], needsFor: "plans/x.md" };
     expect(canStart({ now, usage, name: "Test", sessions: [lacking] as never })).toMatchObject({
       start: true,
@@ -258,8 +258,8 @@ describe("the cache-aware queue", () => {
     expect(describeSession(one("idle", 300) as never)).toContain(", over its ceiling,");
   });
 
-  // plans/adaptive-reuse.md: each agent's ceiling worked out from measured
-  // inputs and raised by what the work shares with the chat.
+  // Each agent's ceiling worked out from measured inputs and raised by what the
+  // work shares with the chat.
   const inputs = {
     planner: { sessions: 21, start: 35_000, turns: 70, model: "claude-fable-5-1" },
     executor: { sessions: 39, start: 49_000, turns: 79, model: "claude-opus-5-5" },
@@ -347,7 +347,7 @@ describe("the cache-aware queue", () => {
       decideStop({ waiting, told: ["plans/b.md"], usage: at(1, 210), now, inputs }),
     ).toMatchObject({ retire: true, paths: ["plans/a.md", "plans/b.md"] });
     // Every plan named and b with room, still waiting: declined, a fresh
-    // executor takes it (plans/executor-takes-next-ready-plan.md).
+    // executor takes it.
     expect(
       decideStop({ waiting: [waiting[1]], told: ["plans/b.md"], usage: at(1, 210), now, inputs }),
     ).toMatchObject({ retire: true, declined: true, paths: ["plans/b.md"] });
@@ -376,7 +376,7 @@ describe("the cache-aware queue", () => {
       inputs,
       sessions: [held("busy", 100_000)] as never,
     });
-    // Busy: nothing is sent; its Stop hook names the brief (plans/briefs-reach-a-free-planner.md).
+    // Busy: nothing is sent; its Stop hook names the brief.
     expect(messaged).toMatchObject({ wait: true });
     expect(messaged.why).toContain(
       "Test Planner 1 [planner-] is busy, with room for plans/next.md (its context is 250k tokens, under the ceiling of 289k worked out here (fresh start 35k, 70 turns, 100k shared, Fable 5.1 prices)): its Stop hook names the next brief waiting, so nothing is sent.",

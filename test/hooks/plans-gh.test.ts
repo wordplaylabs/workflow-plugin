@@ -103,8 +103,7 @@ describe("plans gh", () => {
     expect(marksReady("plans gh pr ready --undo 12")).toBe(false);
   });
 
-  // plans/screenshots-by-owners-login.md: the pictures go up with the owner's
-  // login, the text is posted as the app.
+  // The pictures go up with the owner's login, the text is posted as the app.
   describe("with --attach", () => {
     const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
     const address = (n: number) => `https://github.com/user-attachments/assets/u${n}`;

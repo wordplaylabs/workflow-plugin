@@ -13,8 +13,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { here, made, stateFile, fakeClaude, withOrigin } from "./helpers";
 
-// plans/plan-leased-before-handed-on.md: a short plan the assistant writes is given to no
-// executor until plans start names it, so its cold reading can go into it first.
+// A short plan the assistant writes is given to no executor until plans start
+// names it, so its cold reading can go into it first.
 describe("a short plan is held until plans start names it", () => {
   const assistant = "a1000000-0000-0000-0000-000000000000";
   const exec = "e1000000-0000-0000-0000-000000000000";

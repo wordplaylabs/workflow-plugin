@@ -245,8 +245,7 @@ const files = {
   starts: () => process.env.WORKFLOW_STARTS_LOG || join(data(), "starts.log"),
   // The names starts hold from their numbering until they are logged, or,
   // their launch failed, until their span lapses, beside the log, so for
-  // every checkout and kind: `{ "<name>": { pid, at } }` (`holdName`,
-  // plans/overlapping-starts-own-names.md, plans/late-session-keeps-its-name.md).
+  // every checkout and kind: `{ "<name>": { pid, at } }` (`holdName`).
   names: () => `${files.starts()}.names.json`,
   state: (sessionId) => join(tmpdir(), `workflow-queue-${sessionId || "unknown"}.json`),
   // The project's app's installation token and its end.
@@ -791,16 +790,15 @@ const PLACEHOLDER = /@@[^@\s]*@@/;
 const LANDED_WITHOUT_COMMIT = /^(?:Refreshed\b|No pull request: |On topic |Not pushed: )/m;
 
 /**
- * **A draft "Built" is no Built** (plans/retired-mid-build-hands-over.md): a
- * Built section holding a placeholder still to fill and naming no commit by
- * the word nor a pull request, or one that names no commit, no pull request
- * and no other landing while the plan's Building line stands, is the
- * executor's draft of its record, written before the commit it is waiting to
- * name; its plan is still taken. A hand-over the queue writes renames its
- * heading (`handOverEdit`), so it stays no Built once the Building line is
- * out and a Resumed heading is in. A Handing over or Resumed heading alone
- * makes no Built a draft: a stuck plan's "Built" is written under them
- * (Codex C5, C7).
+ * **A draft "Built" is no Built**: a Built section holding a placeholder still
+ * to fill and naming no commit by the word nor a pull request, or one that
+ * names no commit, no pull request and no other landing while the plan's
+ * Building line stands, is the executor's draft of its record, written before
+ * the commit it is waiting to name; its plan is still taken. A hand-over the
+ * queue writes renames its heading (`handOverEdit`), so it stays no Built once
+ * the Building line is out and a Resumed heading is in. A Handing over or
+ * Resumed heading alone makes no Built a draft: a stuck plan's "Built" is
+ * written under them (Codex C5, C7).
  */
 export function draftBuilt(text = "") {
   const section = sectionAfter(text, /^## Built/m);
@@ -1013,8 +1011,8 @@ export function stateOf(text, { mtime = 0, live = null } = {}) {
  * every `## Resumed, <date>, session <id>, at step <n>` heading, which the
  * executor resuming a plan writes in place of its hand-over's heading. Old
  * Resumed headings stay in the file and a hand-over may be written above or
- * below them, so no one of them is the newest by its place
- * (plans/resumed-plan-is-taken.md). A fenced example takes nothing.
+ * below them, so no one of them is the newest by its place. A fenced example
+ * takes nothing.
  */
 function takingLines(text = "") {
   const lines = [];
@@ -1294,7 +1292,7 @@ function keepRows(rows, { saved = false } = {}) {
 /**
  * How long `claude agents --json` has to answer, at each of its two tries:
  * on a loaded machine it takes seconds, and a list read as unreadable then
- * hides every running session (plans/agents-read-under-load.md).
+ * hides every running session.
  */
 const AGENTS_TIMEOUT = 30_000;
 
@@ -1567,7 +1565,7 @@ export function sessionName(kind, n, { project = "", machine = "" } = {}) {
  * `names` that `parseName` reads as this kind and project, any machine or
  * none (the old log's names carry none), from 1 with none; the name
  * `sessionName` gives it. `canStart` numbers with it, and `holdName` again
- * under its guard (plans/overlapping-starts-own-names.md).
+ * under its guard.
  */
 export function nextName(kind, { project = "", machine = "", names = [] } = {}) {
   const n =
@@ -3753,10 +3751,9 @@ export function canStart({
   // (decisions.md#one-chat): the one open, idle or busy, is sent the message
   // instead (above), and only a cold one is replaced, `startHere` leaving it
   // out of `open` (decisions.md#cold-takes-fresh); with the chats unread, none is known
-  // not to be open, so none is opened. **Nor an executor**
-  // (plans/agents-read-under-load.md): an unread list is not knowing who
-  // runs, never nobody running, and one started then took a plan or a
-  // worktree an executor it could not see was still using.
+  // not to be open, so none is opened. **Nor an executor**: an unread list is
+  // not knowing who runs, never nobody running, and one started then took a
+  // plan or a worktree an executor it could not see was still using.
   if (unread && kind === "executor")
     return {
       refuse: true,
@@ -3963,8 +3960,7 @@ export function canStart({
   // log can be reset (a marketplace move) while a session it named is still
   // alive. **A start holds its name** from here until it is logged, or for
   // its span when its launch fails (`holdName`), so a second start at the
-  // same moment, numbering again under its guard, never takes it
-  // (plans/overlapping-starts-own-names.md, plans/late-session-keeps-its-name.md).
+  // same moment, numbering again under its guard, never takes it.
   const besideNote = beside
     .map(
       (one) =>
@@ -4032,10 +4028,10 @@ export function goneEdit(text, { sessionId, branch = "", tree = "", day = today(
 
 /**
  * What the Stop hook writes into a plan its session still holds when it
- * retires that session (plans/retired-mid-build-hands-over.md): a Handing
- * over section in place of the Building line, naming the branch, the
- * worktree, the commits no remote has and the files left uncommitted, so the
- * executor started next in that worktree resumes the plan, its work there.
+ * retires that session: a Handing over section in place of the Building line,
+ * naming the branch, the worktree, the commits no remote has and the files left
+ * uncommitted, so the executor started next in that worktree resumes the plan,
+ * its work there.
  */
 export function retiredEdit(
   text,
@@ -4144,7 +4140,7 @@ function treeWords(tree) {
  */
 function handOverEdit(text, section) {
   // A draft "Built" is renamed, its date kept, so no one reads it as built
-  // once the Building line is out (plans/retired-mid-build-hands-over.md).
+  // once the Building line is out.
   if (draftBuilt(text)) text = text.replace(/^## Built\b/m, DRAFT_BUILT);
   // **A hand-over says where a pushed plan goes on**
   // (decisions.md#record-closed-by-add): a draft that names its commit was
@@ -4539,11 +4535,9 @@ function noteChanged(name) {
  * second start at the same moment, in this checkout or another, numbers
  * past it. A start whose launch failed does not let it go: it lapses with
  * its span, `STARTING_SPAN` from its numbering, since the session may still
- * come up under it (plans/late-session-keeps-its-name.md). `claude agents`
- * is not asked under the guard: it can take
- * seconds. "" only when the file or its guard cannot be written, the start
- * then going on with `canStart`'s name, unheld
- * (plans/overlapping-starts-own-names.md, plans/names-guard-taken.md).
+ * come up under it. `claude agents` is not asked under the guard: it can take
+ * seconds. "" only when the file or its guard cannot be written, the start then
+ * going on with `canStart`'s name, unheld.
  */
 function holdName(kind, taken) {
   const path = files.names();
@@ -4581,8 +4575,7 @@ function holdName(kind, taken) {
  * Lets go of a name `holdName` held for this process, and of the file once
  * it holds none; a failed removal holds back nothing. Called once the start
  * is logged, or when another start took its plan or number; never on a
- * failed launch, whose name lapses with its span
- * (plans/late-session-keeps-its-name.md).
+ * failed launch, whose name lapses with its span.
  */
 function dropName(name) {
   try {
@@ -4676,8 +4669,7 @@ export function writtenAt(
  * one the queue started last) first, then ordered not to be copied before
  * to be copied, then one whose state says it ran the assistant's agent, then
  * the one started last. A chat to be copied (`.claude/assistant.copy.json`)
- * alone is still first: it is the one chat until it is replaced
- * (plans/one-assistant-after-handover.md).
+ * alone is still first: it is the one chat until it is replaced.
  */
 export function liveAssistants(
   live,
@@ -4711,12 +4703,10 @@ export function liveAssistants(
  * each as `<name> [<8 hex>]`, the id `plans` prints and `plans end` takes,
  * in `liveAssistants`' order. A row with no process takes no message and
  * stays listed for weeks after `claude stop`, so it is not open, and a chat
- * is opened beside it (plans/assistant-takeover-never-leaves-none.md).
- * `handedOn` false leaves out the chats to be copied, as a copy's start
- * does: each is on its way out, so two to be copied at once never refuse
- * each other's start, and one copy replaces both
- * (plans/assistant-chat-counts-live-rows.md); nor an earlier chat, which is
- * stopped once idle (Codex C1).
+ * is opened beside it. `handedOn` false leaves out the chats to be copied, as a
+ * copy's start does: each is on its way out, so two to be copied at once never
+ * refuse each other's start, and one copy replaces both; nor an earlier chat,
+ * which is stopped once idle (Codex C1).
  */
 function openAssistants(rows, except = "", { handedOn = true } = {}) {
   const mark = copyMark();
@@ -4851,7 +4841,7 @@ const PLUGIN_BIN = /[\\/]plugins[\\/]cache[\\/][^\\/]+[\\/][^\\/]+[\\/][^\\/]+[\
 
 const START_WAIT = 10;
 
-/** A start's own output file, `.claude/<kind>.<pid>.started`: one per `plans` process (plans/start-output-per-start.md). */
+/** A start's own output file, `.claude/<kind>.<pid>.started`: one per `plans` process. */
 const startOutput = (kind) => join(root, ".claude", `${kind}.${process.pid}.started`);
 
 /**
@@ -4859,37 +4849,33 @@ const startOutput = (kind) => join(root, ".claude", `${kind}.${process.pid}.star
  * once, and where no trust dialog can appear it exits with `Workspace not
  * trusted`. Its output goes to `.claude/<kind>.<pid>.started`, a file of
  * this `plans` process's own, `<pid>` its pid, so a start by another
- * process at the same moment cannot truncate it or be read in its place
- * (plans/start-output-per-start.md); a later start in the same process, as
- * a usage reset's timer makes one after another, writes it afresh. `claude agents` is asked once a second
- * for ten seconds for a row of the new name, the start's own: a start holds
- * its name until it is logged, or for its span when this launch fails
- * (`holdName`), so no start beside it at the same moment is given it
- * (plans/overlapping-starts-own-names.md, plans/late-session-keeps-its-name.md). `{ id }` when seen, the row's
- * session id, or when a line of the output is `claude --bg`'s own
- * confirmation for this name, `backgrounded · <id> · <name>`, which counts
- * as seeing the session though `claude agents` lists no row yet (a line
- * naming another session does not), the id that line printed, `{ id,
- * launched: true }`; the start claims the plan for it. Seen either way, the
- * file is removed. Else the line to say, its first, and nothing is logged;
- * the file stays, and every line a start says unconfirmed names it, the
- * `unread` note `start` adds included. A row listed under the name before
- * the launch (`known`, its session ids) is not the session started, since a
- * stopped assistant chat keeps its row under the one name
- * (plans/assistant-takeover-never-leaves-none.md). A row of the name is this
- * start's own when its id is the one the launcher printed, or, the launcher
- * printing none, once it has said a line naming this start (a warning it
- * prints first is not that): under load another session's row can be
- * listed before this launcher's line, and waits for it to the ten seconds'
- * end. A row with no process is a stopped session's, never another's. A
- * row of the name with another id, in any checkout's rows (`liveAll`), since
- * no two sessions on the machine share a name, is another start's
- * session, taken by a start that holds no name (a chat begun before the
+ * process at the same moment cannot truncate it or be read in its place;
+ * a later start in the same process, as a usage reset's timer makes one after
+ * another, writes it afresh. `claude agents` is asked once a second for ten
+ * seconds for a row of the new name, the start's own: a start holds its name
+ * until it is logged, or for its span when this launch fails (`holdName`), so
+ * no start beside it at the same moment is given it. `{ id }` when seen, the
+ * row's session id, or when a line of the output is `claude --bg`'s own
+ * confirmation for this name, `backgrounded · <id> · <name>`, which counts as
+ * seeing the session though `claude agents` lists no row yet (a line naming
+ * another session does not), the id that line printed, `{ id, launched: true
+ * }`; the start claims the plan for it. Seen either way, the file is removed.
+ * Else the line to say, its first, and nothing is logged; the file stays, and
+ * every line a start says unconfirmed names it, the `unread` note `start` adds
+ * included. A row listed under the name before the launch (`known`, its session
+ * ids) is not the session started, since a stopped assistant chat keeps its row
+ * under the one name. A row of the name is this start's own when its id is the
+ * one the launcher printed, or, the launcher printing none, once it has said a
+ * line naming this start (a warning it prints first is not that): under load
+ * another session's row can be listed before this launcher's line, and waits
+ * for it to the ten seconds' end. A row with no process is a stopped session's,
+ * never another's. A row of the name with another id, in any checkout's rows
+ * (`liveAll`), since no two sessions on the machine share a name, is another
+ * start's session, taken by a start that holds no name (a chat begun before the
  * names were held runs the copy it began with): this start stops its own
- * session, gives the plan back as a failed launch does, and says so; the
- * other session goes on (plans/duplicate-executor-name-seen.md,
- * plans/claim-goes-to-own-row.md). The
- * assistant's chat has one name by design, and any new row of it is taken.
+ * session, gives the plan back as a failed launch does, and says so; the other
+ * session goes on. The assistant's chat has one name by design, and any new row
+ * of it is taken.
  */
 function launch(args, name, kind, cwd = root, known = []) {
   const out = startOutput(kind);
@@ -4945,9 +4931,9 @@ function launch(args, name, kind, cwd = root, known = []) {
   // another start's (/code-review).
   const running = (row) => statusOf(row) !== "not running";
   // Another start's session under this name: this start's own is stopped,
-  // and the line goes back as a failed launch's (plans/duplicate-executor-name-seen.md).
-  // The stop is held to five seconds, past the ten of the wait, so the Stop
-  // hook keeps its time (/code-review).
+  // and the line goes back as a failed launch's. The stop is held to five
+  // seconds, past the ten of the wait, so the Stop hook keeps its time
+  // (/code-review).
   const taken = (own, other) => {
     const stopped = stopNow(own, 5_000);
     seen();
@@ -5551,10 +5537,10 @@ function endSession(
   // first, `claude --bg --resume <id>` with the window, which keeps the
   // conversation, and the old one stopped once the copy is listed, so he is
   // never left with none, as a rolling update brings the new copy up before
-  // it takes the old one down (plans/assistant-takeover-never-leaves-none.md);
-  // with another assistant chat live already, the old one is stopped with
-  // nothing started. A busy chat is tried again a minute on, a refused or
-  // failed start ten minutes on; a row that is no background chat is left.
+  // it takes the old one down; with another assistant chat live already, the
+  // old one is stopped with nothing started. A busy chat is tried again a
+  // minute on, a refused or failed start ten minutes on; a row that is no
+  // background chat is left.
   if (marked && (!row || assistant)) {
     if (row && row.kind !== "background")
       return {
@@ -5619,9 +5605,8 @@ function endSession(
       };
     // Confirmed by claude --bg's own line, or listed and gone again: the old
     // one is stopped only beside another open chat, a later firing's
-    // `other` (Codex C1), never one to be copied too, which is on its way out
-    // (plans/assistant-chat-counts-live-rows.md). Busy now, it is stopped a
-    // minute on, beside the copy.
+    // `other` (Codex C1), never one to be copied too, which is on its way out.
+    // Busy now, it is stopped a minute on, beside the copy.
     if (!liveAssistants(now, sessionId).some((one) => successor(one, now)))
       return {
         ended: false,
@@ -6059,8 +6044,7 @@ function writeLeases(table) {
 /**
  * Leases `path` to `holder` until `until`; a second lease on the same brief
  * replaces the first. A fresh planner's start writes `by: "start"`, with the
- * session's `name` and the time it was `started`
- * (plans/planner-start-holds-its-brief.md).
+ * session's `name` and the time it was `started`.
  *
  * **At a lease's end** its timer starts a fresh planner on the brief, unless
  * the holder is still busy with room for it, when the lease is renewed for
@@ -6084,7 +6068,7 @@ export function lease(path, { until, why, holder = "", held = false, by, name, s
  * Leases `path` to a fresh planner a start launches, from `started`, for
  * the thirty minutes a message's lease has; `holder` is the session's id,
  * or "" when no id long enough to tell its row by is known, which leaves
- * its `name` (plans/planner-start-holds-its-brief.md).
+ * its `name`.
  */
 function leaseStart(path, { holder, name, started }) {
   lease(path, {
@@ -6136,13 +6120,12 @@ function leaseLines(deferred) {
  * planner stops first with room takes it. With the sessions unread, a held
  * lease is kept: its timer settles it.
  *
- * **A brief a fresh planner is started on is leased to it from the start**
- * (plans/planner-start-holds-its-brief.md): a lease `by: "start"` is held
- * for the start's span whatever the rows say, as the session is coming up,
- * then while a row with a process is its holder's (by id, or with none by
- * its name) and that session is not retired. It is not asked whether the
- * row is a planner's: the queue launched it as one, and its state may not
- * be written yet.
+ * **A brief a fresh planner is started on is leased to it from the start**:
+ * a lease `by: "start"` is held for the start's span whatever the rows say, as
+ * the session is coming up, then while a row with a process is its holder's (by
+ * id, or with none by its name) and that session is not retired. It is not
+ * asked whether the row is a planner's: the queue launched it as one, and its
+ * state may not be written yet.
  *
  * **A brief planned twice is named by no stop** (decisions.md#twins): with
  * `self`, the planner whose stop asks, a twin is left out, and `canStart`
@@ -6336,8 +6319,7 @@ export function start(paths, options = {}) {
   // it saw written as live; one that starts nothing for any other reason
   // ends the loop; and a separate start
   // beside these reads each one's claim, with its number, as its session's
-  // for the start's span (plans/claims-held-across-starts.md,
-  // plans/claims-held-follow-up.md).
+  // for the start's span.
   let out = {};
   const lately = [];
   let said = startHere(paths, { ...options, out, lately });
@@ -6469,7 +6451,7 @@ function restsOn(plan) {
  * Where a plan lands, for its wait: its topic's name, the file's with no
  * Lands line, "refresh", or for a fix its own path, which has a slash no
  * topic's name has: each fix lands from a branch of its own, so no fix
- * waits on another (plans/fixes-side-by-side.md).
+ * waits on another.
  */
 function topicOf(plan) {
   const lands = landsOf(plan.text);
@@ -6489,7 +6471,7 @@ function changedFiles(text = "") {
   return [...new Set([...pathsIn(text2), ...root])];
 }
 
-/** A prose file, by its name's ending whatever its case: a doc, never code (plans/shared-docs-dont-block.md). */
+/** A prose file, by its name's ending whatever its case: a doc, never code. */
 const PROSE = /\.(md|mdx|markdown|txt|rst|adoc)$/i;
 
 /**
@@ -6526,23 +6508,18 @@ export function sharedCode(plan, plans) {
  * (ready, asking, planned, handed or building), two that name each other
  * holding neither; and on a plan in progress (building by a live session,
  * handed over, or claimed) that lands on its topic. A fix is a topic of its
- * own, so the day's fixes hold one another back no more
- * (plans/fixes-side-by-side.md). A file two plans both change holds neither
- * (plans/shared-docs-dont-block.md). Between two plans in hand,
- * each handed or claimed and neither building by a live session, one goes
- * first and only the other waits (plans/handed-plans-no-mutual-wait.md,
- * plans/handed-plans-order-holds-everywhere.md,
- * plans/claimed-plans-no-mutual-wait.md): never one that itself waits on a
- * plan it rests on, then the one claimed, by whichever session, of two both
- * claimed the one claimed first, then the one put first, else the earlier in
- * the queue's order. `claims` are the other sessions' and hold a plan; `own`, the
- * claims of the session the caller acts for, count only for that order, so
- * every path gives the same plan. One building by a live session is waited
- * on as before, and a plan in hand by a ready plan neither claimed nor
- * handed. A handed plan is never asking (`askingIn` reads ready and planned
- * plans), so the one that goes first is never one held as asking
- * (plans/handed-plan-asking-not-ahead.md). A plan held is passed over, never
- * reordered.
+ * own, so the day's fixes hold one another back no more. A file two plans both
+ * change holds neither. Between two plans in hand, each handed or claimed and
+ * neither building by a live session, one goes first and only the other waits:
+ * never one that itself waits on a plan it rests on, then the one claimed, by
+ * whichever session, of two both claimed the one claimed first, then the one
+ * put first, else the earlier in the queue's order. `claims` are the other
+ * sessions' and hold a plan; `own`, the claims of the session the caller acts
+ * for, count only for that order, so every path gives the same plan. One
+ * building by a live session is waited on as before, and a plan in hand by a
+ * ready plan neither claimed nor handed. A handed plan is never asking
+ * (`askingIn` reads ready and planned plans), so the one that goes first is
+ * never one held as asking. A plan held is passed over, never reordered.
  */
 export function freePlans(plans, { claims = {}, own = {} } = {}) {
   const byPath = new Map(plans.map((plan) => [plan.path, plan]));
@@ -6758,9 +6735,8 @@ function idHolds(holder, sessionId, rows) {
  * start handed to the session it launched (`started`) is that session's for
  * the start's span whatever the rows say: a session is listed a moment
  * before its process starts, and a reader's rows may be older than the
- * claim (plans/claims-held-across-starts.md). A name, or an id `claude
- * --bg` printed (`launched`), that no row lists yet is a session starting,
- * held for the start's span.
+ * claim. A name, or an id `claude --bg` printed (`launched`), that no row lists
+ * yet is a session starting, held for the start's span.
  */
 function holderRuns(one, live, now = Date.now()) {
   const holder = one?.holder || "";
@@ -6819,8 +6795,7 @@ function unclaim(path, holder, { live, back } = {}) {
  * its `started` and `number` too, so a session taking its own claim again
  * within the span keeps it (Codex C5). `release`, keys `from` holds that go in
  * the same write, as a start lets its number's slot go with the hand-over
- * (Codex C2); `wait`, how long the guard is waited for
- * (plans/claims-held-across-starts.md).
+ * (Codex C2); `wait`, how long the guard is waited for.
  */
 function claim(
   path,
@@ -6886,7 +6861,7 @@ function ownTree(plan, executors, trees = null) {
  * The executor number claim `one` holds: the number of the start that
  * launched its holder, while the start's span lasts; past it the session is
  * listed in its number, so the claim holds it no longer, also when the
- * sessions are unread, and 0 (plans/lapsed-claims-and-handover-text.md).
+ * sessions are unread, and 0.
  */
 function heldNumber(one, now = Date.now()) {
   if (!one?.number) return 0;
@@ -6902,8 +6877,7 @@ function heldNumber(one, now = Date.now()) {
  * (`holdsClaim`, the sessions read as the live rows); null when none is. A
  * number a claim names (`number`, the start's that launched its holder) is
  * not free while the claim stands, so a second start that reads the first's
- * session with no process, or no row, never takes its number
- * (plans/claims-held-across-starts.md).
+ * session with no process, or no row, never takes its number.
  */
 export function takerFor(
   plan,
@@ -7696,7 +7670,7 @@ function startIds(live, lately = []) {
  * session the start's rows may not list yet, a moment old, so it is read
  * as live and its plan as building, and kept in `lately` for the run's next
  * starts; a plan a gone session's hand-over (`gone`) was read with is read
- * so again while its file is unchanged (plans/claims-held-follow-up.md).
+ * so again while its file is unchanged.
  */
 function rereadPlans(gone, live, before, lately = []) {
   const ids = startIds(live, lately);
@@ -7818,11 +7792,10 @@ function startHere(
             .map((p) => p.path)
         : readyForExecutor(plans).map((p) => p.path);
   if (!paths.length && kind !== "assistant") return "Nothing is waiting in the queue.";
-  // **Nor an executor on a list that cannot be read**
-  // (plans/agents-read-under-load.md): refused before a plan is picked or
-  // claimed, as `canStart` refuses it, so no plan or worktree is taken from
-  // an executor the list did not show. A start for later is deferred below
-  // as ever, its timer reading the list when it fires; a timer's or a
+  // **Nor an executor on a list that cannot be read**: refused before a plan is
+  // picked or claimed, as `canStart` refuses it, so no plan or worktree is
+  // taken from an executor the list did not show. A start for later is deferred
+  // below as ever, its timer reading the list when it fires; a timer's or a
   // hook's start, which nobody watches, is deferred to be tried again.
   if (kind === "executor" && !live && !(at > Date.now())) {
     if (dry || !(timer || hookRun())) return UNREAD_EXECUTOR;
@@ -7905,8 +7878,7 @@ function startHere(
   // the plans and numbers a usage reset's starts took before it.
   const holding = (others) =>
     Object.fromEntries([
-      // The plans it started, so a plan of one of their topics waits on it
-      // (plans/claimed-plans-no-mutual-wait.md);
+      // The plans it started, so a plan of one of their topics waits on it;
       // a claim read for one is kept, its holder and time with it.
       ...leased.map((path) => [path, { holder: "started", until: Infinity }]),
       ...Object.entries(others),
@@ -7914,8 +7886,7 @@ function startHere(
       ...passed.map((n) => [`slot:${n}`, { holder: "started", until: Infinity }]),
     ]);
   // The claims a start made that name their number: their sessions are at
-  // work there, listed or not, for the start's span (`heldNumber`)
-  // (plans/claims-held-across-starts.md, plans/lapsed-claims-and-handover-text.md).
+  // work there, listed or not, for the start's span (`heldNumber`).
   let numbered = [];
   if (kind === "executor" && agent === "executor") {
     // The replaced session's claims order two handed plans as its own hooks
@@ -8399,8 +8370,7 @@ function startHere(
   }
   // **A start holds its name** until it is logged, or for its span when its
   // launch fails, numbered again under the names' guard, so two starts at
-  // once never share one; the assistant has one name and its own slot
-  // (plans/overlapping-starts-own-names.md, plans/late-session-keeps-its-name.md).
+  // once never share one; the assistant has one name and its own slot.
   const name =
     (kind !== "assistant" && holdName(kind, liveNames({ fresh: true }))) || decision.name;
   const args = argsFor(name);
@@ -8428,9 +8398,8 @@ function startHere(
   // reads now, while the gone session's Building line is still its first, and
   // given back only while it reads as the hand-over written; a file whose
   // Building line changed, the session come up or another taking it, is left
-  // as found for the second judgment (plans/lapsed-claims-and-handover-text.md).
-  // A save in the instant between a read and its write is still lost: no
-  // lock is shared with an editor.
+  // as found for the second judgment. A save in the instant between a read and
+  // its write is still lost: no lock is shared with an editor.
   const handed = Object.entries(gone).filter(([path, one]) => {
     if (!replaced.some(({ old }) => old.sessionId === one.sessionId)) return false;
     const now = onDisk(path);
@@ -8495,8 +8464,7 @@ function startHere(
     // one read them may make it wait, and a Building line another executor
     // wrote meanwhile, with no claim, makes it no longer ready or handed;
     // either way it is given back, nothing launched, and marked so a usage
-    // reset's loop goes on past it (plans/claims-held-across-starts.md,
-    // plans/claims-held-follow-up.md). This start's own claims order two
+    // reset's loop goes on past it. This start's own claims order two
     // plans in hand with the replaced session's.
     if (agent === "executor") {
       const now = rereadPlans(gone, live, plans, lately);
@@ -8589,8 +8557,7 @@ function startHere(
   if (typeof seen === "string" && seen !== "unread") {
     // A launch that failed may still bring its session up under the name, a
     // slow launcher's as a silent one's, so the name stays held until its
-    // span lapses and no start numbers it again meanwhile
-    // (plans/late-session-keeps-its-name.md).
+    // span lapses and no start numbers it again meanwhile.
     giveBack({ keepName: true });
     // A lease's timer that failed to launch leaves its due briefs free, as a refusal does.
     if (leaseTimer) releaseLease(due);
@@ -8676,9 +8643,8 @@ function startHere(
   // takes it before its Building line.
   if (tree) {
     // The row of the id the launch read, never one listed before the launch
-    // or another session listed since under the name
-    // (plans/claim-goes-to-own-row.md); a launch that read no id long enough
-    // to tell a row by takes the first row of the name.
+    // or another session listed since under the name; a launch that read no id
+    // long enough to tell a row by takes the first row of the name.
     const own = seen?.id?.length >= 8 ? seen.id : "";
     const listed = (liveSessions({ fresh: true }) || []).filter(
       (one) => one.name === name && !known.includes(one.sessionId),
@@ -8689,7 +8655,7 @@ function startHere(
     // start's own claim is handed over in the same write, so no other takes
     // the plan between; it is the session's for the start's span with the
     // start's number, and the number's slot is let go only then, so the
-    // number is held without a gap (plans/claims-held-across-starts.md).
+    // number is held without a gap.
     const id = row ? row.sessionId : own;
     const handedOver = claim(paths[0], {
       holder: id || `name:${name}`,
@@ -8706,8 +8672,7 @@ function startHere(
     // and the rest the start took given back. The claims are not written
     // without their guard, the one thing that could not be taken: the plan
     // and the slot stay this start's and lapse with its process. A session
-    // not stopped, or not read, keeps everything, as it may be building
-    // (plans/lapsed-claims-and-handover-text.md).
+    // not stopped, or not read, keeps everything, as it may be building.
     if (!handedOver) {
       const stopped = Boolean(id) && stopNow(id, 5_000);
       const guard = `.claude/${basename(files.claims())}.guard being held past twelve seconds`;
@@ -8743,14 +8708,13 @@ function startHere(
       );
     }
   // **The brief started on is leased to the planner started on it**, so no
-  // other start takes it before its Planning line
-  // (plans/planner-start-holds-its-brief.md), as an executor's plan is
-  // claimed above; a timer's other due briefs are left free, the new
-  // planner's at its stops as any planner's. The reservation made before
-  // the launch is given the session's id: the row's whole one when the
-  // rows list it, else the id the launch read when it is long enough to
-  // tell a row by (Codex C5), else none, its name holding it; and only
-  // while it stands, since its Planning line may have ended it (Codex C4).
+  // other start takes it before its Planning line, as an executor's plan is
+  // claimed above; a timer's other due briefs are left free, the new planner's
+  // at its stops as any planner's. The reservation made before the launch is
+  // given the session's id: the row's whole one when the rows list it, else the
+  // id the launch read when it is long enough to tell a row by (Codex C5), else
+  // none, its name holding it; and only while it stands, since its Planning
+  // line may have ended it (Codex C4).
   if (kind === "planner") {
     releaseLease(due.filter((path) => path !== paths[0]));
     const own = seen?.id?.length >= 8 ? seen.id : "";
@@ -8812,7 +8776,7 @@ function startHere(
   // The session replaced is stopped three minutes on: a tired executor, or a
   // retired planner whose chat was its plan's until this next planner. A
   // copy's `endSession` stops the assistant chat it replaces itself, once the
-  // copy is confirmed (plans/assistant-takeover-never-leaves-none.md).
+  // copy is confirmed.
   if (replace && kind !== "assistant") stopLater(replace, live);
   // A replaced session is stopped three minutes on; a planner by the sweep
   // below, which finds it retired.
@@ -11660,18 +11624,17 @@ function stagedRecord(tree) {
 }
 
 /**
- * **A plan the retired session still holds is handed over first**
- * (plans/retired-mid-build-hands-over.md): each plan not built, dropped or
- * handed, and taken by no other live session (Codex C3), whose Building
- * line, or a Resumed heading with no hand-over after it, names `sessionId`,
- * live or not, gets `retiredEdit`'s section, from its text read again just
- * before the write (Codex C1), with the commits no remote has and the files
- * `git status` lists in the session's worktree. Every section is written,
- * each by a file beside the plan renamed over it, or none is: one that
- * fails puts the ones written back (Codex C2, /code-review). `{paths,
- * failed}`: the plans handed, to start first, but one stuck by its
- * hand-overs, which an executor's stop sends to the assistant (Codex C6);
- * and the words for a section that could not be written, "" when all were.
+ * **A plan the retired session still holds is handed over first**:
+ * each plan not built, dropped or handed, and taken by no other live session
+ * (Codex C3), whose Building line, or a Resumed heading with no hand-over after
+ * it, names `sessionId`, live or not, gets `retiredEdit`'s section, from its
+ * text read again just before the write (Codex C1), with the commits no remote
+ * has and the files `git status` lists in the session's worktree. Every section
+ * is written, each by a file beside the plan renamed over it, or none is: one
+ * that fails puts the ones written back (Codex C2, /code-review). `{paths,
+ * failed}`: the plans handed, to start first, but one stuck by its hand-overs,
+ * which an executor's stop sends to the assistant (Codex C6); and the words for
+ * a section that could not be written, "" when all were.
  *
  * Nothing is committed for the session. Only once the section is written is
  * the next executor started, in that worktree and on that plan. With a section
@@ -12328,8 +12291,7 @@ let launchRead = null;
  * The version of the Claude Code a launch runs: the installed one's when the
  * launch's binary is `~/.local/bin/claude` and it links to a version, else
  * what `claude --version` of the launch's binary prints, found on the
- * launch's PATH (/code-review of plans/assistant-handover-that-happens.md;
- * Codex C3); "" when neither reads. Read once a process.
+ * launch's PATH (/code-review; Codex C3); "" when neither reads. Read once a process.
  */
 function launchVersion() {
   if (launchRead !== null) return launchRead;
@@ -13149,9 +13111,9 @@ function hook(mode, input) {
       return;
     }
     const why = decision.handover ? `${decision.handover.path} was handed over` : decision.why;
-    // **A plan the retired session still holds is handed over first**
-    // (plans/retired-mid-build-hands-over.md), before its worktree goes to the
-    // executor started next, which resumes it there: no start until it is written.
+    // **A plan the retired session still holds is handed over first**,
+    // before its worktree goes to the executor started next, which resumes it
+    // there: no start until it is written.
     const kept = handOverHeld(plans, sessionId, input, why, liveIds(live));
     const paths = [
       ...new Set([
@@ -14133,9 +14095,9 @@ async function closeIssue(event, issue, plans, dry) {
   };
   // What the number is, first: `gh issue close` closes a pull request given
   // its number, and a Closes line closes issues only, so a typo or a person's
-  // own line closes nobody's pull request (plans/merge-closes-no-pull-request.md).
-  // GitHub's issues endpoint gives a pull request its `pull_request` key; a
-  // read with no answer is a failed close, the number's kind not known.
+  // own line closes nobody's pull request. GitHub's issues endpoint gives a
+  // pull request its `pull_request` key; a read with no answer is a failed
+  // close, the number's kind not known.
   let done = { status: 0, said: "" };
   if (!dry) {
     done = await gh([
@@ -14575,7 +14537,7 @@ const TELL_TRIES = 5;
 /** How long the one-shot run that sends it has. */
 const TELL_TIMEOUT = 60_000;
 
-/** The one-shot run's system prompt: the relay words of the trial (plans/open-assistant-reads-github-notes.md). */
+/** The one-shot run's system prompt: the relay words of the trial. */
 const RELAY_PROMPT =
   "You relay one message to another Claude session on this machine. Call SendMessage exactly once. Its 'to' argument is the whole Recipient line after 'Recipient: ', every character. Its 'message' argument is the Text, changing no character. Then answer with the tool's result and nothing else.";
 
@@ -14666,7 +14628,7 @@ export function addressOf(row, all, socks = process.env.WORKFLOW_SOCKS || "/tmp/
   const sock = join(socks, `${row.pid}.sock`);
   if (existsSync(sock)) return `uds:${sock}`;
   // A stopped row stays listed for weeks and takes no message, so it does not
-  // share the name (plans/assistant-chat-counts-live-rows.md).
+  // share the name.
   const alone =
     (all || []).filter((one) => one.name === row.name && statusOf(one) !== "not running").length ===
     1;

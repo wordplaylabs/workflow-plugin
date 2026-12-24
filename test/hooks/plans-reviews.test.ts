@@ -6,7 +6,7 @@ import { trialOf } from "../../plugins/workflow/scripts/project.mjs";
 import { armOf } from "../../plugins/workflow/scripts/reviews.mjs";
 import { here, temp, g, header, fixture } from "./helpers";
 
-/** plans/reviews-by-value.md: `plans reviews <start> <plan>` names the reviews a build runs. */
+/** `plans reviews <start> <plan>` names the reviews a build runs. */
 describe("plans reviews", () => {
   /** A repository with a project file (`front` in its frontmatter) and one commit. */
   const repoWith = (front = "") => {

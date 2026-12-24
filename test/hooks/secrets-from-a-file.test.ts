@@ -8,7 +8,7 @@ import { ghCommand, secret } from "../../plugins/workflow/scripts/plan-queue.mjs
 import { appJwt } from "../../plugins/workflow/scripts/github-app.mjs";
 import { here } from "./helpers";
 
-// plans/secrets-from-a-file.md: the app's key and the webhook's secret from a private file.
+// The app's key and the webhook's secret from a private file.
 describe("secrets from a file", () => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();

@@ -85,7 +85,7 @@ export const SIGNALS = [
   // About 9.8%, 9.7%, the tool names counted as JSON at every announcement;
   // this plugin's week measured again on 3 December, the names and the
   // connectors' instructions counted once a stretch as read: 9.8% before, 8.4%
-  // after (plans/connectors-by-agent.md).
+  // after.
   {
     key: "start",
     name: "what a chat loads at its start and reads again at every turn (the list of skills, tool names, instructions, the index of the notes agents keep between chats)",
@@ -108,14 +108,12 @@ export const SIGNALS = [
   },
   // 1.06, 1.06, as tool calls. Counted as commands since 4 December: 2.40
   // for a second project's week of 27 November, 1.08 as calls there; the
-  // limit asks a tenth fewer turns for the same commands, as 1.2 did for calls
-  // (plans/executor-fuller-turns.md). This plugin's week of 3 December: 2.36
-  // in the 14 chats before the rule and 2.59 in the 9 after, counted before
-  // a `$(` closed at its own parenthesis and a looked-up value counted
-  // (2.44 for the week then, 2.53 since)
-  // (plans/executor-turns-fuller-still.md). The second project's week
-  // recounted after aa2150e, with both: 2.56, so the limit is 2.56 / 0.9,
-  // 2.8 (plans/commands-limit-recounted.md).
+  // limit asks a tenth fewer turns for the same commands, as 1.2 did for calls.
+  // This plugin's week of 3 December: 2.36 in the 14 chats before the rule and
+  // 2.59 in the 9 after, counted before a `$(` closed at its own parenthesis
+  // and a looked-up value counted (2.44 for the week then, 2.53 since). The
+  // second project's week recounted after aa2150e, with both: 2.56, so the
+  // limit is 2.56 / 0.9, 2.8.
   {
     key: "commands",
     name: "commands and other tool calls per turn by executors, a shell call that runs three commands counting as three (fewer, fuller turns cost less)",
@@ -130,7 +128,7 @@ export const SIGNALS = [
   // 0.22 in this plugin's builds of 26 November to 17 December (20 in 89)
   // and 0.46 in a second project's (227 in 492), recounted on 18 December.
   // The limit is the old count's, 1, less the plan's own reading, 0.51 a
-  // built plan here (plans/long-readings-back-under-limit.md).
+  // built plan here.
   {
     key: "longAlone",
     name: "how many results of over 20,000 characters an executor got from reading one file or running one command, on average for each built plan (not counted: a plan it read, a doc of an installed plugin it read, or the result of a shell call that runs several commands)",
@@ -164,8 +162,7 @@ export const SIGNALS = [
   },
   // 0.5%, 0.0%, recounted on 18 December for the week of 26 November as this
   // count; 0.4% in the first project's week of 11 December, one build stopped
-  // for a change. The limit is twice the higher
-  // (plans/changed-plan-under-build-costs-less.md).
+  // for a change. The limit is twice the higher.
   {
     key: "unbuilt",
     name: "what executors spent with no build to show for it: chats that built nothing, the turns a chat needed to pick up a build another chat left unfinished, and the whole cost of builds stopped for a change to their plan",
@@ -198,7 +195,7 @@ export const SIGNALS = [
   },
   // Set on 3 December from a fresh executor's start here, 41,000 tokens
   // (33,000 without `Workflow`), a planner's, 37,000, and the first project's
-  // median, 44,008 (plans/connectors-by-agent.md).
+  // median, 44,008.
   {
     key: "firstTurn",
     name: "the first turn of a new chat, which holds everything a chat is given at its start, with the full descriptions of its tools",

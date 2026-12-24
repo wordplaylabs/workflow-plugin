@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { sharedCode } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import "./helpers";
 
-// plans/parallel-executors.md
-// plans/shared-docs-dont-block.md, part 2.
 describe("sharedCode", () => {
   const plan = (title: string, body: string, head = "") =>
     `# ${title}\n\nPlan only, 1 December 2026, for Javi.${head}\n\n## The change, part by part\n\n${body}\n`;
@@ -36,8 +34,8 @@ describe("sharedCode", () => {
     expect(sharedCode(mine, [a, mine])).toEqual([]);
   });
 
-  // plans/fixes-side-by-side.md: when a fix is written that changes src/x.js
-  // while another fix, ready and not built, changes it too, then it is named.
+  // When a fix is written that changes src/x.js while another fix, ready and
+  // not built, changes it too, then it is named.
   it("names another of the day's fixes that changes a code file the fix changes", () => {
     const fix = (path: string) => at(path, plan("F", "Change src/x.js.", "\n\nLands: fix."));
     expect(sharedCode(fix("plans/f.md"), [fix("plans/e.md"), fix("plans/f.md")])).toEqual([

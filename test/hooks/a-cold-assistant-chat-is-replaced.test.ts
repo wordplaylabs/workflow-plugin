@@ -10,7 +10,7 @@ import {
 } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import "./helpers";
 
-/** plans/assistant-cold-takes-fresh.md: the check, what the fresh chat is told and what plans says. */
+/** The check of a cold chat, what the fresh chat is told and what plans says. */
 describe("a cold assistant chat is replaced", () => {
   const MIN = 60_000;
   it("an assistant chat is cold when idle and quiet past the cache's hour", () => {

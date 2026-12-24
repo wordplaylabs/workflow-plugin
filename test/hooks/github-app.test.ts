@@ -9,7 +9,7 @@ import {
 import { WEBHOOK_EVENTS } from "../../plugins/workflow/scripts/github-webhook.mjs";
 import "./helpers";
 
-// plans/plans-as-github-issues.md, part 1: the queue writes on GitHub as the project's own app.
+// The queue writes on GitHub as the project's own app.
 describe("github-app", () => {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
@@ -33,7 +33,7 @@ describe("github-app", () => {
     expect(appJwt("123", pem.replace(/\n/g, "\\n"), now)).toBe(jwt);
   });
 
-  // plans/app-old-registration-said.md, part 1: what the app has, asked of GitHub.
+  // What the app has, asked of GitHub.
   const answering =
     (answers: Record<string, [number, object]>, asked: string[] = []) =>
     async (url: string) => {
@@ -108,7 +108,6 @@ describe("github-app", () => {
     ).toEqual({ where: "app", what: ["the Workflow run event"], sends: ["failed run"], slug: "s" });
   });
 
-  // plans/issue-comments-reach-assistant.md, part 1.
   it("appLacks names each event of the webhook's list the app is not sent, with what goes unsent, and with issues off only the run's and the merge's", () => {
     const url = "https://github.com/settings/installations/7";
     const all = {

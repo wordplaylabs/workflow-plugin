@@ -34,7 +34,6 @@ describe("the daily prompt", () => {
       INPUT: JSON.stringify({ session_id: id, source: "startup", hook_event_name: "SessionStart" }),
     });
 
-  // plans/two-takers-on-one-brief.md
   it("the queue tells the assistant once when both twins are planned", { timeout: 90_000 }, () => {
     const dir = project("");
     const now = Date.now();
@@ -97,7 +96,6 @@ describe("the daily prompt", () => {
     }
   });
 
-  // plans/token-costs-back-under-limits.md
   it("plans tokens says when its week is not the latest", { timeout: 60_000 }, () => {
     const dir = project("");
     const file = join(dir, ".claude", "tokens.json");
@@ -368,7 +366,6 @@ describe("the daily prompt", () => {
     }
   });
 
-  // plans/private-project-settings.md
   it("a chat's start ignores the private file before anyone writes it", { timeout: 60_000 }, () => {
     for (const form of ["", "form: compact\n"]) {
       const dir = fixture("Runs", form);
@@ -533,7 +530,6 @@ describe("the daily prompt", () => {
     expect(dailyTimers(dir).at(-1)).toBe(`daily at ${at(31, 7)}`);
   });
 
-  // plans/queue-script-consolidated.md
   it("When another process holds the daily record's guard, then a chat's start starts no timer and ends within its hook's ten seconds", () => {
     const dir = project();
     const file = join(dir, ".claude", "assistant.daily.json");
@@ -553,7 +549,7 @@ describe("the daily prompt", () => {
     expect(dailyTimers(dir)).toEqual([`daily at ${at(30, 7)}`]);
   });
 
-  // plans/assistant-cold-takes-fresh.md: a message for a cold assistant chat opens a fresh one.
+  // A message for a cold assistant chat opens a fresh one.
 
   it(
     "plans start --agent assistant opens a fresh chat in place of a cold one",
@@ -641,7 +637,6 @@ describe("the daily prompt", () => {
     rmSync(stateFile(fresh), { force: true });
   });
 
-  // plans/hand-opened-assistant-is-heard.md, part 2.
   it("a start names the recorded chat alone", { timeout: 60_000 }, () => {
     const built = (dir: string) =>
       writeFileSync(
@@ -793,7 +788,6 @@ describe("the daily prompt", () => {
       expect(ownPrompt(his), his).toBe(true);
   });
 
-  // plans/hand-opened-assistant-is-heard.md, part 3.
   it("the queue check replaces a chat held by a question", { timeout: 90_000 }, () => {
     // Under half an hour old, or a permission prompt in place of a question: no
     // chat is opened, and a young question keeps the check armed.

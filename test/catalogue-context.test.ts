@@ -31,9 +31,9 @@ const context = new URL("../plugins/workflow/scripts/catalogue-context.mjs", imp
 let repo: string;
 
 /**
- * A fake `claude` for the hook's model call (plans/catch-inconsistent-ui-at-build.md):
- * it appends a line to `FAKE_MARKER` when run, sleeps `FAKE_SLEEP` seconds,
- * exits `FAKE_EXIT`, and answers `FAKE_ANSWER` (`none` unless a case says).
+ * A fake `claude` for the hook's model call: it appends a line to `FAKE_MARKER`
+ * when run, sleeps `FAKE_SLEEP` seconds, exits `FAKE_EXIT`, and answers
+ * `FAKE_ANSWER` (`none` unless a case says).
  */
 const fakeBin = mkdtempSync(join(tmpdir(), "catalogue-fake-claude-"));
 writeFileSync(
@@ -225,7 +225,7 @@ describe("catalogue-context", () => {
     ).toBe("");
   });
 
-  // plans/executor-never-waits-follow-up.md: an executor never waits on the owner.
+  // An executor never waits on the owner.
   it("tells an executor to research and follow a new screen or flow, and another agent to ask", () => {
     const input = (agent?: string) => ({
       ...(agent ? { agent_type: agent } : {}),
@@ -451,7 +451,7 @@ tools:
         { CLAUDE_PROJECT_DIR: paper },
       ),
     ).hookSpecificOutput.additionalContext as string;
-    // plans/catalogue-hook-and-audit.md: one file with no paths governs every ui path.
+    // One file with no paths governs every ui path.
     expect(ctx).toContain("_talk/decisions.md (1 rules; it governs this file)");
   });
 
@@ -503,9 +503,9 @@ tools:
 });
 
 /**
- * **One list, in the project file, and the hook's piece said once**
- * (plans/catalogue-hook-and-audit.md): a one-file catalogue with no `paths`
- * governs every `ui` path; its instruction is printed once a session.
+ * **One list, in the project file, and the hook's piece said once**:
+ * a one-file catalogue with no `paths` governs every `ui` path; its instruction
+ * is printed once a session.
  */
 describe("a one-file catalogue with no paths", () => {
   let dir: string;
@@ -568,10 +568,10 @@ describe("a one-file catalogue with no paths", () => {
 });
 
 /**
- * **The kinds a small model names** (plans/catch-inconsistent-ui-at-build.md):
- * the Account case replayed, a settings page writing a confirmation as a
- * paragraph where the catalogue says the shared toast, caught though no path
- * or keyword reaches the toast rule; every call bounded and logged.
+ * **The kinds a small model names**: the Account case replayed, a settings page
+ * writing a confirmation as a paragraph where the catalogue says the shared
+ * toast, caught though no path or keyword reaches the toast rule; every call
+ * bounded and logged.
  */
 describe("the kinds a small model names", () => {
   let dir: string;
@@ -823,9 +823,9 @@ describe("the kinds a small model names", () => {
 });
 
 /**
- * **What an agent must hear about the catalogue is said at the edit**
- * (plans/one-reply-a-turn.md): the faults an edit writes into a catalogue file
- * are named beside that edit's result, and nothing is refused.
+ * **What an agent must hear about the catalogue is said at the edit**:
+ * the faults an edit writes into a catalogue file are named beside that edit's
+ * result, and nothing is refused.
  */
 describe("a catalogue file's faults, said at the edit", () => {
   const day = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long" });

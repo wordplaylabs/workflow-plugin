@@ -20,10 +20,9 @@ import { noteSeen, seenFile, seenIn, seenOf } from "../../plugins/workflow/scrip
 import { here, made, stateFile, fixture } from "./helpers";
 
 /**
- * **The tool hook counts what the chat holds of each file**
- * (plans/shared-file-share.md, part 1; plans/shared-count-fixes.md, part 1):
- * `seenIn`, this call's map from the hook's own input, characters over four;
- * `noteSeen` appends it to the session's log and `seenOf` sums the log.
+ * **The tool hook counts what the chat holds of each file**: `seenIn`, this
+ * call's map from the hook's own input, characters over four; `noteSeen`
+ * appends it to the session's log and `seenOf` sums the log.
  */
 describe("the tool hook counts what the chat holds of each file", () => {
   let checkout = "";

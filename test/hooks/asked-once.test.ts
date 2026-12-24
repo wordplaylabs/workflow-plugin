@@ -24,7 +24,7 @@ import {
 } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import { here, stateFile } from "./helpers";
 
-/** plans/owner-questions-plain-and-once.md, part 1: a plan that asks stays with its planner. */
+/** A plan that asks stays with its planner. */
 describe("asked once", () => {
   const MIN = 60_000;
   const now = Date.UTC(2026, 9, 28, 12, 0);
@@ -71,7 +71,7 @@ describe("asked once", () => {
     expect(askingIn(ready("plans/asks.md"), [row], options(5, { brief: "plans/x.md" }))).toBeNull();
     expect(askingIn(ready("plans/asks.md"), [row], options(31))).toBeNull();
     expect(askingIn(ready("plans/asks.md"), [row], options(null))).toBeNull();
-    // A planned plan (plans/plans-as-github-issues.md) asks as a ready one does (/code-review).
+    // A planned plan asks as a ready one does (/code-review).
     const planned = stateOf(asks.replace("builds it.\n", "builds it.\n\nIssue: #12.\n"));
     expect(planned).toMatchObject({ state: "planned", asks: true });
     expect(askingIn({ path: "plans/asks.md", ...planned }, [row], options(5))).toMatchObject({
@@ -116,8 +116,8 @@ describe("asked once", () => {
     ).toBeNull();
   });
 
-  // plans/handed-plan-asking-not-ahead.md: a handed plan is never the one of
-  // two that goes first while asking, since it never asks.
+  // A handed plan is never the one of two that goes first while asking, since
+  // it never asks.
   it("a handed plan is never asking, so it is never held from going first", () => {
     const handed = asks.replace(
       "\n## Decisions for",
@@ -287,7 +287,7 @@ describe("asked once", () => {
       expect(start("plans/asks.md")).toContain("Would run: claude");
     });
 
-    // plans/two-takers-on-one-brief.md: a plan of a brief planned twice is held.
+    // A plan of a brief planned twice is held.
     const twinPlan = (other = "") =>
       `# Tw\n\nPlan only, 25 October 2026, for Javi; the executor builds it.\n\n${other ? `Twin: plans/${other}.md, planned apart.\n\n` : ""}## Done when\n\nX.\n`;
     const twinFiles = () => ["tw-a", "tw-b"].map((name) => join(dir, "plans", `${name}.md`));
@@ -380,7 +380,7 @@ describe("asked once", () => {
       rmSync(deferredFile(), { force: true });
       return written;
     };
-    // plans/one-assistant-chat.md, part 3: the question is a message to the assistant chat.
+    // The question is a message to the assistant chat.
     const question = (
       state: { brief?: string; asked?: object },
       message = `Question for Javi: ${state.brief || "plans/asks.md"}.\nThe header; the question.`,
@@ -473,9 +473,9 @@ describe("asked once", () => {
     });
 
     /**
-     * **A plan leaves the asking deferral once it is decided or taken**
-     * (plans/research-order-and-asking-cleared.md): the planner's write of a
-     * full "Decided", then an executor's Building line, in either path form.
+     * **A plan leaves the asking deferral once it is decided or taken**:
+     * the planner's write of a full "Decided", then an executor's Building
+     * line, in either path form.
      */
     it("a decided plan, then a taken one, leaves the asking deferral", () => {
       const plan = (name: string, text: string) =>
@@ -535,9 +535,9 @@ describe("asked once", () => {
     });
 
     /**
-     * **A dropped plan is never started** (plans/dropped-plan-state.md): left
-     * out with no path, refused by path, dropped by a timer, and out of the
-     * asking deferral the moment the planner writes the section.
+     * **A dropped plan is never started**: left out with no path, refused by
+     * path, dropped by a timer, and out of the asking deferral the moment the
+     * planner writes the section.
      */
     it("a dropped plan is never started, and its drop takes it out of the asking deferral", () => {
       const file = join(dir, "plans", "dropped.md");
@@ -633,7 +633,7 @@ describe("asked once", () => {
       }
     });
 
-    // plans/plans-as-github-issues.md, part 3: a planned plan waits for Ready.
+    // A planned plan waits for Ready.
     it("a planned plan is skipped by the default pick, refused by path and listed with its issue", () => {
       const file = join(dir, "plans", "planned.md");
       const planned = `${head.replace("# ", "# Planned ")}\nIssue: #12.\n\n## What was asked\n`;
@@ -720,7 +720,7 @@ describe("asked once", () => {
               WORKFLOW_PROJECTS: projects,
               WORKFLOW_STARTS_LOG: join(dir, ".claude", "starts.log"),
               WORKFLOW_USAGE_FILE: join(dir, ".claude", "usage.json"),
-              // The executor in its worktree, executor-1 (plans/parallel-executors.md).
+              // The executor in its worktree, executor-1.
               WORKFLOW_LIVE: JSON.stringify(
                 live.map((one) => ({
                   ...one,
@@ -1051,8 +1051,8 @@ describe("asked once", () => {
       const within = reason();
       expect(within).toContain("plans/plain.md");
       expect(within).not.toContain("plans/asks.md");
-      // One plan a stop (plans/parallel-executors.md, part 2): plain.md set
-      // aside, the held plan is the first free once it may be named.
+      // One plan a stop: plain.md set aside, the held plan is the first free
+      // once it may be named.
       const plain = join(dir, "plans", "plain.md");
       const aside = join(dir, "plans", "plain.txt");
       renameSync(plain, aside);

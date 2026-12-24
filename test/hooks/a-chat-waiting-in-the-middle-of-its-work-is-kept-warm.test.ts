@@ -16,7 +16,7 @@ import { KEEP_WARM } from "../../plugins/workflow/scripts/cost.mjs";
 import { decideWarm, warmCap } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import { here, temp, stateFile, withOrigin } from "./helpers";
 
-/** plans/fewer-paid-pauses.md: a chat waiting in the middle of its work is kept warm. */
+/** A chat waiting in the middle of its work is kept warm. */
 describe("a chat waiting in the middle of its work is kept warm", () => {
   const MIN = 60_000;
   const stub = temp("warm-claude-");
@@ -270,7 +270,7 @@ process.exit(0);
   });
 
   it("the open assistant chat is sent no keep-warm message with nothing under way", () => {
-    // plans/assistant-kept-warm-only-while-work-runs.md: the fixture's building plans set aside.
+    // The fixture's building plans set aside.
     const aside = mkdtempSync(join(tmpdir(), "warm-aside-"));
     const brief = join(dir, "plans", "d.md");
     for (const name of ["a", "b", "c"])

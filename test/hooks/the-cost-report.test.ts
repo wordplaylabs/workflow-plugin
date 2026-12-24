@@ -9,7 +9,7 @@ import { fixture, here, run, temp } from "./helpers";
 
 const queue = join(here, "plan-queue.mjs");
 
-/** **The cost report** (plans/reuse-ceiling-per-agent.md, part 6): `plans cost`'s numbers. */
+/** **The cost report**: `plans cost`'s numbers. */
 describe("the cost report", () => {
   const turn = (id: string, at: string, u: object, extra: object = {}) =>
     JSON.stringify({

@@ -22,7 +22,7 @@ import {
 } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import { here } from "./helpers";
 
-// plans/adaptive-reuse.md, part 1: the inputs measured into a cached summary.
+// The inputs measured into a cached summary.
 describe("the reuse inputs are cached", () => {
   const session = (agent: string, start: number, turns: number) =>
     [

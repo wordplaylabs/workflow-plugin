@@ -22,12 +22,12 @@ export type PlanState = {
   from?: { project: string; path: string } | null;
   /** A plan's `## For <Project>: plans/<topic>.md` sections. */
   carries?: { project: string; file: string }[];
-  /** A waiting plan's or brief's `First` line (plans/priority-queue.md). */
+  /** A waiting plan's or brief's `First` line. */
   first?: First | null;
 };
-/** A `First: <date> <time>.` line, read (plans/priority-queue.md, part 1). */
+/** A `First: <date> <time>.` line, read. */
 export type First = { day: string; time: string; at: number };
-/** A brief a built plan owes the project it came from (plans/project-follow-ups-reach-the-project.md). */
+/** A brief a built plan owes the project it came from. */
 export type Carry = {
   path: string;
   project: string;
@@ -377,7 +377,7 @@ export function compactWords(): string;
 export function compactedWords(): string;
 /** An executor's start prompt: `Build <path>.`, or the resume of a handed plan. */
 export function startPrompt(path: string, plans: { state: string; path: string }[]): string;
-/** A plan's wait (plans/parallel-executors.md, part 3). */
+/** A plan's wait. */
 export type WaitsOn = { path: string; why: string } | null;
 export function freePlans<P extends { path: string; state: string; text?: string }>(
   plans: P[],
@@ -547,7 +547,7 @@ export function canStart(facts: {
   /** This project's assistant chats open on this machine, by name: an assistant start is refused beside one. */
   open?: string[];
 }): StartDecision;
-/** A brief's lease (plans/brief-lease-per-brief.md): its own end, why, holder and whether it was sent by message. */
+/** A brief's lease: its own end, why, holder and whether it was sent by message. */
 export type Lease = { until: number; why: string; holder: string; held: boolean };
 /** The leases of `.claude/handed.deferred`, by brief; `{}` with no file. */
 export function leases(): Record<string, Lease>;

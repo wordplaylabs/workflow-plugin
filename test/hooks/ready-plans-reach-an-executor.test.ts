@@ -6,8 +6,7 @@ import { describe, expect, it } from "vitest";
 import { here, made, stateFile, fakeClaude, withOrigin } from "./helpers";
 
 /**
- * **Ready plans never wait with no executor** (plans/executor-takes-next-
- * ready-plan.md, part 2): a planner's or an assistant's stop, or the end
+ * **Ready plans never wait with no executor**: a planner's or an assistant's stop, or the end
  * timer, starts one when plans are ready and none is alive, under the cheap
  * gate and the marker. A stub \`claude\` stands in: \`agents --json\` from a
  * file, \`--bg\` adds its row, and every call is logged, so a gate that reads

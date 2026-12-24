@@ -11,8 +11,7 @@ import {
 import "./helpers";
 
 /**
- * **The ceiling is worked out from measured inputs** (plans/adaptive-reuse.md,
- * part 2): the wash of decisions.md#context-cost from the agent's fresh start
+ * **The ceiling is worked out from measured inputs**: the wash of decisions.md#context-cost from the agent's fresh start
  * and turns here, raised by what the work shares, capped at 480k, and today's
  * numbers while the agent has under five sessions.
  */

@@ -60,7 +60,7 @@ import { agentsChoice, untiered } from "../plugins/workflow/scripts/catalogue.mj
 import { endLeftovers } from "./global-setup";
 
 // The end timer and the stops are recorded here, so no hook a test runs
-// leaves a timer sleeping for an hour (plans/idle-chats-end.md).
+// leaves a timer sleeping for an hour.
 process.env.WORKFLOW_STOP_LOG = join(tmpdir(), `workflow-stops-plugin-${process.pid}.log`);
 
 const scripts = new URL("../plugins/workflow/scripts/", import.meta.url).pathname;
@@ -234,7 +234,7 @@ catalogue: docs/patterns
     // The names plan-queue.mjs writes there: its literal files and one per kind.
     const source = readFileSync(join(scripts, "plan-queue.mjs"), "utf8");
     const literal = [...source.matchAll(/join\(root, "\.claude", "([^"]+)"\)/g)].map((m) => m[1]);
-    // A start's output is its own, `<kind>.<pid>.started` (plans/start-output-per-start.md).
+    // A start's output is its own, `<kind>.<pid>.started`.
     const perKind = [
       ...source.matchAll(
         /join\(root, "\.claude", `\$\{kind\}((?:\.\$\{process\.pid\})?\.[a-z]+)`\)/g,
@@ -249,9 +249,9 @@ catalogue: docs/patterns
       ...QUEUE_KINDS.flatMap((kind) =>
         perKind.map((ext) => `${kind}${ext.replace("${process.pid}", "4242")}`),
       ),
-      // An assistant chat's start (plans/project-follow-ups-reach-the-project.md).
+      // An assistant chat's start.
       "assistant.4242.started",
-      // The agent a plain chat opens as (plans/agent-set-by-the-project.md).
+      // The agent a plain chat opens as.
       "settings.local.json",
     ];
     const root = dir("ignores-");
@@ -554,11 +554,10 @@ describe("the plugin's queue in any project", () => {
       "Docs Assistant 4 (lab)",
     ])
       expect(parseName(name)).toBeNull();
-    // plans/one-assistant-chat.md, part 1: one assistant, with no number.
+    // One assistant, with no number.
     expect(sessionName("assistant", 4, { project: "Docs", machine: "lab" })).toBe("Docs Assistant");
   });
 
-  // plans/one-assistant-chat.md, part 1.
   it("opens the one assistant chat only with none open, under the shared bounds", () => {
     const log = [
       { at: 0, name: "Docs Assistant" },
@@ -782,7 +781,7 @@ describe("the status line's copy", () => {
   });
 });
 
-// plans/plans-on-the-terminal-path.md: `plans` in the owner's own terminal.
+// `plans` in the owner's own terminal.
 describe("the terminal's plans", () => {
   const record = "/fake/installed_plugins.json";
   // The owner's chat unless `started` names the kind the queue marked it with.
@@ -909,8 +908,8 @@ describe("the terminal's plans", () => {
         additionalContext: `${pathLine}\n\n${agent}`,
       });
     }
-    // plans/one-assistant-chat.md, part 7: a worker's chat is read by nobody,
-    // the file written and nothing said; the assistant's and the maker's are his.
+    // A worker's chat is read by nobody, the file written and nothing said; the
+    // assistant's and the maker's are his.
     for (const kind of ["executor", "planner", "reviewer", "result-reviewer"]) {
       const worker = dir("bin-");
       expect(hook(worker, process.env.PATH, `workflow:${kind}`)).toBe("");
@@ -1012,7 +1011,7 @@ describe("the handbook holds every rule the plugin cites", () => {
   const landing = readFileSync(join(plugin, "docs", "landing.md"), "utf8");
   const headings = [...`${handbook}\n${landing}`.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
   // The names the agent files, the scripts, the skills and the tests cite in
-  // quotation marks, collected by hand on 2 November (plans/docs-as-a-prompt.md).
+  // quotation marks, collected by hand on 2 November.
   const NAMES = [
     "A behavior is written as a scenario",
     "A brief or a plan is a prompt for the agent that reads it",
@@ -1084,7 +1083,7 @@ describe("the handbook holds every rule the plugin cites", () => {
     for (const section of SECTIONS) expect(headings, section).toContain(section);
   });
 
-  // plans/simpler-agent-files.md: an agent file cites a rule by its name, never by one gone.
+  // An agent file cites a rule by its name, never by one gone.
   it("every rule an agent file cites is in the handbook", () => {
     const flatProse = prose.replace(/\s+/g, " ");
     let cited = 0;
@@ -1098,8 +1097,8 @@ describe("the handbook holds every rule the plugin cites", () => {
       ].map((m) => m[1]),
     ];
     const agentFile = (name: string) => readFileSync(join(plugin, "agents", name), "utf8");
-    // plans/agent-files-length.md: a step file's names are checked too, its own headings and
-    // lead-ins and those of the agent file that sends the agent to it counting as its own.
+    // A step file's names are checked too, its own headings and lead-ins and
+    // those of the agent file that sends the agent to it counting as its own.
     const files = [
       ...readdirSync(join(plugin, "agents")).map((agent) => ({
         agent,
@@ -1305,7 +1304,7 @@ describe("a brief or a plan is a prompt", () => {
 
   // The section an executor checks a plan by, in the files that write one.
   it("the assistant's brief and short plan each hold Done when and the Follows line", () => {
-    // plans/agent-files-length.md: both templates are handing-on.md's.
+    // Both templates are handing-on.md's.
     const text = readFileSync(join(plugin, "docs", "handing-on.md"), "utf8");
     const blocks = [...text.matchAll(/```\n(\s*# <Title[\s\S]*?)```/g)].map((m) => m[1]);
     const brief = blocks.find((b) => b.includes("Brief for the planner"))!;
@@ -1821,8 +1820,8 @@ describe("a pull request stacked only on one it cannot be built without", () => 
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
   };
-  // plans/stacked-merged-parent-gaps.md: the repository the three tests below build on, its
-  // parent `p` (P1, P2 at `head`) not yet landed on `b`, its topic `t` from P1.
+  // The repository the three tests below build on, its parent `p` (P1, P2 at
+  // `head`) not yet landed on `b`, its topic `t` from P1.
   const repo = (cwd: string) => {
     const git = (...args: string[]) =>
       spawnSync("git", args, { cwd, env, encoding: "utf8", input: "" });
@@ -1880,7 +1879,7 @@ describe("a pull request stacked only on one it cannot be built without", () => 
     return { git, ok, edit, commit, sameTree, squashAlone, head };
   };
 
-  // plans/stacked-base-edge-cases.md, part 2, the test: the four merges, run by git.
+  // The four merges, run by git.
   it("a squash-merged parent's work comes in once", () => {
     const { git, ok, edit, commit, sameTree, squashAlone, head } = repo(dir("squash-"));
     ok("merge", "-q", "--squash", "p");
@@ -1928,8 +1927,8 @@ describe("a pull request stacked only on one it cannot be built without", () => 
     expect(two.squashAlone(last, two.head)).toBe(false);
   });
 
-  // plans/stacked-merged-parent-gaps.md, part 1, the test: a parent that landed otherwise is
-  // merged with its head as the base, by merge-tree, an `ours` merge, a restore and a commit.
+  // A parent that landed otherwise is merged with its head as the base, by
+  // merge-tree, an `ours` merge, a restore and a commit.
   it("a rebase-merged parent's work comes in once", () => {
     const message = "Merge origin/b into t, with #1's head as base";
     const withBase = (at: ReturnType<typeof repo>) => {
@@ -2031,8 +2030,8 @@ describe("a pull request stacked only on one it cannot be built without", () => 
     expect(readFileSync(join(other, "local.env"), "utf8")).toBe("x\n");
   });
 
-  // plans/stacked-merged-parent-gaps.md, part 2, the test: the recovery brings a squash-merged
-  // parent's work in by the four merges before it compares the topic with the branch.
+  // The recovery brings a squash-merged parent's work in by the four merges
+  // before it compares the topic with the branch.
   it("a stacked topic left with no pull request is compared with its merged parent's work in", () => {
     const { git, ok, commit, sameTree, squashAlone, head } = repo(dir("recovery-"));
     ok("merge", "-q", "--squash", "p");
@@ -2087,7 +2086,7 @@ describe("the reuse ceiling and the reviewer", () => {
     expect(readFileSync(join(fresh, ".claude", "workflow.md"), "utf8")).toContain(
       "# land: pull-request    a pull request per topic, and one more for each day's small fixes (once that day's pull request is merged, the day's later small fixes get a new pull request); omit to push everything",
     );
-    // plans/fixes-part-two-same-day.md: the starter names the owner's time zone.
+    // The starter names the owner's time zone.
     expect(readFileSync(join(fresh, ".claude", "workflow.md"), "utf8")).toContain(
       "# timezone: Europe/Madrid   the project owner's time zone, by its name in the IANA time zone database: the day a small fix belongs to, and the date in the title of that day's pull request, are that zone's; omit to use the machine's clock",
     );
@@ -2100,8 +2099,8 @@ describe("the reuse ceiling and the reviewer", () => {
       writeFileSync(join(root, ".claude", "workflow.md"), `---\nname: R\n${front}---\n`);
       return project(root).reuse;
     };
-    // plans/one-assistant-chat.md, part 2: the assistant's, where its chat is compacted;
-    // 180k since plans/fewer-paid-pauses.md, until five compactions are measured.
+    // The assistant's, where its chat is compacted; 180k until five compactions
+    // are measured.
     const defaults = { executor: 200_000, planner: 160_000, assistant: 180_000 };
     expect(at("")).toEqual(defaults);
     expect(at("reuse: nothing\n")).toEqual(defaults);
@@ -2145,7 +2144,7 @@ describe("the reuse ceiling and the reviewer", () => {
   });
 });
 
-/** plans/owner-questions-plain-and-once.md, part 3: the hooks manifest runs the plain-words check. */
+/** The hooks manifest runs the plain-words check. */
 describe("the hooks manifest", () => {
   const manifest = JSON.parse(
     readFileSync(new URL("../plugins/workflow/hooks/hooks.json", import.meta.url), "utf8"),
@@ -2155,7 +2154,7 @@ describe("the hooks manifest", () => {
       .filter((entry: { matcher?: string }) => entry.matcher === matcher)
       .flatMap((entry: { hooks: { command: string }[] }) => entry.hooks.map((h) => h.command));
 
-  // plans/one-reply-a-turn.md: the audit's three hooks are gone and none took their place.
+  // The audit's three hooks are gone and none took their place.
   it("starts one process at a prompt, a stop and an MCP call, two at an edit and at a shell command", () => {
     type Entry = { matcher?: string; hooks: { command: string }[] };
     const started = (tool: string) =>
@@ -2246,7 +2245,7 @@ describe("the hooks manifest", () => {
     ]);
   });
 
-  // plans/catch-inconsistent-ui-at-build.md: room for the small model's one call.
+  // Room for the small model's one call.
   it("gives the catalogue hook thirty seconds, for its model call", () => {
     const entry = manifest.hooks.PreToolUse.find(
       (e: { matcher: string }) => e.matcher === "Edit|Write|MultiEdit|mcp__.*",
@@ -2254,7 +2253,7 @@ describe("the hooks manifest", () => {
     expect(entry.hooks.map((h: { timeout: number }) => h.timeout)).toEqual([30]);
   });
 
-  // plans/one-assistant-chat.md, part 3: the planner's question is a message.
+  // The planner's question is a message.
   it("runs the queue's tool hook on a message, for the window's time", () => {
     const tool = manifest.hooks.PreToolUse.find((entry: { matcher: string }) =>
       entry.matcher.split("|").includes("SendMessage"),
@@ -2264,7 +2263,7 @@ describe("the hooks manifest", () => {
     ]);
   });
 
-  // plans/shared-count-fixes.md, part 1: a Read is counted by a bare node start, not the queue.
+  // A Read is counted by a bare node start, not the queue.
   it("counts a Read with seen.mjs alone, and the other tools' calls in the queue's wrote mode", () => {
     expect(commands("PostToolUse", "Read")).toEqual([
       'node "${CLAUDE_PLUGIN_ROOT}/scripts/seen.mjs"',
@@ -2274,7 +2273,6 @@ describe("the hooks manifest", () => {
     ]);
   });
 
-  // plans/assistant-handover-that-happens.md, part 2.
   it("tells a compaction what to keep, and the chat that it was compacted", () => {
     expect(commands("PreCompact")).toEqual([
       'node "${CLAUDE_PLUGIN_ROOT}/scripts/plan-queue.mjs" compact',
@@ -2284,7 +2282,7 @@ describe("the hooks manifest", () => {
     ]);
   });
 
-  // plans/plans-on-the-terminal-path.md: every session's start writes the terminal's plans.
+  // Every session's start writes the terminal's plans.
   it("writes the terminal's plans at every session's start", () => {
     expect(
       commands("SessionStart", "startup|resume|clear").some((c: string) =>
@@ -2337,8 +2335,8 @@ describe("installing by asking Claude", () => {
   });
 });
 
-// plans/install-checks-itself.md: an incomplete copy is said plainly.
-// plans/install-fix-safe.md: its fix puts the files back and deletes nothing.
+// An incomplete copy is said plainly. Its fix puts the files back and deletes
+// nothing.
 describe("the install check", () => {
   const repo = new URL("../", import.meta.url).pathname;
   const plugin = join(repo, "plugins", "workflow");
@@ -2645,13 +2643,12 @@ describe("the install check", () => {
   });
 });
 
-// plans/priority-queue.md, part 6 and part 7.
 describe("a plan put first", () => {
   const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
   it("the Plan first message is one sentence in three files", () => {
     const message =
       "`Plan first: plans/<topic>.md. Build it next, once the plan in hand is built; nothing to answer.`";
-    // plans/agent-files-length.md: the assistant's is handing-on.md's.
+    // The assistant's is handing-on.md's.
     const file = (agent: string) =>
       agent === "assistant"
         ? join(plugin, "docs", "handing-on.md")
@@ -2688,8 +2685,7 @@ describe("an executor never waits on the owner", () => {
   const read = (path: string) => readFileSync(join(plugin, path), "utf8");
   const flat = (text: string) => text.replace(/\s+/g, " ");
 
-  // plans/one-assistant-chat.md, parts 3 to 6: the owner talks to one chat.
-  // Structure: the frontmatter Claude Code reads.
+  // The owner talks to one chat. Structure: the frontmatter Claude Code reads.
   it("the planner and the executor have no tool that asks or tells the owner", () => {
     const front = (agent: string) => /^---\n([\s\S]*?)\n---/.exec(read(`agents/${agent}.md`))![1];
     const disallowed = (agent: string) =>
@@ -2706,8 +2702,8 @@ describe("an executor never waits on the owner", () => {
     }
   });
 
-  // plans/executors-build-in-worktrees.md, part 6: nothing in an
-  // executor's worktree is the owner's, so its clean start stashes it whole.
+  // Nothing in an executor's worktree is the owner's, so its clean start
+  // stashes it whole.
   it("when an executor's worktree holds a change and an untracked file, the stash takes both and the switch follows, the ignored .env staying", () => {
     const clean = /4\. Start clean:.*? 5\. /.exec(flat(read("agents/executor.md")))![0];
     // The command as the file gives it, run.
@@ -2750,7 +2746,7 @@ describe("an executor never waits on the owner", () => {
   });
 });
 
-// plans/agent-set-by-the-project.md: the plugin sets no agent; a project's own local settings do.
+// The plugin sets no agent; a project's own local settings do.
 describe("the agent a project's chats open as", () => {
   const local = (root: string) => join(root, ".claude", "settings.local.json");
   const readLocal = (root: string) => readFileSync(local(root), "utf8");
@@ -2937,7 +2933,7 @@ describe("the agent a project's chats open as", () => {
     expect(JSON.parse(readLocal(compact)).agent).toBe("workflow:maker");
   });
 
-  // plans/app-old-registration-said.md, part 4: an app that sends no failed run is said once.
+  // An app that sends no failed run is said once.
   it("says once in the owner's chat that the app sends no failed run, again when that changes", () => {
     const root = project();
     writeFileSync(
@@ -2977,7 +2973,7 @@ describe("the agent a project's chats open as", () => {
     });
     expect(start("a2")).toBe("");
     record(accept);
-    // plans/one-assistant-chat.md, part 7: a worker's chat is read by nobody; the assistant's is his.
+    // A worker's chat is read by nobody; the assistant's is his.
     expect(start("a3", "workflow:planner")).toBe("");
     expect(start("a3b", "workflow:executor")).toBe("");
     expect(JSON.parse(start("a4", "workflow:assistant")).systemMessage).toBe(appLine(accept));
@@ -2998,19 +2994,19 @@ describe("the agent a project's chats open as", () => {
   });
 });
 
-// plans/landing-doc-length.md: a step file is read whole, so it is held to a plan's length.
+// A step file is read whole, so it is held to a plan's length.
 describe("a file an agent reads whole at a step is thirty thousand characters at most", () => {
   const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
   const read = (path: string) => readFileSync(join(plugin, path), "utf8");
 
   it("holds landing.md, description.md, github.md, github-writing.md, handing-on.md, after-a-build.md, push.md and the skills' files to thirty thousand characters", () => {
-    // plans/step-file-cap-follow-up.md: a skill's files are read whole when it runs.
+    // A skill's files are read whole when it runs.
     const skills = readdirSync(join(plugin, "skills"), { recursive: true, encoding: "utf8" })
       .filter((name) => name.endsWith(".md"))
       .map((name) => `skills/${name}`);
     expect(skills).toContain("skills/setup/SKILL.md");
-    // plans/step-file-cap-second-follow-up.md: the writing plugin's skills are read whole too,
-    // named by their path from the repository's root.
+    // The writing plugin's skills are read whole too, named by their path from
+    // the repository's root.
     const repo = new URL("../", import.meta.url).pathname;
     const writing = readdirSync(join(repo, "plugins/writing/skills"), {
       recursive: true,
@@ -3058,8 +3054,8 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
   });
 });
 
-// plans/agent-files-length.md: an agent file is in the context at every turn, so it gets half
-// a step file's cap, and its push and handing-on steps are files read at their step.
+// An agent file is in the context at every turn, so it gets half a step file's
+// cap, and its push and handing-on steps are files read at their step.
 describe("an agent file is fifteen thousand characters at most", () => {
   const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
   const read = (path: string) => readFileSync(join(plugin, path), "utf8");
@@ -3105,7 +3101,6 @@ describe("an agent file is fifteen thousand characters at most", () => {
   });
 });
 
-// plans/daily-prompt-for-the-assistant.md, steps 1 and 2.
 describe("the daily prompt's key and time", () => {
   const withFront = (front: string) => {
     const root = dir("daily-");
@@ -3162,7 +3157,7 @@ describe("the daily prompt's key and time", () => {
     );
   });
 
-  // plans/bot-issue-prompts-assistant.md, part 1: the labels key, a map of a label to its prompt.
+  // The labels key, a map of a label to its prompt.
   it("reads the labels key as labels and prompts, in the file's order", () => {
     const root = withFront(
       "labels:\n  suites: /plan-failures\n  Nightly-Red:   /triage   now \n  empty:\n  listed:\n    - /plan\n    - failures\n",
@@ -3182,7 +3177,7 @@ describe("the daily prompt's key and time", () => {
     );
   });
 
-  // plans/report-wakes-assistant.md, step 1: the reports key, a prompt and its paths.
+  // The reports key, a prompt and its paths.
   it("reads the reports key as a prompt and its paths", () => {
     const root = withFront(
       'reports:\n  prompt: /read-report   now \n  paths:\n    - "runs/**/report.md"\n    - " runs/{a,b}/causes.md "\n    - ""\n    - /etc/report.md\n    - runs/../secret.md\n',
@@ -3230,7 +3225,7 @@ describe("the daily prompt's key and time", () => {
   });
 });
 
-// plans/private-project-settings.md: one person's setup, in a file git ignores.
+// One person's setup, in a file git ignores.
 describe("the private file", () => {
   const LOCAL = ".claude/workflow.local.md";
   const gitIn =
@@ -3505,7 +3500,7 @@ describe("the private file", () => {
   });
 });
 
-// plans/review-of-the-result.md: a plan that asks for it has its result judged last, without the diff.
+// A plan that asks for it has its result judged last, without the diff.
 describe("the result review", () => {
   const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
   const read = (path: string) => readFileSync(join(plugin, path), "utf8");
@@ -3520,7 +3515,7 @@ describe("the result review", () => {
   });
 });
 
-// plans/cold-reader-loop.md: plans, briefs and the plugin's docs are read by cold readers in rounds.
+// Plans, briefs and the plugin's docs are read by cold readers in rounds.
 describe("what an agent writes for another to read is read cold", () => {
   const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
   const read = (path: string) => readFileSync(join(plugin, path), "utf8");
@@ -3545,7 +3540,7 @@ describe("what an agent writes for another to read is read cold", () => {
   });
 });
 
-// plans/github-writing-short.md: what the queue writes on GitHub has rules, a shape for each kind
+// What the queue writes on GitHub has rules, a shape for each kind
 // and readers that report a broken one.
 describe("what the queue writes on GitHub", () => {
   const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
@@ -3586,7 +3581,6 @@ describe("the tests' git", () => {
   });
 });
 
-// plans/tests-touch-no-real-project.md
 describe("the tests' own project, chats and claude", () => {
   const run = process.env.WORKFLOW_TESTS_TMPDIR || "";
 
@@ -3659,7 +3653,6 @@ describe("the tests' own project, chats and claude", () => {
 });
 
 describe("the tools an agent file disallows", () => {
-  // plans/connectors-by-agent.md
   // Structure: the frontmatter Claude Code reads.
   it("no agent of the queue has Workflow, and the executor no ScheduleWakeup", () => {
     const raw = (agent: string) =>

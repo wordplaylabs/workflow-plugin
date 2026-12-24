@@ -556,11 +556,13 @@ statement or ending the rule. The tier is read there and nowhere else: a
 parenthesis inside the statement (`**Per-step (per row) toggle.**`) or in
 the middle of the body is never one, and a fenced example is no rule. An
 entry may open with an id, ``- `presenter-bold` **The presenter's name is
-bold.** (Javi, 2026-10-21)``, cited as `file#id`; it names the plans that
-decided it. A change to a rule rewrites its entry, the rule and its
-reasons as they stand, and adds no dated note; a rule that reverses an
-earlier call keeps that line struck through under it, and one that only
-sharpens it keeps none. How a rule was decided before is never lost:
+bold.** (Javi, 2026-10-21)``, cited as `file#id`. An entry says what
+holds now and why, and names no plan and no commit. A change to a rule
+rewrites its entry, the rule and its reasons as they stand, and adds no
+dated note. A rule that reverses an earlier call says in a clause what
+it replaced, unless the rest of the entry already says it, and keeps no
+struck line (the old rule crossed out between `~~` marks). A struck line
+an older catalogue still keeps is read as history, never as the rule. How a rule was decided before is never lost:
 every change to an entry is in the repository's history, read with
 `git log -p -- <the catalogue's file>` and searched for the entry's id.
 What is not there was not decided.
@@ -584,8 +586,9 @@ override naming no inherited id, an entry at the agent's choice.
 named product (`as GitHub does`), a written source (`per <source>`) or a
 measurement (`observed in <x>`) is replaced only by a better-grounded one,
 named. `the agent's choice` is retired: an entry at it is a fault, until
-it is re-tiered, confirmed as a person's call or deleted. A reversed rule stays
-struck through under its replacement; a retired one says "retired".
+it is re-tiered, confirmed as a person's call or deleted. A reversed
+rule is rewritten as its replacement; a retired one keeps its entry,
+which says "retired".
 (decisions.md#tier-says-who)
 
 **A decision has a name; a part has none.** Nobody owns a file, a screen

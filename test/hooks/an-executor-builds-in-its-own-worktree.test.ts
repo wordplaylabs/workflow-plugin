@@ -23,7 +23,6 @@ import {
 } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import { here, made, temp, g, stateFile, fakeClaude } from "./helpers";
 
-// plans/executors-build-in-worktrees.md
 describe("an executor builds in its own worktree", () => {
   /** A checkout with one commit as origin/test, a ready plan and a `claude` that records its starts. */
   const checkout = (name: string, ignores = "", separate = false) => {
@@ -104,7 +103,6 @@ describe("an executor builds in its own worktree", () => {
     expect(existsSync(one.tree)).toBe(false);
   });
 
-  // plans/connectors-by-agent.md
   it("starts an executor and a planner with their own settings file on the command line, and a chat with none without it", () => {
     const one = checkout("Agents");
     const executorFile = join(one.dir, ".claude", "settings.executor.json");
@@ -280,7 +278,7 @@ describe("an executor builds in its own worktree", () => {
     },
   );
 
-  // plans/connectors-by-agent.md: pins what ensureTree does.
+  // Pins what ensureTree does.
   it(
     "a change to the checkout's local settings reaches a kept worktree at its executor's next start",
     { timeout: 30_000 },
@@ -324,7 +322,7 @@ describe("an executor builds in its own worktree", () => {
     expect(existsSync(join(one.tree, ".env"))).toBe(false);
   });
 
-  // plans/tracked-plans-worktrees.md: a project that keeps plans/ in git.
+  // A project that keeps plans/ in git.
   /** The fixture with plans/ kept: plans/README.md and plans/x.md committed, origin/test moved there. */
   const keep = (one: ReturnType<typeof checkout>) => {
     writeFileSync(
@@ -498,9 +496,9 @@ describe("an executor builds in its own worktree", () => {
     },
   );
 
-  // plans/executor-retired-before-deploy-check.md: the executor writes its
-  // record under the draft heading, its Building line standing, and plans add
-  // closes it once it holds what the project's After the push showed.
+  // The executor writes its record under the draft heading, its Building line
+  // standing, and plans add closes it once it holds what the project's After
+  // the push showed.
   /** A plan whose record is a draft: `body` under the draft heading, `taking` above the header. */
   const recorded = (
     body: string,
@@ -636,7 +634,6 @@ describe("an executor builds in its own worktree", () => {
     expect(g(one.tree, "show", "HEAD:plans/x.md")).toBe(draft.trim());
   });
 
-  // plans/planner-finishes-its-hand-off.md, part 4.
   it("a brief an executor writes shares nothing with it", { timeout: 30_000 }, () => {
     const one = checkout("Author");
     one.queue(["start"]);
@@ -657,7 +654,6 @@ describe("an executor builds in its own worktree", () => {
     ]);
   });
 
-  // plans/planner-finishes-its-hand-off.md, part 5.
   it(
     "plans add closes the record when a finished rebase left REBASE_HEAD",
     { timeout: 30_000 },
@@ -858,7 +854,7 @@ describe("an executor builds in its own worktree", () => {
       utimesSync(file, earlier, earlier);
       writeFileSync(one.rows, "[]");
       // Its session gone past the start's span, the claim holds its number no
-      // longer (plans/claims-held-across-starts.md).
+      // longer.
       const claimsFile = join(one.dir, ".claude", "executor.claims.json");
       const table = JSON.parse(readFileSync(claimsFile, "utf8"));
       for (const one of Object.values(table) as { started?: number }[])

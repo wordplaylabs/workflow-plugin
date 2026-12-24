@@ -16,9 +16,8 @@ import { appLine, webhookLine, unreadLines } from "../../plugins/workflow/script
 import { WEBHOOK_EVENTS } from "../../plugins/workflow/scripts/github-webhook.mjs";
 import { freePort, fakeClaude } from "./helpers";
 
-// plans/app-old-registration-said.md: an app that cannot send a failed run is said once, and its
-// listener reads them itself until it can; plans/issue-comments-reach-assistant.md: any event
-// the queue reads.
+// An app that cannot send a failed run is said once, and its listener reads
+// them itself until it can; so it does for any event the queue reads.
 describe("an app that sends no failed run", () => {
   const both = ["Actions read and write", "the Workflow run event"];
   const url = "https://github.com/settings/installations/7";
@@ -44,7 +43,6 @@ describe("an app that sends no failed run", () => {
     );
   });
 
-  // plans/issue-comments-reach-assistant.md, part 1.
   it("appLine and webhookLine say what the app is not sent", () => {
     const comments = {
       ...app,
@@ -69,7 +67,6 @@ describe("an app that sends no failed run", () => {
     );
   });
 
-  // plans/checks-read-with-the-app.md, parts 1 and 2.
   it("unreadLines says a list or the checks GitHub would not give, and nothing without", () => {
     expect(unreadLines({})).toEqual([]);
     expect(unreadLines({ readAt: "2026-11-15T09:00:00.000Z", runs: [] })).toEqual([]);
@@ -273,7 +270,7 @@ else say([]);
       },
     );
 
-    // plans/issue-comments-reach-assistant.md, part 1: the app in the project that asked.
+    // The app in the project that asked.
     let commentTries = 0;
     it(
       "a listener whose app lacks the Issue comment event reads every interval, and stops once the app has it",
@@ -339,8 +336,7 @@ else say([]);
       },
     );
 
-    // plans/issue-comments-reach-assistant.md, Codex C5 and /code-review: issues turned on or off
-    // while the listener runs.
+    // Issues turned on or off while the listener runs.
     it(
       "a listener asks its app again when issues are turned on, reads while it lacks their events, and stops when they are off",
       { timeout: 60_000, retry: 2 },

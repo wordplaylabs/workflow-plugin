@@ -13,8 +13,7 @@ import {
 import { temp } from "./helpers";
 
 /**
- * **A brief reaches a planner that can plan it now** (plans/briefs-reach-a-
- * free-planner.md): a planner is judged at `plans start` by what it can do
+ * **A brief reaches a planner that can plan it now**: a planner is judged at `plans start` by what it can do
  * now, a busy one is never messaged, and a brief left with a live planner is
  * leased to it for thirty minutes.
  */
@@ -75,7 +74,6 @@ describe("a brief reaches a free planner", () => {
     expect(decision.replace).toBeUndefined();
   });
 
-  // plans/planner-finishes-its-hand-off.md, part 1.
   it("a planner with work in hand is started beside, not replaced", () => {
     const checkout = temp("beside-");
     mkdirSync(join(checkout, "plans", "own"), { recursive: true });
@@ -165,8 +163,8 @@ describe("a brief reaches a free planner", () => {
     expect(decision.note).toContain(
       `Started beside Docs Planner 34 [planner-], which is waiting for input with a context of 230k (${blockedWhy}).`,
     );
-    // plans/brief-lease-per-brief.md (Decided): a busy planner with room keeps
-    // the brief at the lease's end, and the lease renews.
+    // A busy planner with room keeps the brief at the lease's end, and the
+    // lease renews.
     const busy = planner(37, "busy", 50, { id: "planner-37-busy", on: "plans/y.md" });
     expect(canStart(facts([blocked, idle, busy], "plans/b.md", { unwatched: true }))).toMatchObject(
       {
@@ -178,8 +176,8 @@ describe("a brief reaches a free planner", () => {
     );
   });
 
-  // plans/brief-lease-per-brief.md, part 3: a brief sent by message is its
-  // holder's for the lease; one waiting for a busy planner is anyone's.
+  // A brief sent by message is its holder's for the lease; one waiting for a
+  // busy planner is anyone's.
   it("freeBriefs leaves out a brief held by message by another live planner, and keeps the rest", () => {
     const plans = ["a", "b", "c", "d", "e", "f"]
       .map((x) => ({ path: `plans/${x}.md`, state: "brief" }))
@@ -217,7 +215,6 @@ describe("a brief reaches a free planner", () => {
     ).not.toContain("plans/e.md");
   });
 
-  // plans/planner-start-holds-its-brief.md, part 2.
   it("freeBriefs leaves out a brief a fresh planner was started on: for the start's span while no row lists it, while its row lives after, and no longer once it is gone or retired", () => {
     const plans = ["a", "b", "c", "d"].map((x) => ({ path: `plans/${x}.md`, state: "brief" }));
     const later = now + 30 * MIN;
@@ -280,10 +277,10 @@ describe("a brief reaches a free planner", () => {
     ).toEqual(["plans/a.md", "plans/b.md", "plans/c.md", "plans/d.md"]);
   });
 
-  // plans/briefs-reach-a-free-planner-follow-up.md: "A chat holds every plan
-  // it wrote until a Building line takes it", at the timer too.
+  // "A chat holds every plan it wrote until a Building line takes it", at the
+  // timer too.
   it("canStart, unwatched, starts beside an idle planner that holds a plan not yet building", () => {
-    // plans/planner-holds-unread-plan.md: a plan the queue cannot read is held too.
+    // A plan the queue cannot read is held too.
     for (const stands of ["ready, for the executor", "not read by the queue"]) {
       const holding = {
         ...planner(35, "idle", 50, { id: "planner-35-holds" }),
@@ -299,8 +296,7 @@ describe("a brief reaches a free planner", () => {
     }
   });
 
-  // plans/planner-holds-unread-plan.md: a held plan the queue cannot read is
-  // told from one whose file is gone.
+  // A held plan the queue cannot read is told from one whose file is gone.
   it("says a held plan with no header is not read by the queue, and gone once deleted", () => {
     const dir = mkdtempSync(join(tmpdir(), "workflow-unread-held-"));
     mkdirSync(join(dir, "plans"));
@@ -367,7 +363,7 @@ describe("a brief reaches a free planner", () => {
     expect(decision.note).toContain("Started beside Docs Planner 34 [planner-], which is idle");
   });
 
-  // The six steps of 6 November, replayed in order (part 6).
+  // The six steps of 6 November, replayed in order.
   it("replays 6 November: five briefs reach a planner that can plan them, none waits behind a question", () => {
     const p34 = planner(34, "busy", 230, {
       on: "plans/headless-ui-popovers.md",

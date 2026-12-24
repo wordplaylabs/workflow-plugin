@@ -11,10 +11,10 @@ import { globToRegExp } from "./project.mjs";
 
 /**
  * The most lines, added and deleted together, a small build changes. Measured
- * on 840 built plans of two projects (plans/reviews-by-value.md): at 30 or
- * fewer 74 percent of Codex's runs and 63 percent of the code review's fixed
- * nothing, and a fixed finding of the code review cost $1.68 against $0.50
- * above it; from 31 lines on every review pays.
+ * on 840 built plans of two projects: at 30 or fewer 74 percent of Codex's runs
+ * and 63 percent of the code review's fixed nothing, and a fixed finding of the
+ * code review cost $1.68 against $0.50 above it; from 31 lines on every review
+ * pays.
  */
 export const SMALL = 30;
 

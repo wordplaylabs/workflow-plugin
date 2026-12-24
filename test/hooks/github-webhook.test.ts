@@ -42,7 +42,7 @@ import {
 } from "../../plugins/workflow/scripts/github-webhook.mjs";
 import { here, temp, g, freePort, stateFile, header, fixture, fakeClaude } from "./helpers";
 
-// plans/github-watched.md: what people write on GitHub reaches the queue on its own.
+// What people write on GitHub reaches the queue on its own.
 describe("github webhook", () => {
   const sign = (secret: string, body: string) =>
     `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
@@ -259,8 +259,8 @@ describe("github webhook", () => {
     expect(first.seen.labeled).toEqual(["21:status: planning"]);
   });
 
-  // plans/people-comments-reach-the-queue.md, part 2: a named person's comment is an event
-  // wherever it is written; another writer's stays where it was.
+  // A named person's comment is an event wherever it is written; another
+  // writer's stays where it was.
   const named = { ...context, people: ["Henry", "reader"] };
   const onIssue = (id: string, login: string, number = 30) =>
     itemsOfDelivery(
@@ -311,8 +311,8 @@ describe("github webhook", () => {
     );
   });
 
-  // plans/people-notes-seen-and-one-click.md, part 2: ticking the offer's box is the one edit of
-  // a comment that is an event, a named person's yes, told once.
+  // Ticking the offer's box is the one edit of a comment that is an event, a
+  // named person's yes, told once.
   const offer = (mark: string) =>
     `@henry A second look.\n\nDo you want me to plan and build it, or will you build it yourself? I'll wait for your answer.\n\n- [${mark}] ${OFFER_BOX}`;
   const onTick = (
@@ -426,9 +426,9 @@ describe("github webhook", () => {
     ).toEqual([]);
   });
 
-  // plans/catch-up-read-misses-no-comment.md, parts 1 and 2: what was seen is kept by GitHub's id
-  // of each comment and review, so a comment the webhook missed is found by a read whatever was
-  // heard on its thread since.
+  // What was seen is kept by GitHub's id of each comment and review, so a
+  // comment the webhook missed is found by a read whatever was heard on its
+  // thread since.
   it("itemsOfDelivery gives a comment, a review and an inline comment GitHub's id of it", () => {
     const comment = itemsOfDelivery(
       "issue_comment",
@@ -536,8 +536,8 @@ describe("github webhook", () => {
     expect(newer.seen.issues).toEqual({ 30: at(11) });
   });
 
-  // plans/catch-up-read-complete.md, part 1: an item whose author's permission could not be read
-  // is not judged, so the next read judges it.
+  // An item whose author's permission could not be read is not judged, so the
+  // next read judges it.
   it("githubEvents leaves an item whose author's permission is unknown unseen, and names the author", () => {
     const unknown = { ...seen, permissions: { anton: "write" } };
     const left = githubEvents(unknown, heard("u1", "IC_u", 30, "henry", 9), named);
@@ -569,8 +569,8 @@ describe("github webhook", () => {
     expect(bot.unjudged).toEqual([]);
   });
 
-  // plans/catch-up-read-complete.md, part 3: a label is told again when put on after it was last
-  // told, so the seen file keeps when.
+  // A label is told again when put on after it was last told, so the seen file
+  // keeps when.
   it("githubEvents keeps when a label was told", () => {
     const label = (delivery: string, minute: number) =>
       itemsOfDelivery(
@@ -604,8 +604,8 @@ describe("github webhook", () => {
     expect(githubEvents(again.seen, label("r4", 9), context).events).toEqual([]);
   });
 
-  // plans/bot-issue-prompts-assistant.md, part 2: the repository's own workflow writing on an
-  // open issue with a label the project file names is a prompt event, told once by its id.
+  // The repository's own workflow writing on an open issue with a label the
+  // project file names is a prompt event, told once by its id.
   const suites = {
     number: 198,
     title: "Failed and flaky tests",
@@ -760,7 +760,7 @@ describe("github webhook", () => {
     expect(noteFor(events[0])).not.toContain("# GitHub");
   });
 
-  // plans/github-note-crlf.md: a comment written with CRLF line endings is noted line by line.
+  // A comment written with CRLF line endings is noted line by line.
   it("a CRLF comment's note keeps no carriage return", () => {
     const [, event, payload] = deliveries[1] as [string, string, { comment: object }];
     const crlf = { ...payload, comment: { ...payload.comment, body: "first\r\nsecond" } };
@@ -770,8 +770,8 @@ describe("github webhook", () => {
     expect(note).not.toContain("\r");
   });
 
-  // plans/merged-pr-refreshes-the-rest.md, parts 1 to 3: a merge is one event, noted with what it
-  // leaves behind, and a delivery the queue takes nothing from is not kept.
+  // A merge is one event, noted with what it leaves behind, and a delivery the
+  // queue takes nothing from is not kept.
   describe("a merge", () => {
     const merged = JSON.parse(
       readFileSync(new URL("../pull-request-merged.json", import.meta.url), "utf8"),
@@ -818,7 +818,6 @@ describe("github webhook", () => {
       expect(githubEvents(later, [read], {}).events.map((one) => one.kind)).toEqual(["merged"]);
     });
 
-    // plans/refresh-only-on-conflict.md, part 1.
     describe("conflictsOf", () => {
       /** A bare origin and a clone of it: `test` changes a.txt, `clash` too, `apart` adds b.txt. */
       const repo = () => {
@@ -968,7 +967,7 @@ describe("github webhook", () => {
       });
     });
 
-    // plans/prs-close-their-issues.md, part 3: the merge closes every issue the description closes.
+    // The merge closes every issue the description closes.
     it("closesOf reads every Closes line and an older For line", () => {
       expect(
         closesOf(
@@ -987,8 +986,8 @@ describe("github webhook", () => {
       expect(closesOf()).toEqual([]);
     });
 
-    // plans/closes-skips-comments-and-crlf.md: nothing in an HTML comment is read, a `## ` in it
-    // included, and CRLF line endings read as LF.
+    // Nothing in an HTML comment is read, a `## ` in it included, and CRLF line
+    // endings read as LF.
     it("closesOf reads no line inside an HTML comment and reads CRLF lines", () => {
       expect(closesOf("<!-- Closes #160. -->\nCloses #161.\n\n## Changes")).toEqual([161]);
       expect(closesOf("<!--\nCloses #160.\n## x\n-->\nCloses #161.\n## Changes")).toEqual([161]);
@@ -1007,15 +1006,15 @@ describe("github webhook", () => {
       expect(closesOf("<!---->\n<!--->\n<!-->\nCloses #8.\n")).toEqual([8]);
       expect(closesOf("    <!-- x\nCloses #3.\n-->\n")).toEqual([3]);
       expect(closesOf("Closes #5.\rCloses #7.\r")).toEqual([5, 7]);
-      // plans/stacked-parent-recorded.md, part 5: the comment that keeps a merged parent's
-      // number hides no Closes line beside, above or under it.
+      // The comment that keeps a merged parent's number hides no Closes line
+      // beside, above or under it.
       const m = "<!-- workflow: stacked on #5 -->";
       expect(closesOf("Closes #7.\n" + m + "\n\nRelated:\n\n- #9\n\n## Changes\n")).toEqual([7]);
       expect(closesOf(m + "\nCloses #7.\nCloses #8.\n\n## Changes\n")).toEqual([7, 8]);
       expect(closesOf(m + "\n\n## Changes\n\n- x\n")).toEqual([]);
     });
 
-    // plans/closes-reads-comments-as-github.md: each answer is what GitHub's renderer shows.
+    // Each answer is what GitHub's renderer shows.
     it("closesOf reads a comment and a fence as GitHub's page shows them", () => {
       const cases: [string, number[]][] = [
         // A sentence that mentions `<!--` hides nothing below it.
@@ -1085,7 +1084,6 @@ describe("github webhook", () => {
       expect(githubEvents({}, items, { own: [40] }).events[0].issues).toEqual([12, 13]);
     });
 
-    // plans/prs-close-their-issues.md, part 4.
     it("plans says issues are off when a plan carries an Issue line and the project file has no Issues heading", () => {
       const listOf = (dir: string) =>
         execFileSync(
@@ -1167,7 +1165,6 @@ describe("github webhook", () => {
       rmSync(dir, { recursive: true, force: true });
     });
 
-    // plans/merge-close-retried.md, part 2.
     it("noteFor writes an issue a merge did not close", () => {
       const [event] = githubEvents({}, mergedItem(), { issuesOff: true }).events;
       const unclosed = { ...event, kind: "unclosed", issue: 13, why: "HTTP 502: Bad Gateway" };
@@ -1180,7 +1177,7 @@ describe("github webhook", () => {
       const dir = mkdtempSync(join(tmpdir(), "notes-unclosed-"));
       writeFileSync(join(dir, "41.md"), noteFor(unclosed, { first: true }));
       expect(notesWaiting(dir)).toEqual(["plans/github/41.md"]);
-      // plans/lost-issue-link-at-merge.md, part 1: links not read, in the issue's place.
+      // Links not read, in the issue's place.
       const unread = { ...event, kind: "unclosed", why: "HTTP 502: Bad Gateway" };
       expect(noteFor(unread)).toMatch(
         /^unclosed, 15 November 2026 \d\d:26, linked issues not read: https:\/\/github\.com\/o\/r\/pull\/41\n {4}HTTP 502: Bad Gateway\n\n$/,
@@ -1292,7 +1289,7 @@ describe("github webhook", () => {
         );
         // The app's close needs the repository, whose fetch the file-only
         // protocol `run` allows fails at once; without issues, the origin is on
-        // disk, for the merges tried (plans/refresh-only-on-conflict.md).
+        // disk, for the merges tried.
         g(
           dir,
           "remote",
@@ -1507,7 +1504,6 @@ else say([]);
         },
       );
 
-      // plans/refresh-only-on-conflict.md, part 2.
       describe("only a conflict is noted", () => {
         /** #41 merged from `head`: with `other`, nothing is stacked on it. */
         const mergedFrom = (head: string) => ({
@@ -1708,7 +1704,6 @@ else say([]);
         },
       );
 
-      // plans/prs-close-their-issues.md, part 3.
       it(
         "a merged pull request closes every issue its description closes, and none it names as related",
         { timeout: 30_000 },
@@ -1747,8 +1742,8 @@ else say([]);
         },
       );
 
-      // plans/fewer-pull-requests-no-closes-lines.md, part 3: when a pull request with two
-      // linked issues and no Closes line is merged, then plans github closes both.
+      // When a pull request with two linked issues and no Closes line is
+      // merged, then plans github closes both.
       it("a merge closes the issues linked to its pull request", { timeout: 30_000 }, () => {
         const dir = project(true);
         try {
@@ -1778,7 +1773,7 @@ else say([]);
           );
           expect(asked).toContain("issue close 12 --reason completed --comment Merged as #41.");
           expect(asked).toContain("issue close 13 --reason completed --comment Merged as #41.");
-          // Read, the links leave no note (plans/lost-issue-link-at-merge.md).
+          // Read, the links leave no note.
           const file = join(dir, "plans", "github", "41.md");
           expect(existsSync(file) ? readFileSync(file, "utf8") : "").not.toContain("unclosed, ");
           // With issues off, nothing is read.
@@ -1797,9 +1792,8 @@ else say([]);
         }
       });
 
-      // plans/fewer-pull-requests-no-closes-lines.md, part 3: with the links unread, the
-      // issues of the plans built in the pull request are closed, the note said first
-      // (plans/lost-issue-link-at-merge.md).
+      // With the links unread, the issues of the plans built in the pull
+      // request are closed, the note said first.
       it("a merge whose links are not read closes what its plans name", { timeout: 30_000 }, () => {
         const dir = project(true);
         try {
@@ -1834,7 +1828,7 @@ else say([]);
         }
       });
 
-      // plans/merge-close-retried.md, part 2: a failed close is a note for the assistant.
+      // A failed close is a note for the assistant.
       const closesTwo = {
         ...merged,
         pull_request: { ...merged.pull_request, body: "Closes #12.\nCloses #13.\n\n## Changes\n" },
@@ -1893,8 +1887,8 @@ else say([]);
         },
       );
 
-      // plans/lost-issue-link-at-merge.md, part 1: when a pull request with an issue linked
-      // by hand merges and the read of its links fails, the read is noted for the assistant.
+      // When a pull request with an issue linked by hand merges and the read of
+      // its links fails, the read is noted for the assistant.
       it("a merge whose links are not read is noted for the assistant", { timeout: 60_000 }, () => {
         const dir = project(true);
         try {
@@ -1936,7 +1930,7 @@ else say([]);
         }
       });
 
-      // plans/merge-closes-no-pull-request.md: a Closes line naming a pull request closes nothing.
+      // A Closes line naming a pull request closes nothing.
       it(
         "a merge whose description closes a pull request's number closes nothing for it",
         { timeout: 60_000 },
@@ -2004,8 +1998,8 @@ else say([]);
         }
       });
 
-      // plans/stacked-pr-survives-base-merge.md: a pull request stacked on a merged one is moved
-      // to its base before the merged head can be deleted, which would close it.
+      // A pull request stacked on a merged one is moved to its base before the
+      // merged head can be deleted, which would close it.
       it(
         "a merge retargets the queue's own pull request stacked on it to its base, as the app, before it closes the issues",
         { timeout: 60_000 },
@@ -2059,8 +2053,8 @@ else say([]);
         },
       );
 
-      // plans/stacked-pr-closed-after-retarget.md: the merged head deleted in the same second as
-      // the move closes the moved pull request a second later, the move reported done.
+      // The merged head deleted in the same second as the move closes the moved
+      // pull request a second later, the move reported done.
       it(
         "a stacked pull request GitHub closed just after the queue retargeted it is reopened, and a reopen refused is noted",
         { timeout: 60_000 },
@@ -2306,7 +2300,7 @@ else say([]);
     });
   });
 
-  // plans/executor-never-watches-ci.md, part 1: a failed run on the queue's own pull request.
+  // A failed run on the queue's own pull request.
   describe("a failed run", () => {
     const recorded = JSON.parse(
       readFileSync(new URL("../workflow-run-failed.json", import.meta.url), "utf8"),
@@ -2344,7 +2338,7 @@ else say([]);
         expect(itemsOfDelivery("workflow_run", delivery({ conclusion }), "w")).toHaveLength(1);
     });
 
-    // plans/failed-runs-the-webhook-misses.md, part 1: whatever set it off.
+    // Whatever set it off.
     it("itemsOfDelivery gives one failed item from a run a push set off", () => {
       const pushed = itemsOfDelivery("workflow_run", delivery({ event: "push" }), "w1");
       expect(pushed).toEqual(itemsOfDelivery("workflow_run", recorded, "w1"));
@@ -2385,9 +2379,9 @@ else say([]);
         run: 19283746501,
         sha: "4f1c2b9a",
       });
-      // A run a push to the queue's own head branch set off is one failed event
-      // (plans/failed-runs-the-webhook-misses.md, part 1); with no pull request named in it,
-      // `act` fills the number from the head branch first.
+      // A run a push to the queue's own head branch set off is one failed event;
+      // with no pull request named in it, `act` fills the number from the head
+      // branch first.
       const pushed = itemsOfDelivery(
         "workflow_run",
         delivery({ id: 19283746503, event: "push" }),
@@ -2430,7 +2424,7 @@ else say([]);
       rmSync(dir, { recursive: true, force: true });
     });
 
-    // plans/failed-runs-the-webhook-misses.md, part 2: read by `gh run list`.
+    // Read by `gh run list`.
     it("failedRunsOf reads one failed item per finished, failed run on the head commit", () => {
       const head = "4f1c2b9a7e3d5c8b";
       const row = (
@@ -2637,9 +2631,9 @@ else say([]);
         },
       );
 
-      // plans/bot-issue-prompts-assistant.md, part 2: when a kept delivery of the workflow's
-      // comment on a labelled issue is handled, then its note holds the prompt line and the
-      // assistant is started on it.
+      // When a kept delivery of the workflow's comment on a labelled issue is
+      // handled, then its note holds the prompt line and the assistant is
+      // started on it.
       const withLabels = (read: string) =>
         writeFileSync(
           join(read, ".claude", "workflow.md"),
@@ -2689,9 +2683,9 @@ else say([]);
         },
       );
 
-      // plans/bot-issue-prompts-assistant.md, part 3: when the whole read finds an open labelled
-      // issue a workflow opened and commented on, both missed by the listener, then both are
-      // noted, no bot's permission is asked, and the read's line moves.
+      // When the whole read finds an open labelled issue a workflow opened and
+      // commented on, both missed by the listener, then both are noted, no
+      // bot's permission is asked, and the read's line moves.
       it(
         "plans github reads a labelled issue a workflow opened and commented on, and moves its line",
         { timeout: 30_000 },
@@ -2764,8 +2758,8 @@ else if (args[0] === "api" && args[1].includes("collaborators/app/")) {
         },
       );
 
-      // plans/failed-runs-the-webhook-misses.md, part 2: a token that cannot read a pull
-      // request's checks still brings its comments and its failed runs.
+      // A token that cannot read a pull request's checks still brings its
+      // comments and its failed runs.
       it(
         "plans github reads comments with no checks asked, and failed runs by gh run list",
         { timeout: 30_000 },
@@ -2832,8 +2826,7 @@ else say([]);
                 },
               }).stdout;
             // Its review comments unread, the pull request's comment is told at once: seen by its
-            // id, the next read, its line held, does not tell it again
-            // (plans/catch-up-read-misses-no-comment.md, part 3).
+            // id, the next read, its line held, does not tell it again.
             const notes = github({ NOTES_FAIL: "1", RUNS_FAIL: "1" });
             expect(notes).toMatch(/GitHub: #40 \w+ by anton, noted/);
             expect(notes).toContain("GitHub: could not read the review comments of #40 (");
@@ -2858,9 +2851,9 @@ else say([]);
         },
       );
 
-      // plans/people-comments-reach-the-queue.md, part 3: when plans github reads after a time
-      // with no listener, then a named person's comments on another person's open pull request
-      // are noted, and a pull request no named person wrote on since is asked for nothing.
+      // When plans github reads after a time with no listener, then a named
+      // person's comments on another person's open pull request are noted, and
+      // a pull request no named person wrote on since is asked for nothing.
       it(
         "plans github reads a named person's comments on another person's open pull request",
         { timeout: 30_000 },
@@ -2884,8 +2877,8 @@ else say([]);
             const asked = join(read, "asked.log");
             const gh = join(stubDir, "gh-people");
             // #50 is another person's, henry wrote on it since the read's line; #51 has anton's
-            // comment alone; #52 henry's from before the line; #53 henry's inline comment alone
-            // (plans/catch-up-read-complete.md, part 2). The inline comments are one list.
+            // comment alone; #52 henry's from before the line; #53 henry's inline comment alone.
+            // The inline comments are one list.
             writeFileSync(
               gh,
               `#!/usr/bin/env node
@@ -2941,9 +2934,9 @@ else say([]);
         },
       );
 
-      // plans/people-notes-seen-and-one-click.md, part 3: when a named person ticked the offer's
-      // box while no listener ran, then plans github asks GitHub who last edited the app's
-      // comment and notes the tick, once.
+      // When a named person ticked the offer's box while no listener ran, then
+      // plans github asks GitHub who last edited the app's comment and notes
+      // the tick, once.
       it(
         "plans github reads a box ticked while no listener ran, by the comment's last editor",
         { timeout: 30_000 },
@@ -3020,12 +3013,12 @@ else say([]);
         },
       );
 
-      // plans/catch-up-read-misses-no-comment.md, part 4: when the listener missed a named
-      // person's comment or review and then heard another writer on the same thread, then plans
-      // github notes the missed one, once. The later comment goes in by plans github --inbox, as
-      // the listener handles it.
-      // `more`, lines of the fake gh's run before its usual answers, for the cases of
-      // plans/catch-up-read-complete.md; empty, the fake is the one these cases were written with.
+      // When the listener missed a named person's comment or review and then
+      // heard another writer on the same thread, then plans github notes the
+      // missed one, once. The later comment goes in by plans github --inbox, as
+      // the listener handles it. `more`, lines of the fake gh's run before its
+      // usual answers, for the cases of a catch-up read; empty, the fake is the
+      // one these cases were written with.
       const missedRead = (
         answers: { issues: object[]; pulls: object[] },
         heard: object,
@@ -3179,9 +3172,9 @@ else say([]);
         },
       );
 
-      // plans/catch-up-read-complete.md, part 1: when a named person's comment is read and their
-      // permission cannot be, then nothing is noted and the line holds; the next read that can
-      // read it notes it once. A login GitHub says is no user holds nothing.
+      // When a named person's comment is read and their permission cannot be,
+      // then nothing is noted and the line holds; the next read that can read
+      // it notes it once. A login GitHub says is no user holds nothing.
       const loose = (comments: object[]) => ({
         number: 30,
         title: "Loose",
@@ -3248,8 +3241,8 @@ else say([]);
         },
       );
 
-      // plans/catch-up-read-complete.md, part 2: when a thread has more comments than gh embeds,
-      // or the inline comments more than a page, then the one past them is noted.
+      // When a thread has more comments than gh embeds, or the inline comments
+      // more than a page, then the one past them is noted.
       it("plans github reads every page", { timeout: 30_000 }, () => {
         const older = Array.from({ length: 100 }, (_, i) => ({
           id: `IC_old${i}`,
@@ -3331,8 +3324,8 @@ else `,
         }
       });
 
-      // plans/catch-up-read-complete.md, part 4: when two reads run at once over one delivery,
-      // then its note holds the comment once, a guard a dead process left taken over.
+      // When two reads run at once over one delivery, then its note holds the
+      // comment once, a guard a dead process left taken over.
       it("two reads at once write a delivery's note once", { timeout: 30_000 }, async () => {
         const henrySaid = {
           action: "created",
@@ -3373,8 +3366,8 @@ else `,
         }
       });
 
-      // plans/catch-up-read-complete.md, part 3: when status: ready was told, taken off and put
-      // back, then the next read tells it again; not put back, nothing.
+      // When status: ready was told, taken off and put back, then the next read
+      // tells it again; not put back, nothing.
       it("plans github reads a ready label put back after it was told", { timeout: 30_000 }, () => {
         const issue = {
           ...loose([]),
@@ -3433,8 +3426,8 @@ else `,
         }
       });
 
-      // plans/issue-comments-reach-assistant.md, part 3: when a person with write access comments
-      // on an issue a plan names Related, then the comment is noted for the assistant.
+      // When a person with write access comments on an issue a plan names
+      // Related, then the comment is noted for the assistant.
       it(
         "githubEvents tells a writer's comment on an issue a plan names Related, and none on an issue no plan names",
         { timeout: 30_000 },
@@ -3497,8 +3490,8 @@ else `,
         },
       );
 
-      // plans/issue-comments-reach-assistant.md: the comment the project that asked lost, as a
-      // delivery brings it once the app is sent the event.
+      // The comment the project that asked lost, as a delivery brings it once
+      // the app is sent the event.
       it(
         "a named person's comment on a hand-opened issue with a status label, carried by a brief, is a comment event from its delivery",
         { timeout: 30_000 },
@@ -3536,8 +3529,7 @@ else `,
         },
       );
 
-      // plans/issue-comments-reach-assistant.md, Codex C2: an unread list of inline comments
-      // stops no other comment.
+      // An unread list of inline comments stops no other comment.
       it(
         "plans github notes an issue's comment when the inline comments cannot be read",
         { timeout: 30_000 },
@@ -3581,8 +3573,7 @@ else `,
         },
       );
 
-      // plans/issue-comments-reach-assistant.md, part 2: a label that could make no event costs
-      // the read no call.
+      // A label that could make no event costs the read no call.
       it(
         "plans github asks no label events for a planning label on a carried issue, nor for a ready label on an issue no planned plan carries",
         { timeout: 30_000 },
@@ -3631,7 +3622,6 @@ else `,
         },
       );
 
-      // plans/issue-comments-reach-assistant.md, part 2.
       it("the whole read has four minutes and the inbox's handling 25 seconds", () => {
         expect(READ_BUDGET).toBe(4 * 60_000);
         expect(readBudget()).toBe(READ_BUDGET);
@@ -3641,8 +3631,8 @@ else `,
         expect(READ_BUDGET).toBeLessThan(5 * 60_000);
       });
 
-      // plans/checks-read-with-the-app.md, part 2: when a read of plans github fails, then plans
-      // github and plans say which list and why, and the read's lines hold.
+      // When a read of plans github fails, then plans github and plans say
+      // which list and why, and the read's lines hold.
       it(
         "plans github says a list GitHub refused, and holds its lines",
         { timeout: 60_000 },
@@ -3748,8 +3738,8 @@ else if (args[0] === "pr" && args[1] === "list") {
       );
     });
 
-    // plans/open-assistant-reads-github-notes.md, part 1: a note reaches an open assistant chat by
-    // a one-shot run of Claude with the message tool alone, addressed by the chat's socket.
+    // A note reaches an open assistant chat by a one-shot run of Claude with
+    // the message tool alone, addressed by the chat's socket.
     describe("an open assistant chat", () => {
       const stub = mkdtempSync(join(tmpdir(), "told-claude-"));
       const socks = join(stub, "socks");
@@ -3914,7 +3904,6 @@ else if (args[0] === "-p") {
         },
       );
 
-      // plans/one-assistant-after-handover.md, part 1.
       it(
         "assistantChat picks the chat started last that is not handed on",
         { timeout: 60_000 },
@@ -3959,8 +3948,6 @@ else if (args[0] === "-p") {
         },
       );
 
-      // plans/assistant-chat-counts-live-rows.md, item 1 (Codex C4 of
-      // plans/assistant-takeover-never-leaves-none.md).
       it(
         "a note reaches the live assistant chat beside a stopped row of its name",
         { timeout: 30_000 },
@@ -4066,7 +4053,7 @@ else if (args[0] === "-p") {
     });
   });
 
-  // plans/related-plans-share-a-pull-request-follow-up-5.md: issues need pull requests.
+  // Issues need pull requests.
   describe("issues are read only with pull requests", () => {
     const body = "# Hook\n\n## Issues\n\nTopics here are GitHub issues.\n";
     it("an Issues heading with land: pull-request turns issues on, as before", () => {
@@ -4212,7 +4199,7 @@ else if (args[0] === "-p") {
       expect(() => process.kill(pid, 0)).toThrow();
     });
 
-    // plans/webhook-stale-record.md: a record counts only when its port answers.
+    // A record counts only when its port answers.
     const record = () => JSON.parse(readFileSync(join(dir, ".claude", "webhook.json"), "utf8"));
 
     it("replaces a record whose pid is alive but whose port answers nothing, and starts one", () => {
@@ -4238,8 +4225,8 @@ else if (args[0] === "-p") {
       expect(plans("webhook", "--stop").stdout.trim()).toBe("The webhook: stopped.");
     });
 
-    // plans/busy-listener-keeps-its-record.md: a live listener has three seconds to answer.
-    // `plans webhook`, or a chat's start, whose first connection runs `then` in its own process.
+    // A live listener has three seconds to answer. `plans webhook`, or a chat's
+    // start, whose first connection runs `then` in its own process.
     const onFirstConnect = (mode: string, then: string) => {
       const preload = join(dir, "first-connect.cjs");
       writeFileSync(
@@ -4378,8 +4365,8 @@ else if (args[0] === "-p") {
       },
     );
 
-    // plans/checks-read-with-the-app.md, part 3: when a chat starts in a project whose listener
-    // was started by an older copy, then that listener is stopped and this copy's takes its place.
+    // When a chat starts in a project whose listener was started by an older
+    // copy, then that listener is stopped and this copy's takes its place.
     it("listenerOlder is true for no code or a lower one, false for an equal or higher", () => {
       expect(listenerOlder({ pid: 1, port: 1 }, 100)).toBe(true);
       expect(listenerOlder({ pid: 1, port: 1, code: 99 }, 100)).toBe(true);
@@ -4442,9 +4429,9 @@ else if (args[0] === "-p") {
       }
     });
 
-    // plans/open-assistant-reads-github-notes.md, part 4: when a listener starts after another
-    // that last heard GitHub at a known time and stopped ten minutes before, then plans says that
-    // last delivery and when none listened; with none alive, since when.
+    // When a listener starts after another that last heard GitHub at a known
+    // time and stopped ten minutes before, then plans says that last delivery
+    // and when none listened; with none alive, since when.
     it("keeps the last delivery and says when none listened", () => {
       const months =
         "January February March April May June July August September October November December".split(

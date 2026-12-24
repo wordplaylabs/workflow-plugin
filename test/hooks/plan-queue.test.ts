@@ -80,7 +80,7 @@ describe("plan-queue", () => {
   });
 
   describe("stateOf", () => {
-    // plans/queue-reads-iso-dates.md: a plan or brief dated 2026-10-24 is listed.
+    // A plan or brief dated 2026-10-24 is listed.
     it("reads an ISO date like a written one", () => {
       const date = parseDay("24 October 2026");
       expect(stateOf(header("2026-10-24"))).toMatchObject({ state: "ready", date });
@@ -121,8 +121,8 @@ describe("plan-queue", () => {
       expect(stateOf(text, { live: ["xyz"] })).toMatchObject({ state: "ready", stale: true });
     });
 
-    // plans/short-session-id-is-live.md: a line may name its session by a
-    // unique start of eight characters or more, as git reads a short hash.
+    // A line may name its session by a unique start of eight characters or
+    // more, as git reads a short hash.
     const full = "abcd1234-0000-4000-8000-000000000001";
     const twin = "abcd1234-ffff-4000-8000-000000000002";
     const shortLine = (id: string) =>
@@ -187,7 +187,7 @@ describe("plan-queue", () => {
       expect(buildingBy("abc").test(shortLine("ab"))).toBe(false);
     });
 
-    // plans/dropped-plan-state.md: a plan or a brief dropped on Javi's word.
+    // A plan or a brief dropped on Javi's word.
     it("reads a Dropped section as dropped, before Built, and not in a fenced example", () => {
       const dropped =
         "\n## Dropped, 30 October 2026\n\nDropped on Javi's word: #31 already decides\nit.\n";
@@ -237,8 +237,8 @@ describe("plan-queue", () => {
       });
       const named = `${header("24 October 2026")}## Built, 24 October 2026\n\nExecutor [8411646d], commit 0d3505f8.\n`;
       expect(stateOf(named)).toMatchObject({ sha: "0d3505f8" });
-      // plans/executor-over-ceiling-hands-on.md, part 4: the commit line, in
-      // any case and at seven digits, before a session id later in the section.
+      // The commit line, in any case and at seven digits, before a session id
+      // later in the section.
       const at = (opening: string, rest = "") =>
         stateOf(`${header("5 November 2026")}## Built, 5 November 2026\n\n${opening}\n${rest}`);
       expect(
@@ -304,9 +304,8 @@ describe("plan-queue", () => {
       expect(stateOf(handed + resumed(["3", "4"]))).toMatchObject({ stuck: false });
     });
 
-    // plans/handed-plan-stays-in-queue.md: a hand-over written between the
-    // title and the header pushed the header past line 12, and the plan fell
-    // out of every list.
+    // A hand-over written between the title and the header pushed the header
+    // past line 12, and the plan fell out of every list.
     const handOver = [
       "## Handing over, 27 October 2026",
       "",
@@ -357,8 +356,8 @@ describe("plan-queue", () => {
       });
     });
 
-    // plans/resumed-plan-is-taken.md: a plan resumed by a live executor was
-    // read as ready and handed to a second executor.
+    // A plan resumed by a live executor was read as ready and handed to a
+    // second executor.
     it("reads a plan resumed by a live session as building and offers it to no other executor", () => {
       const id = "5bc16e0d-1111-2222-3333-444444444444";
       const text = `# A plan\n\n## Resumed, 3 December 2026, session ${id}, at step before the push\n\nStep in hand: before the push\n\n${short}`;
@@ -403,9 +402,9 @@ describe("plan-queue", () => {
       expect(stateOf(ended, { live: [id] })).toMatchObject({ state: "handed" });
     });
 
-    // plans/retired-mid-build-hands-over.md: when an executor's "Built" is a
-    // draft, a placeholder still in it or no commit named while its Building
-    // line stands, then the plan is read as taken or handed over, not built.
+    // When an executor's "Built" is a draft, a placeholder still in it or no
+    // commit named while its Building line stands, then the plan is read as
+    // taken or handed over, not built.
     it("reads a draft Built as taken or handed over, never as built", () => {
       const id = "58100000-1111-2222-3333-444444444444";
       const building = `# A plan\n\n## Building, 3 December 2026, session ${id}\n\nPlan only, 3 December 2026, for Javi.\n\n`;
@@ -503,7 +502,7 @@ describe("plan-queue", () => {
       );
     });
 
-    // plans/plans-as-github-issues.md, part 3: a plan with an issue waits for Ready.
+    // A plan with an issue waits for Ready.
     it("reads a plan with an Issue line and no Ready as planned, and with one as ready", () => {
       const planned = `${header("3 November 2026")}Lands: topic t.\nIssue: #12.\n\n## What was asked\n`;
       expect(stateOf(planned)).toMatchObject({ state: "planned", issue: 12 });
@@ -580,14 +579,14 @@ describe("plan-queue", () => {
       expect(checksVerdict([run("IN_PROGRESS"), run("COMPLETED", "FAILURE")])).toBe("red");
       expect(checksVerdict([context("PENDING"), context("ERROR")])).toBe("red");
     });
-    // plans/failed-runs-the-webhook-misses.md, part 3: one meaning of failed, the webhook's.
+    // One meaning of failed, the webhook's.
     it("is green for a cancelled, waiting or stale check: nobody's to fix", () => {
       for (const conclusion of ["CANCELLED", "ACTION_REQUIRED", "STALE"])
         expect(checksVerdict([run("COMPLETED", conclusion)]), conclusion).toBe("green");
     });
   });
 
-  // plans/failed-runs-the-webhook-misses.md, part 4: what no Actions event carries.
+  // What no Actions event carries.
   describe("otherServices", () => {
     it("keeps a status context and a check run that is no Actions run, and drops an Actions job", () => {
       const status = { __typename: "StatusContext", state: "FAILURE", context: "ci/external" };
@@ -624,7 +623,7 @@ describe("plan-queue", () => {
       expect(decideStop({ run: { ...failed, conclusion: "success" } })).toBeNull();
     });
 
-    // plans/executor-never-watches-ci.md, part 4: failed checks only, never running ones.
+    // Failed checks only, never running ones.
     it("refuses on a pull request's failed checks with its own words, and lets a continued stop pass", () => {
       const pull = {
         id: "21@61c4a812",
@@ -638,8 +637,7 @@ describe("plan-queue", () => {
       expect(first!.reason).toBe(
         "The checks on pull request #21 (https://github.com/o/r/pull/21) have failed, and no webhook brings that to the assistant here. Read the failed job's log (`gh run view <run id> --log-failed`, the id from `gh pr checks 21 --json link`), fix it and push the branch; the new checks are not waited on.",
       );
-      // With a webhook listening, another service's check, in its own words
-      // (plans/failed-runs-the-webhook-misses.md, part 4).
+      // With a webhook listening, another service's check, in its own words.
       expect(decideStop({ run: { ...pull, pull: { ...pull.pull, other: true } } })!.reason).toBe(
         "A check by another service on pull request #21 (https://github.com/o/r/pull/21) has failed, and the webhook brings only Actions runs to the assistant. Read it (`gh pr checks 21 --json name,state,link`), fix it and push the branch; the new checks are not waited on.",
       );
@@ -679,7 +677,6 @@ describe("plan-queue", () => {
       ).toMatchObject({ refuse: true, runId: "21@0badc0de" });
     });
 
-    // plans/executor-retired-before-deploy-check.md, part 3.
     it("refuses the stop once on a record staged and not committed", () => {
       const words = (paths: string) =>
         `The record of a built plan is staged in this worktree and not committed: ${paths}. Commit it as "<topic>: Built" with the session's attribution and push it, as "After" in the plugin's docs/push.md says; then stop.`;
@@ -710,7 +707,7 @@ describe("plan-queue", () => {
       ).toMatchObject({ refuse: true, told: ["staged:plans/b.md"] });
     });
 
-    // plans/simpler-agents.md, part 3: the state and the facts, no landing steps.
+    // The state and the facts, no landing steps.
     it("names the waiting plan and no landing steps to an executor taking more", () => {
       const waiting = [plan("plans/a.md")];
       expect(decideStop({ waiting })!.reason).toBe(
@@ -739,8 +736,7 @@ describe("plan-queue", () => {
       expect(out!.reason).toContain(
         'plans/a.md, plans/b.md (decisions unanswered: the recommended options, "Asked once")',
       );
-      // Told and still waiting: not named twice, the session is retired on them
-      // (plans/executor-takes-next-ready-plan.md, part 1).
+      // Told and still waiting: not named twice, the session is retired on them.
       expect(decideStop({ waiting, told: ["plans/a.md", "plans/b.md"] })).toEqual({
         retire: true,
         declined: true,
@@ -753,9 +749,9 @@ describe("plan-queue", () => {
       expect(decideStop({})).toBeNull();
     });
 
-    // plans/executor-takes-next-ready-plan.md: Executor 54 in a project was
-    // named nine plans at 90k, built one, and stopped at 127k with eight
-    // still ready; the hook passed, and they sat two hours.
+    // Executor 54 in a project was named nine plans at 90k, built one, and
+    // stopped at 127k with eight still ready; the hook passed, and they sat two
+    // hours.
     it("retires a session that stops with the plans it was named untaken, whatever its context", () => {
       const now = Date.now();
       const eight = ["topic-rename", "b", "c", "d", "e", "f", "g", "h"].map((x, i) =>
@@ -777,7 +773,7 @@ describe("plan-queue", () => {
       });
     });
 
-    // plans/parallel-executors.md, part 2: the stop names one plan, the first free.
+    // The stop names one plan, the first free.
     it(
       "hands Executor 54's first plan to a fresh executor at its stop, end to end",
       { timeout: 30_000 },
@@ -861,8 +857,7 @@ describe("plan-queue", () => {
       expect(decideStop({ retired: true, waiting: [plan("plans/a.md")], run: failed })).toBeNull();
     });
 
-    // plans/executor-over-ceiling-hands-on.md, part 1: a session named plans
-    // at 187k and stopping at 202k is retired on them.
+    // A session named plans at 187k and stopping at 202k is retired on them.
     it("retires a session over the ceiling on the plans it was told", () => {
       const now = Date.now();
       const at = (minutes: number, k: number) => ({
@@ -908,7 +903,7 @@ describe("plan-queue", () => {
       const six = { ...stuck, resumed: ["1", "2", "3", "4", "5", "6"] };
       const often = decideStop({ handed: [six] })!.context!;
       expect(often).toContain("handed over 6 times");
-      // plans/executor-never-waits.md: no executor asks the owner.
+      // No executor asks the owner.
       for (const context of [twice, often]) {
         expect(context).not.toContain("question tool");
         expect(context).toContain("hand it to the assistant");
@@ -930,7 +925,6 @@ describe("plan-queue", () => {
     });
   });
 
-  // plans/project-follow-ups-reach-the-project.md, part 4.
   describe("a brief for the project a plan came from", () => {
     const head = "# T\n\nPlan only, 31 October 2026, for Javi.\n";
     it("reads the From line, wrapped or not, past a status section and outside a fence", () => {
@@ -1134,7 +1128,6 @@ describe("plan-queue", () => {
       expect(canStart({ now, usage: usage(10) })).toMatchObject({ name: "Executor 1" });
     });
 
-    // plans/loop-guard-counts-failures.md, parts 1 and 2.
     describe("the loop guard counts five in a row with nothing done", () => {
       // As starts.log writes them, oldest first.
       const line = (minutesAgo: number, n: number, kind = "Executor") => ({
@@ -1281,8 +1274,8 @@ describe("plan-queue", () => {
     expect(allowedWhileLocked("npm run build")).toBe(false);
   });
 
-  // plans/executor-retired-before-deploy-check.md, part 4: a session that
-  // ends while it waits on its deploy leaves a plan the next one finishes.
+  // A session that ends while it waits on its deploy leaves a plan the next one
+  // finishes.
   it("a hand-over names the commit a draft of Built gives", () => {
     const text = (record: string) =>
       `${header("15 December 2026")}## Building, 15 December 2026, session abc\n\n## What was asked\n\n## Draft of "Built", 15 December 2026\n\n${record}\n`;
@@ -1325,7 +1318,7 @@ describe("plan-queue", () => {
     expect(resetTime(null, '{"rate_limit_info":{"resetsAt":1500}}\n{"resetsAt":1700}')).toBe(1700);
   });
 
-  // plans/planner-falls-back-to-opus.md: a model's own limit, read from the cutoff's words.
+  // A model's own limit, read from the cutoff's words.
   it("reads a model's own limit from a cutoff's line, with and without a reset, and not the account's", () => {
     const now = Date.UTC(2026, 11, 5, 19, 48);
     const fable =
@@ -1444,8 +1437,8 @@ describe("plan-queue", () => {
     expect(limitWait("fable", heldLimits(now, {}))).toBeNull();
   });
 
-  // plans/handed-plan-stays-in-queue.md: the hook's hand-over goes after the
-  // header paragraph, though the Building line sat between the title and the header.
+  // The hook's hand-over goes after the header paragraph, though the Building
+  // line sat between the title and the header.
   it("puts the hook's hand-over after the header paragraph, wherever the Building line was", () => {
     const options = { sessionId: "abc", branch: "queue", day: "24 October 2026" };
     const section = `## Handing over, 24 October 2026, by the hook\n\nStep in hand: unknown, the usage limit cut session abc off on branch \`queue\`. Read the branch's commits and the task list's state in the final messages above.\n`;
@@ -1514,7 +1507,6 @@ describe("plan-queue", () => {
     ]);
   });
 
-  // plans/priority-queue.md, part 1.
   describe("a plan put first", () => {
     it("firstOf", () => {
       const head = "# P\n\nPlan only, 13 November 2026, for Javi.\n\n";
@@ -1556,7 +1548,7 @@ describe("plan-queue", () => {
         false,
       );
       expect(firstUnread(`${head}## What was asked\n`)).toBe(false);
-      // A day the calendar does not have is no day, in both spellings (plans/put-first-review-fixes.md, part 2).
+      // A day the calendar does not have is no day, in both spellings.
       expect(parseDay("31 February 2026")).toBeNaN();
       expect(parseDay("2026-02-31")).toBeNaN();
       expect(parseDay("29 February 2028")).toBe(Date.UTC(2028, 1, 29));
@@ -1640,7 +1632,7 @@ describe("plan-queue", () => {
       // No sessions, not the machine's: its claude agents may take a minute under load.
       env: { ...process.env, CLAUDE_PROJECT_DIR: repo, WORKFLOW_LIVE: "[]" },
     });
-    // plans/executor-takes-next-ready-plan.md, part 3: a plan ready, none alive.
+    // A plan ready, none alive.
     expect(out).toMatch(
       /^Plans on lab, .*The executor: none alive; \d+ plans? ready, and the next hook or timer starts one\./,
     );
@@ -1648,7 +1640,7 @@ describe("plan-queue", () => {
     expect(out).toContain("plans/ready.md");
     expect(out).toContain("0123abcd");
     expect(out).toContain("Older, by path only: 1 plan dated");
-    // plans/dropped-plan-state.md: on screen only on its day, every one with --all.
+    // On screen only on its day, every one with --all.
     expect(out).not.toContain("Dropped");
     writeFileSync(
       join(repo, "plans", "dropped.md"),
@@ -1690,7 +1682,7 @@ describe("plan-queue", () => {
       rmSync(join(repo, "plans", "dropped-old.md"));
       rmSync(join(repo, "plans", "dropped-iso.md"), { force: true });
     }
-    // plans/handed-plan-stays-in-queue.md: a file with no header and no brief line is said.
+    // A file with no header and no brief line is said.
     expect(out).not.toContain("Not read by the queue");
     writeFileSync(join(repo, "plans", "x.md"), "# Notes\n\nSome notes, no header.\n");
     // Codex, 28 October: a file that cannot be read is said too (a directory
@@ -1714,7 +1706,7 @@ describe("plan-queue", () => {
     }
   }, 30_000);
 
-  // plans/executor-never-waits.md: the assistant's log of decisions taken is not a plan.
+  // The assistant's log of decisions taken is not a plan.
   it("leaves the log of decisions taken out of the files it cannot read", () => {
     mkdirSync(join(repo, "plans"), { recursive: true });
     writeFileSync(join(repo, "plans", "x.md"), "# Notes\n\nSome notes, no header.\n");
@@ -1752,8 +1744,7 @@ describe("plan-queue", () => {
   }, 30_000);
 
   /**
-   * **An executor in a worktree is alive** (plans/queue-sees-worktree-
-   * executor.md): a background session is moved under `.claude/worktrees/`,
+   * **An executor in a worktree is alive**: a background session is moved under `.claude/worktrees/`,
    * and the queue read it as gone.
    */
   describe("inThisRepo", () => {
@@ -1832,9 +1823,9 @@ describe("plan-queue", () => {
     }
   });
 
-  // plans/retired-mid-build-hands-over.md: when an executor has drafted its
-  // "Built" with a placeholder, then plans lists the plan under Building, and
-  // once handed over as handed over, never under Built.
+  // When an executor has drafted its "Built" with a placeholder, then plans
+  // lists the plan under Building, and once handed over as handed over, never
+  // under Built.
   it("lists a plan with a draft Built under Building with its executor, never as built", () => {
     const session = "58100000-2222-3333-4444-555555555555";
     mkdirSync(join(repo, "plans"), { recursive: true });
@@ -1866,11 +1857,10 @@ describe("plan-queue", () => {
   });
 
   /**
-   * **Any live executor counts** (plans/queue-counts-any-executor.md): the
-   * executor line is read from the sessions, not from the lock.
+   * **Any live executor counts**: the executor line is read from the sessions,
+   * not from the lock.
    */
   describe("the executor line", () => {
-    // plans/executor-takes-next-ready-plan.md, part 3.
     it("says with plans ready and none alive that the next hook or timer starts one, or why none does", () => {
       const dir = mkdtempSync(join(tmpdir(), "queue-none-alive-"));
       try {
@@ -2016,7 +2006,6 @@ describe("plan-queue", () => {
         "An executor is alive: Executor 2 [aacbea39]. Have the assistant message it, or end it with plans end aacbea39 --now if it is stuck, then start again.",
       );
     });
-    // plans/agents-read-under-load.md
     it("starts no executor while the chats cannot be read, lock or none", () => {
       const why =
         "claude agents could not be read, so no executor is started: start again once plans lists the sessions.";
@@ -2050,7 +2039,7 @@ describe("plan-queue", () => {
       writeFileSync(join(clone, ".gitignore"), `${QUEUE_IGNORES.join("\n")}\n`);
       mkdirSync(join(clone, ".claude"), { recursive: true });
       writeFileSync(join(clone, ".claude", "workflow.md"), "---\nname: Clone\nbranch: test\n---\n");
-      // A file the branch changes, and plans/ kept in git (plans/tracked-plans-worktrees.md).
+      // A file the branch changes, and plans/ kept in git.
       writeFileSync(join(clone, "CHANGES"), "one\n");
       mkdirSync(join(clone, "plans"));
       for (const name of ["b", "c", "d"])
@@ -2074,7 +2063,7 @@ describe("plan-queue", () => {
     });
 
     it("moves a clean checkout on a branch to origin/test, detached, and says one ahead", () => {
-      // plans/executors-build-in-worktrees.md, part 5: nobody builds in the checkout.
+      // Nobody builds in the checkout.
       const on = g(clone, "symbolic-ref", "--short", "HEAD");
       const test = g(clone, "rev-parse", "origin/test");
       g(clone, "switch", "-q", "-c", "behind", first);
@@ -2108,7 +2097,7 @@ describe("plan-queue", () => {
       );
       g(clone, "checkout", "-q", "--detach", first);
     });
-    // plans/tracked-plans-worktrees.md, part 3: the checkout moves past its edits as git switch does.
+    // The checkout moves past its edits as git switch does.
     /** `git status --porcelain`, its first line's leading space kept. */
     const porcelain = () =>
       execFileSync("git", ["status", "--porcelain"], { cwd: clone, encoding: "utf8" }).replace(
@@ -2174,7 +2163,6 @@ describe("plan-queue", () => {
       expect(g(clone, "rev-parse", "HEAD")).toBe(test);
       expect(syncIn(clone)).toBe(`Already at test, ${test.slice(0, 8)}.`);
     });
-    // plans/executor-over-ceiling-hands-on.md, part 3.
     it("moves past untracked files under plans/", () => {
       const test = g(clone, "rev-parse", "origin/test");
       mkdirSync(join(clone, "plans", "x"), { recursive: true });
@@ -2192,8 +2180,7 @@ describe("plan-queue", () => {
           rmSync(join(clone, "plans", mine), { recursive: true, force: true });
       }
     });
-    // plans/owners-untracked-files-left-alone.md: git carries an untracked
-    // file across a detach unchanged, wherever it is.
+    // Git carries an untracked file across a detach unchanged, wherever it is.
     it("when the checkout holds an untracked .env and is behind test, then sync moves it and the .env is still there", () => {
       const test = g(clone, "rev-parse", "origin/test");
       g(clone, "checkout", "-q", "--detach", first);
@@ -2276,7 +2263,7 @@ describe("plan-queue", () => {
         expect(g(clone, "diff", "--name-only")).toBe("");
         expect(syncIn(clone)).toBe(`Already at test, ${test.slice(0, 8)}.`);
         expect(readFileSync(exclude, "utf8").split("\n")).toContain(".claude/asking.*");
-        // An assistant chat's start file too (plans/project-follow-ups-reach-the-project.md).
+        // An assistant chat's start file too.
         expect(readFileSync(exclude, "utf8").split("\n")).toContain(".claude/assistant.*");
       } finally {
         rmSync(join(clone, ".claude", "asking.deferred"), { force: true });
@@ -2327,7 +2314,7 @@ describe("plan-queue", () => {
     });
   });
 
-  /** **The executors run at high effort** (part 4): the agent file's, on the command line. */
+  /** **The executors run at high effort**: the agent file's, on the command line. */
   it("passes the agent file's effort to a start, and none without one", () => {
     const agents = join(repo, "agents-fixture");
     mkdirSync(agents, { recursive: true });

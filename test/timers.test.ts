@@ -1,6 +1,6 @@
-// The queue's timers (plans/queue-timers-and-commands-shorter.md): older installed copies of
-// the plugin run beside newer ones, so each knows and stops a timer the other set. No log
-// variable is set here, as test/hooks/helpers.ts does, so timers are really started; each is
+// The queue's timers: older installed copies of the plugin run beside newer
+// ones, so each knows and stops a timer the other set. No log variable is set
+// here, as test/hooks/helpers.ts does, so timers are really started; each is
 // killed by its own test.
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";

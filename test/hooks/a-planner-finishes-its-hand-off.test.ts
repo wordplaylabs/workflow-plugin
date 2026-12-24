@@ -12,7 +12,7 @@ import {
 import { noteSeen, seenFile } from "../../plugins/workflow/scripts/seen.mjs";
 import { here, made, stateFile, fixture, fakeClaude, run } from "./helpers";
 
-/** plans/planner-finishes-its-hand-off.md: a planner's work in hand, its hand-off and its drafts. */
+/** A planner's work in hand, its hand-off and its drafts. */
 describe("a planner finishes its hand-off", () => {
   const id = "a1b2c3d4-aaaa-4000-8000-000000000000";
   const brief = (more = "") =>

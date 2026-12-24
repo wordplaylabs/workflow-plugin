@@ -35,8 +35,8 @@ import {
 import { here, temp, g, stateFile, fixture, fakeClaude, withOrigin } from "./helpers";
 
 /**
- * **The faults the reviews found in the copied queue, closed**
- * (plans/queue-faults-carried-over.md), each against fixture projects.
+ * **The faults the reviews found in the copied queue, closed**, each against
+ * fixture projects.
  */
 describe("the queue's faults, closed", () => {
   const pids: number[] = [];
@@ -58,8 +58,8 @@ describe("the queue's faults, closed", () => {
     });
 
   /**
-   * **An unknown word fails** (plans/unknown-subcommand-fails.md): a step
-   * written for a newer copy must not pass on an older one having run nothing.
+   * **An unknown word fails**: a step written for a newer copy must not pass on
+   * an older one having run nothing.
    */
   describe("a word plans does not know", () => {
     const usageStart = "plans                 the queue";
@@ -169,7 +169,6 @@ describe("the queue's faults, closed", () => {
       nothingStarted();
     });
 
-    // plans/two-takers-on-one-brief.md
     it("When plans start --twice is given a plan, two paths, a twin or a brief whose copy exists, then it exits 2 and copies nothing", () => {
       const dir = fixture("Twice");
       const put = (name: string, text: string) => writeFileSync(join(dir, "plans", name), text);
@@ -316,7 +315,6 @@ describe("the queue's faults, closed", () => {
         expect(shellWrites(command), command).toBe(false);
     });
 
-    // plans/collaborating-when-claude-writes-the-code.md, part 2 and its tests.
     it("ranks related work by files in common, a pull request first, three at most, by suffix", () => {
       const pull = (number: number, files: string[], headRefName = `h${number}`) => ({
         number,
@@ -636,7 +634,7 @@ describe("the queue's faults, closed", () => {
   });
 
   describe("stateOf", () => {
-    // plans/dropped-plan-state.md: the Lands line is read on a dropped plan too.
+    // The Lands line is read on a dropped plan too.
     it("reads a dropped plan with its Lands line", () => {
       const text =
         "# P\n\nPlan only, 30 October 2026, for Javi.\n\nLands: fix.\n\n## Dropped, 30 October 2026\n\nDropped on Javi's word: folded into plans/x.md.\n";
@@ -648,18 +646,16 @@ describe("the queue's faults, closed", () => {
       });
     });
 
-    // plans/pull-requests-by-topic.md, part 1 and part 6.
     it("reads the Lands line under the header, and none as null", () => {
       const head = "# P\n\nPlan only, 30 October 2026, for Javi.\n\n";
       const lands = (line: string) => stateOf(`${head}${line}\n\n## What was asked\n`)?.lands;
       expect(lands("Lands: fix.")).toEqual({ kind: "fix", now: false });
       expect(lands("Lands: fix, now.")).toEqual({ kind: "fix", now: true });
-      // plans/merged-pr-refreshes-the-rest.md, part 4.
       expect(landsOf(`${head}Lands: refresh.\n`)).toEqual({ kind: "refresh" });
       expect(landsWords({ kind: "refresh" })).toBe("a refresh");
       expect(landsUnread(`${head}Lands: refresh.\n`)).toBe(false);
-      // plans/topic-opens-when-nothing-waits.md: a topic is its name, and the
-      // marks written before 26 November are read and mean nothing.
+      // A topic is its name, and the marks written before 26 November are read
+      // and mean nothing.
       expect(lands("Lands: topic x.")).toEqual({ kind: "topic", name: "x" });
       expect(lands("Lands: topic x; lands in #7.")).toEqual({ kind: "topic", name: "x", into: 7 });
       expect(lands("Lands: topic x; stacked on #7.")).toEqual({
@@ -686,8 +682,8 @@ describe("the queue's faults, closed", () => {
         name: "pull-requests-by-topic",
       });
       expect(lands("Lands: fix")).toEqual({ kind: "fix", now: false });
-      // plans/lands-line-suffix.md: the pull request it lands in, or is stacked
-      // on, after the topic's name, where agents write it.
+      // The pull request it lands in, or is stacked on, after the topic's name,
+      // where agents write it.
       expect(lands("Lands: topic headless-ui; lands in #52.")).toEqual({
         kind: "topic",
         name: "headless-ui",
@@ -718,7 +714,6 @@ describe("the queue's faults, closed", () => {
       ).toEqual({ kind: "fix", now: false });
     });
 
-    // plans/pull-requests-small-and-plain.md, part 1.
     it("reads a Lands line that lands in a pull request as its fix", () => {
       const head = "# P\n\nPlan only, 27 November 2026, for Javi.\n\n";
       const text = (line: string) => `${head}${line}\n\n## What was asked\n`;
@@ -839,7 +834,7 @@ describe("the queue's faults, closed", () => {
       join(dir, "plans", "by-pull.md"),
       `# A\n\nPlan only, 28 October 2026, for Javi.\n\n## Built, ${day}\n\nPull request #21 (https://github.com/o/r/pull/21) to test from branch x, commit 61c4a812; draft.\n`,
     );
-    // plans/owner-reviews-before-anyone-else.md: a draft waits on its owner, read off `isDraft`.
+    // A draft waits on its owner, read off `isDraft`.
     writeFileSync(
       join(dir, "plans", "ready-pull.md"),
       `# C\n\nPlan only, 28 October 2026, for Javi.\n\n## Built, ${day}\n\nPull request #22 (https://github.com/o/r/pull/22) to test from branch z, commit 71c4a812; draft.\n`,
@@ -875,8 +870,8 @@ describe("the queue's faults, closed", () => {
     expect(bare).toMatch(/plans\/by-pull\.md\s+#21\n/);
   });
 
-  // plans/topic-opens-when-nothing-waits.md, part 3: each topic waiting for a
-  // pull request says why, and one with none to open is not listed.
+  // Each topic waiting for a pull request says why, and one with none to open
+  // is not listed.
   it("lists a fix pushed straight, a waiting topic and the Ready plans' landings", () => {
     const dir = fixture("Topics", "land: pull-request\n");
     const day = today();
@@ -955,13 +950,13 @@ describe("the queue's faults, closed", () => {
     expect(listed).toMatch(/plans\/ready-topic\.md\s+Plan only, 30 October, topic pictures\n/);
     expect(listed).toMatch(/plans\/ready-fix\.md\s+Plan only, 30 October, a fix, now\n/);
     expect(listed).not.toContain("Lands line not read");
-    // plans/lands-line-suffix.md: the pull request after the state keeps the
-    // topic, and a line the queue cannot read is said, not taken for the file.
+    // The pull request after the state keeps the topic, and a line the queue
+    // cannot read is said, not taken for the file.
     ready("headless-ui-controls.md", "Lands: topic headless-ui; lands in #52.");
     ready("ai-client-stack.md", "Lands: topic ai-client; stacked on #52.");
     ready("bad-name.md", "Lands: topic Bad Name.");
     const suffixed = runIn(dir, ["list"], { PATH: empty });
-    // plans/related-plans-share-a-pull-request.md: the row says where it lands.
+    // The row says where it lands.
     expect(suffixed).toMatch(
       /plans\/headless-ui-controls\.md\s+Plan only, 30 October, topic headless-ui, lands in #52\n/,
     );
@@ -975,8 +970,7 @@ describe("the queue's faults, closed", () => {
     expect(runIn(dir, ["list"], { PATH: empty })).toContain(
       "  pictures: plans/x.md; opens once plans/ready-topic.md and plans/ready-topic-2.md are built\n",
     );
-    // plans/fewer-pull-requests-no-closes-lines.md, part 1: five built wait
-    // for what is queued as any topic does.
+    // Five built wait for what is queued as any topic does.
     for (const name of ["big1.md", "big2.md", "big3.md", "big4.md", "big5.md"])
       built(name, "B", "On topic big, commit 7234abcd, branch pushed; its pull request waits.");
     ready("big-next.md", "Lands: topic big.");
@@ -992,8 +986,8 @@ describe("the queue's faults, closed", () => {
     const none = runIn(dir, ["list"], { PATH: empty });
     expect(none).toMatch(/plans\/x\.md\s+topic pictures, no pull request\n/);
     expect(none).not.toContain("  pictures: plans/x.md");
-    // plans/stacked-merged-parent-gaps.md, part 3: stacked on a parent closed without merging,
-    // its branch gone, the two lines take the topic off the waiting list.
+    // Stacked on a parent closed without merging, its branch gone, the two
+    // lines take the topic off the waiting list.
     built(
       "closed.md",
       "K",
@@ -1011,9 +1005,8 @@ describe("the queue's faults, closed", () => {
     expect(runIn(pushMode, ["list"], { PATH: empty })).not.toContain("Lands line not read");
   });
 
-  // plans/fixes-part-two-same-day.md: plans fixes says the owner's day, the
-  // day's branch, its pull request or the title one opens with, and each fixes
-  // branch left without one.
+  // Plans fixes says the owner's day, the day's branch, its pull request or the
+  // title one opens with, and each fixes branch left without one.
   describe("plans fixes", () => {
     let stub: string;
     beforeAll(() => {
@@ -1264,9 +1257,9 @@ process.stdout.write(JSON.stringify(pulls[head] || []));
     });
   });
 
-  // plans/topic-opens-when-nothing-waits.md, part 2: when the last queued plan
-  // of a topic is built, then plans topic says its pull request opens with it;
-  // with more of the topic queued, then what it waits for.
+  // When the last queued plan of a topic is built, then plans topic says its
+  // pull request opens with it; with more of the topic queued, then what it
+  // waits for.
   it(
     "a topic's pull request opens once nothing else is queued for it",
     { timeout: 120_000 },
@@ -1387,9 +1380,9 @@ process.stdout.write(JSON.stringify(pulls[head] || []));
     },
   );
 
-  // plans/fewer-pull-requests-no-closes-lines.md, part 1: when the seventh plan
-  // of a topic with no pull request is built while more of it are queued, then
-  // plans topic says its pull request waits for them, as at any count.
+  // When the seventh plan of a topic with no pull request is built while more
+  // of it are queued, then plans topic says its pull request waits for them, as
+  // at any count.
   it(
     "a topic's pull request waits for what is queued, at seven plans too",
     { timeout: 120_000 },
@@ -1460,8 +1453,8 @@ process.stdout.write(JSON.stringify(pulls[head] || []));
     },
   );
 
-  // plans/merged-pr-refreshes-the-rest.md, part 6: when Javi next writes in his own assistant
-  // chat after a refresh was built, then its context names the refresh plan, once.
+  // When Javi next writes in his own assistant chat after a refresh was built,
+  // then its context names the refresh plan, once.
   it("tells the owner's own assistant chat once of a refresh plan built", () => {
     const dir = fixture("Refreshes", "land: pull-request\n");
     writeFileSync(
@@ -1483,8 +1476,8 @@ process.stdout.write(JSON.stringify(pulls[head] || []));
     expect(prompt()).toBe("");
   });
 
-  // plans/heartbeat-only-when-quiet.md: the queue looks for its own faults every half hour while
-  // work is under way, and sends the open assistant chat a message only for a fault.
+  // The queue looks for its own faults every half hour while work is under way,
+  // and sends the open assistant chat a message only for a fault.
   describe("the queue check", () => {
     const assistant = "9a000000-0000-0000-0000-000000000000";
     const gone = "99999999-0000-0000-0000-000000000000";
@@ -1711,7 +1704,6 @@ if (args[0] === "-p") {
     expect(stop(true, "straight-both")).toBe("");
   });
 
-  // plans/project-follow-ups-reach-the-project.md, part 4.
   it("holds the executor's stop once until a built plan's brief is in its project's plans", () => {
     const dir = fixture("Carrier");
     const docs = temp("queue-docs-");
@@ -1815,9 +1807,8 @@ if (args[0] === "-p") {
     expect(first).not.toContain("(7) is failed");
     expect(first).toContain("have failed, and no webhook brings that to the assistant here.");
     expect(stop(true)).toBe("");
-    // With a webhook listening the assistant has the failure: the stop passes
-    // (plans/executor-never-watches-ci.md, part 4); a secret with no listener
-    // alive still names the failure (/code-review).
+    // With a webhook listening the assistant has the failure: the stop passes;
+    // a secret with no listener alive still names the failure (/code-review).
     const hooked = (id: string) =>
       runIn(
         dir,
@@ -1832,7 +1823,7 @@ if (args[0] === "-p") {
     );
     expect(hooked("red-pull-hook")).toBe("");
     // Another service's check failed beside it: refused once, in its own words, while the
-    // webhook listens (plans/failed-runs-the-webhook-misses.md, part 4).
+    // webhook listens.
     answer(
       `${actionsJob},{"__typename":"StatusContext","state":"FAILURE","context":"ci/external"}`,
     );
@@ -1872,9 +1863,9 @@ if (args[0] === "-p") {
     expect(stop(false)).toBe("");
   });
 
-  // plans/checks-read-with-the-app.md, part 1: when GitHub refuses the person's token a pull
-  // request's checks and the project has an app that can read them, then the stop is refused as
-  // it is today; with no app, the refusal is written down and plans says it.
+  // When GitHub refuses the person's token a pull request's checks and the
+  // project has an app that can read them, then the stop is refused as it is
+  // today; with no app, the refusal is written down and plans says it.
   it("reads a pull request's checks with the app's token when the person's is refused", () => {
     const dir = fixture("Checks", "land: pull-request\nrun: checks.yml\n");
     writeFileSync(join(dir, "README"), "one\n");
@@ -2119,7 +2110,7 @@ if (args[0] === "-p") {
       expect(ownRows(rows, { paths: ["/w/a"], lockIds: ["lock-holder"] })).toEqual(rows);
       expect(ownRows(rows, { paths: ["/w/b"] })).toEqual([]);
       expect(ownRows(rows, { paths: ["/w/b"], named: ["lock-holder"] })).toEqual(rows);
-      // plans/short-session-id-is-live.md: named by a start of eight or more.
+      // Named by a start of eight or more.
       const held = [{ sessionId: "abcd1234-0000", name: "A Executor 2" }];
       expect(ownRows(held, { paths: ["/w/b"], named: ["abcd1234"] })).toEqual(held);
       expect(ownRows(held, { paths: ["/w/b"], named: ["abcd123"] })).toEqual([]);
@@ -2158,9 +2149,8 @@ if (args[0] === "-p") {
       });
     };
 
-    // plans/planner-falls-back-to-opus.md
     // The reset three calendar days after the real clock, at 05:00 UTC: a fixed
-    // date would lapse and the limit with it (plans/model-limit-tests-dated.md).
+    // date would lapse and the limit with it.
     const resetDay = new Date(Date.now() + 3 * 86_400_000);
     const resets = Date.UTC(
       resetDay.getUTCFullYear(),
@@ -2400,8 +2390,8 @@ if (args[0] === "-p") {
         '"name":"Seen Executor 1 (lab)"',
       );
     });
-    // plans/start-output-per-start.md: each start's output is its own file,
-    // gone once the start is confirmed, kept and named when it is not.
+    // Each start's output is its own file, gone once the start is confirmed,
+    // kept and named when it is not.
     it("a confirmed start leaves no output file", { timeout: 60_000 }, () => {
       const outputs = (dir: string) =>
         readdirSync(join(dir, ".claude")).filter((file) => /^executor\.(.*\.)?started$/.test(file));
@@ -2442,7 +2432,6 @@ if (args[0] === "-p") {
         expect(readFileSync(join(dir, ".claude", kept![1]), "utf8")).toContain("Starting.");
       },
     );
-    // plans/agents-read-under-load.md
     it(
       "plans start starts no executor while claude agents cannot be read, and says so in one line",
       { timeout: 60_000 },
@@ -2547,7 +2536,6 @@ console.log(JSON.stringify({ now, later, old }));
         expect(read.old).toBeNull();
       },
     );
-    // plans/loop-guard-counts-failures.md, parts 2 to 4.
     describe("the owner's word past five executors with nothing built", () => {
       const words = "Yes, we should continue";
       const looping = "The last five executors ended with nothing built; something is looping.";
@@ -2657,7 +2645,6 @@ console.log(JSON.stringify({ now, later, old }));
       });
     });
 
-    // plans/brief-lease-per-brief.md, part 1.
     it(
       "keeps a lease per brief: two entries, one timer at the earlier, and the file goes with the last",
       { timeout: 30_000 },
@@ -2718,8 +2705,6 @@ console.log(JSON.stringify({ now, later, old }));
         }
       },
     );
-    // plans/briefs-reach-a-free-planner.md, parts 3 and 4, and
-    // plans/brief-lease-per-brief.md, parts 1 and 2.
     it(
       "leases a brief left with a busy planner, ends the lease at its Planning line, and starts a fresh planner at its end",
       { timeout: 90_000 },
@@ -2867,8 +2852,8 @@ console.log(JSON.stringify({ now, later, old }));
               /^planner\.(.*\.)?started$/.test(file),
             ),
           ).toEqual([]);
-          // b is leased to the planner started on it, from the start
-          // (plans/planner-start-holds-its-brief.md); c keeps its own lease.
+          // b is leased to the planner started on it, from the start;
+          // c keeps its own lease.
           const left = read();
           expect(left.leases).toEqual({
             "plans/c.md": c,
@@ -2920,8 +2905,8 @@ console.log(JSON.stringify({ now, later, old }));
         }
       },
     );
-    // plans/planner-start-holds-its-brief.md: a brief a fresh planner is
-    // started on is its planner's from the start, so no second start takes it.
+    // A brief a fresh planner is started on is its planner's from the start, so
+    // no second start takes it.
     describe("a brief a fresh planner is started on is its planner's", () => {
       const brief = (title: string) =>
         `# ${title}\n\nBrief for the planner, 2 December 2026, by the assistant with Javi.\n\nWhat.\n`;
@@ -3012,7 +2997,7 @@ console.log(JSON.stringify({ now, later, old }));
         },
       );
 
-      // plans/two-takers-on-one-brief.md: two copies, each to a new planner.
+      // Two copies, each to a new planner.
       it(
         "plans start --twice copies a brief into two twins and starts a fresh planner on each, beside a live planner with room",
         { timeout: 60_000 },

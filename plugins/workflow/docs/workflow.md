@@ -1617,6 +1617,17 @@ ask whether it runs and stop it. The text `plans help` prints is made
 from the table's rows.
 (decisions.md#one-timer-one-table)
 
+**The reports that read the chat logs share `scripts/chat-logs.mjs`.** A
+chat log is the file in which Claude Code keeps one chat. The commands
+`plans cost`, `plans times`, `plans tokens`, `plans worth` and `plans
+numbers` take from that script how a log is read, what a turn (one
+response of the model) cost, which day a time falls on and how a date is
+printed. In all five a day starts at midnight by the machine's clock. A
+report that must work out or print one number its own way keeps a
+function of its own for that number alone, with the reason in a comment
+beside it.
+(decisions.md#reports-one-reader)
+
 ## Installing
 
 ```

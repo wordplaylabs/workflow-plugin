@@ -7,11 +7,12 @@
 import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { dayOf, dayStart, daysBefore, dayWords, dollars, median, thousands } from "./chat-logs.mjs";
 import { inputsOf, measure } from "./cost.mjs";
 import { SMALL, TRIAL_MOST, partName } from "./reviews.mjs";
 import { readJson, writeJson } from "./store.mjs";
 import { timesOf } from "./times.mjs";
-import { SIGNALS, dayOf, dayWords, pastLimit, recommendedShare } from "./tokens.mjs";
+import { SIGNALS, pastLimit, recommendedShare } from "./tokens.mjs";
 import { trialScore, worthWords } from "./worth.mjs";
 
 /** The file's form; a file of another is passed over. */
@@ -50,15 +51,6 @@ export function poolPath(dir, project, machine) {
     placeName(String(project ?? "").toLowerCase(), 100),
     `${placeName(machine, 95)}.json`,
   );
-}
-
-/** A `yyyy-mm-dd` day's start, by the machine's clock. */
-const dayStart = (day) => new Date(`${day}T00:00:00`).getTime();
-
-/** The `yyyy-mm-dd` `n` calendar days after a day (before, for a negative `n`), so a clock change is no matter. */
-function dayAfter(day, n) {
-  const [y, m, d] = day.split("-").map(Number);
-  return dayOf(new Date(y, m - 1, d + n).getTime());
 }
 
 /** Whether a string names a plan's file. */
@@ -122,14 +114,13 @@ export function poolFile({
     ]),
   );
   const fresh = kept.filter((one) => !before.get(`${one.since} ${one.until}`)?.times);
-  // Each chat measured once, from the first day of the first week not sent yet;
-  // a day earlier, since `measure` cuts at UTC's midnight and a week at the machine's.
+  // Each chat measured once, from the first day of the first week not sent yet.
   const since = fresh.map((one) => one.since).sort()[0];
-  const rows = since ? dirs.flatMap((dir) => measure(dir, { since: dayAfter(since, -1) })) : [];
+  const rows = since ? dirs.flatMap((dir) => measure(dir, { since })) : [];
   const weeks = kept.map((one) => {
     const old = before.get(`${one.since} ${one.until}`);
     const from = dayStart(one.since);
-    const end = dayStart(dayAfter(one.until, 1));
+    const end = dayStart(daysBefore(dayStart(one.until), -1));
     return {
       since: one.since,
       until: one.until,
@@ -215,14 +206,6 @@ export function readPool({ dir }) {
   return { files: [...places.values()], fetched };
 }
 
-/** The median of a list's numbers, nulls left out; null for none. */
-function median(list) {
-  const sorted = list.filter((n) => typeof n === "number").sort((a, b) => a - b);
-  if (!sorted.length) return null;
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
 const sum = (list, f) => list.reduce((a, one) => a + (Number(f(one)) || 0), 0);
 
 /**
@@ -300,7 +283,7 @@ export function weeksAdded(weeks) {
  */
 export function poolOf(files, { now = Date.now(), project = "" } = {}) {
   const today = dayOf(now);
-  const oldest = dayAfter(today, -COUNTED_DAYS);
+  const oldest = daysBefore(dayStart(today), COUNTED_DAYS);
   const byName = new Map();
   // A week or a build two files of one project both hold is counted once, the
   // newest file's: a checkout whose machine was renamed (a container's
@@ -382,8 +365,6 @@ function joined(names) {
   return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-const thousands = (n) => Math.round(n).toLocaleString("en-US");
-const dollars = (n) => (n >= 10 ? `$${thousands(n)}` : `$${n.toFixed(2)}`);
 const plansOf = (n, what) => `${n} plan${n === 1 ? "" : "s"} ${what}`;
 const tokens = (n) => thousands(Math.round(n / 100) * 100);
 

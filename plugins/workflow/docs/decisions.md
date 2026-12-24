@@ -2619,6 +2619,15 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   sjsu.edu/faculty/gerstman/StatPrimer/stratified.PDF.
   plans/workflow-tuned-from-all-projects.md,
   plans/numbers-alone-says-past-limit.md.
+- `reports-one-reader` **The reports that read the chat logs share one
+  module, and a day in any of them starts at the machine's midnight.**
+  (Javi, 24 December) Five scripts each held their own months, days,
+  median, dollars and price of a turn, and three their own loop over a
+  log; `plans cost --since` cut a day at UTC's midnight where the other
+  four cut at the machine's, and `plans numbers` started a day early to
+  make up for it. `chat-logs.mjs` holds one copy; a copy that prints
+  differently stays where it is, with its reason beside it.
+  plans/reports-share-one-reader.md.
 
 ## Changing the workflow
 

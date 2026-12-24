@@ -4,48 +4,23 @@
 // checkout and its executors' worktrees, so the time before a change and after it
 // is one command. Read-only.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import {
+  dayOf,
+  dayStart,
+  daysBefore,
+  dayWords,
+  logEntries,
+  logsIn,
+  written,
+} from "./chat-logs.mjs";
 
-const MONTHS =
-  "January February March April May June July August September October November December".split(
-    " ",
-  );
 const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
-
-/** A `yyyy-mm-dd` day's start, by the machine's clock. */
-function dayStart(day) {
-  return new Date(`${day}T00:00:00`).getTime();
-}
-
-/** "1 December", as the lines say a day. */
-function dayWords(at) {
-  const d = new Date(at);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-}
-
-/** The `yyyy-mm-dd` of a time, by the machine's clock. */
-function dayOf(at) {
-  const d = new Date(at);
-  const two = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-}
 
 /** A push's output that says it was refused. */
 export const REFUSED = /\[rejected\]|\brejected\b|error: failed to push|^fatal:/m;
 /** A shell line that runs `git push`, not one that only names it (`grep 'git push'`). */
 export const PUSH =
   /(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*git(?:\s+-C\s+\S+)?\s+push\b(?![^;&|\n]*(?:--dry-run|\s-n\b))/;
-
-/** What a call writes, not what it replaces: an Edit's new text, a Write's content, a command. */
-function written(name, input) {
-  if (name === "Edit") return String(input.new_string || "");
-  if (name === "MultiEdit")
-    return (input.edits || []).map((one) => String(one?.new_string || "")).join("\n");
-  if (name === "Write") return String(input.content || "");
-  return String(input.command || "");
-}
 
 /**
  * Each build in one transcript: `{ plan, start, push, shell, reads }`, `push`
@@ -57,20 +32,14 @@ function buildsIn(path) {
   const builds = [];
   const open = new Map();
   let build = null;
-  for (const line of readFileSync(path, "utf8").split("\n")) {
-    if (!line.includes('"timestamp"')) continue;
-    let one;
-    try {
-      one = JSON.parse(line);
-    } catch {
-      continue;
-    }
+  for (const one of logEntries(path, '"timestamp"') || []) {
     const at = new Date(one.timestamp).getTime();
     // A subagent's turns are its own, not the session's.
     if (!at || one.isSidechain) continue;
     const content = one.message?.content;
     if (!Array.isArray(content)) continue;
     for (const part of content) {
+      if (!part) continue;
       if (part.type === "tool_use") {
         const input = part.input || {};
         // Edit, Write or a shell command: whichever tool wrote the line, in what it wrote.
@@ -120,21 +89,6 @@ function covered(spans) {
   return total;
 }
 
-/** A `yyyy-mm-dd` that names a day of the calendar. */
-export function isDay(day) {
-  return (
-    /^\d{4}-\d{2}-\d{2}$/.test(day) &&
-    Number.isFinite(dayStart(day)) &&
-    dayOf(dayStart(day)) === day
-  );
-}
-
-/** The day `n` calendar days before a time's, by the machine's clock. */
-function daysBefore(at, n) {
-  const d = new Date(at);
-  return dayOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() - n).getTime());
-}
-
 /**
  * The builds started from `since` to `until`, both `yyyy-mm-dd` and both days
  * included, in the transcripts (`*.jsonl`) of `dirs`: `{ since, until,
@@ -149,36 +103,18 @@ export function timesOf(dirs, { since = "", until = "", now = Date.now() } = {})
   // The day after `until`, by the calendar, so a clock change is no matter.
   const end = dayStart(daysBefore(dayStart(until), -1));
   const builds = [];
-  for (const dir of dirs) {
-    let names = [];
-    try {
-      names = readdirSync(dir);
-    } catch {
-      continue;
-    }
-    for (const name of names) {
-      if (!name.endsWith(".jsonl")) continue;
-      const path = join(dir, name);
-      try {
-        if (statSync(path).mtimeMs < from) continue;
-      } catch {
-        continue;
-      }
-      let found = [];
-      try {
-        found = buildsIn(path);
-      } catch {
-        // Removed or unreadable since the listing: the rest are still counted.
-      }
-      for (const one of found) if (one.start >= from && one.start < end) builds.push(one);
-    }
-  }
+  for (const path of dirs.flatMap((dir) => logsIn(dir, from)))
+    for (const one of buildsIn(path)) if (one.start >= from && one.start < end) builds.push(one);
   builds.sort((a, b) => a.start - b.start);
   return { since, until, builds };
 }
 
-/** The lower middle of a list, rounded. */
-function median(list) {
+/**
+ * The lower middle of a list, rounded: its own, since chat-logs.mjs's median
+ * gives the mean of the two middle ones, which would change the minutes and
+ * seconds this report prints.
+ */
+function lowerMiddle(list) {
   const sorted = [...list].sort((a, b) => a - b);
   return Math.round(sorted[Math.floor((sorted.length - 1) / 2)]);
 }
@@ -197,7 +133,7 @@ export function timesWords({ since, until, builds }) {
   const n = pushed.length;
   const minutes = pushed.map((one) => (one.push - one.start) / MINUTE);
   lines.push(
-    `For those ${n}, from the start of the build to its first push: median ${median(minutes)} minutes, shortest ${Math.round(Math.min(...minutes))}, longest ${Math.round(Math.max(...minutes))}.`,
+    `For those ${n}, from the start of the build to its first push: median ${lowerMiddle(minutes)} minutes, shortest ${Math.round(Math.min(...minutes))}, longest ${Math.round(Math.max(...minutes))}.`,
   );
   const total = pushed.reduce((sum, one) => sum + (one.push - one.start), 0);
   const shell = total
@@ -210,7 +146,7 @@ export function timesWords({ since, until, builds }) {
   const seconds = (s) => `${s} second${s === 1 ? "" : "s"}`;
   if (reads.length)
     lines.push(
-      `In those ${n} builds, one file read took ${seconds(median(reads))} at the median, the time of the plugin's hooks (the scripts it runs at each tool call) included; nine reads in ten took under ${seconds(Math.floor(reads[Math.ceil(reads.length * 0.9) - 1]) + 1)}.`,
+      `In those ${n} builds, one file read took ${seconds(lowerMiddle(reads))} at the median, the time of the plugin's hooks (the scripts it runs at each tool call) included; nine reads in ten took under ${seconds(Math.floor(reads[Math.ceil(reads.length * 0.9) - 1]) + 1)}.`,
     );
   return lines;
 }

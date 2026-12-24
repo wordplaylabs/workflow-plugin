@@ -36,6 +36,7 @@ export const FILES = [
   "scripts/catalogue-context.mjs",
   "scripts/catalogue.d.mts",
   "scripts/catalogue.mjs",
+  "scripts/chat-logs.mjs",
   "scripts/codex-review.sh",
   "scripts/cost.mjs",
   "scripts/github-app.mjs",

@@ -6,6 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
+import { dayYear } from "./chat-logs.mjs";
 import { globToRegExp } from "./project.mjs";
 
 /**
@@ -239,17 +240,6 @@ export function reviewsWords(result, { start = "", plan = "" } = {}) {
     ? ` ${partName(result.trial.part)} runs on this build.${trialWords(result.trial)}`
     : "";
   return `${sortedWords(result, { start, plan })}${trial}${asked[result.result] ?? ""}`;
-}
-
-const MONTHS =
-  "January February March April May June July August September October November December".split(
-    " ",
-  );
-
-/** "15 April 2027", for a `yyyy-mm-dd`. */
-export function dayYear(day) {
-  const [year, month, date] = day.split("-").map(Number);
-  return `${date} ${MONTHS[month - 1]} ${year}`;
 }
 
 /**

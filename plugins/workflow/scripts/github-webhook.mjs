@@ -7,6 +7,7 @@
 // with an event is `plan-queue.mjs`'s. `node:` modules only.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
+import { MONTHS } from "./chat-logs.mjs";
 
 /**
  * **A delivery is GitHub's when its signature says so** (GitHub's
@@ -772,11 +773,6 @@ export function itemKey(item) {
   if (item.kind === "ticked") return item.id ? `ticked:${item.id}` : "";
   return item.id || "";
 }
-
-const MONTHS =
-  "January February March April May June July August September October November December".split(
-    " ",
-  );
 
 /** "3 November 2026 21:58", as the note writes a time. */
 function noteTime(at) {

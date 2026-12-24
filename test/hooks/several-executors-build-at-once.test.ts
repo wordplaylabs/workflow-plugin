@@ -35,6 +35,7 @@ import {
   tokensOf,
   tokensWords,
 } from "../../plugins/workflow/scripts/tokens.mjs";
+import { timesOf } from "../../plugins/workflow/scripts/times.mjs";
 import {
   loadLine,
   freePlans,
@@ -2746,6 +2747,45 @@ describe("several executors build at once", () => {
       "\nThe load average is 10000 on ",
     );
     expect(one.queue(["list"], {}, { WORKFLOW_LIVE: "[]" })).not.toContain("The load average");
+  });
+
+  it("plans times reads past a call the model made wrong", () => {
+    const folder = temp("malformed-");
+    const at = (minute: number) => new Date(2026, 11, 1, 10, minute).toISOString();
+    const call = (id: string, name: string, input: object, minute: number) => [
+      {
+        type: "assistant",
+        timestamp: at(minute),
+        message: {
+          id: `m-${id}`,
+          model: "claude-opus-5-5",
+          usage: { input_tokens: 1 },
+          content: [{ type: "tool_use", id, name, input }],
+        },
+      },
+      {
+        type: "user",
+        timestamp: at(minute + 1),
+        message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] },
+      },
+    ];
+    const building = "## Building, 1 December 2026, session x\n";
+    writeFileSync(
+      join(folder, "x.jsonl"),
+      [
+        { type: "agent-setting", agentSetting: "workflow:executor" },
+        ...call("wrong", "MultiEdit", { file_path: "plans/a.md", edits: building }, 0),
+        { type: "user", timestamp: at(2), message: { content: [null] } },
+        ...call("right", "Edit", { file_path: "plans/a.md", new_string: building }, 3),
+        ...call("push", "Bash", { command: "git push origin a" }, 5),
+      ]
+        .map((line) => JSON.stringify(line))
+        .join("\n"),
+    );
+    const days = { since: "2026-12-01", until: "2026-12-01" };
+    expect(timesOf([folder], days).builds).toMatchObject([
+      { plan: "a.md", push: Date.parse(at(6)) },
+    ]);
   });
 
   it("plans times counts a build from its Building line to its first push", () => {

@@ -151,6 +151,7 @@ import {
   trialOf,
   valueWords,
 } from "./project.mjs";
+import { MONTHS, dayOf, isDay, kTokens } from "./chat-logs.mjs";
 import {
   KEEP_WARM,
   costWords,
@@ -161,8 +162,8 @@ import {
   priceOf,
 } from "./cost.mjs";
 import { briefPaths, commandPaths, noteSeen, seenIn, seenOf } from "./seen.mjs";
-import { isDay, timesOf, timesWords } from "./times.mjs";
-import { dayOf, freshFlags, nextReview, reviewDue, tokensOf, tokensWords } from "./tokens.mjs";
+import { timesOf, timesWords } from "./times.mjs";
+import { freshFlags, nextReview, reviewDue, tokensOf, tokensWords } from "./tokens.mjs";
 import { asksResult, reviewsOf, reviewsWords } from "./reviews.mjs";
 import { CAUSES, followsOf, recordBuilds, worthWords } from "./worth.mjs";
 import { keepPool, numbersWords, poolDir, poolFile, poolOf, poolPath, readPool } from "./pool.mjs";
@@ -324,11 +325,6 @@ const leftWords = (key) =>
 /** What `plans` says, and `plans start` refuses with, in a project in the compact form. */
 const COMPACT =
   "This project is in the compact form (form: compact): one chat decides and builds, and there is no queue.";
-
-const MONTHS =
-  "January February March April May June July August September October November December".split(
-    " ",
-  );
 
 /**
  * A plan's day as a UTC day, or NaN: also for a day the calendar does not
@@ -2072,9 +2068,6 @@ function annotate(plan) {
   return words.length ? `${plan.path} (${words.join("; ")})` : plan.path;
 }
 
-/** "200k", a token count as the queue's lines say it. */
-const kTokens = (n) => `${Math.round(n / 1000)}k`;
-
 /**
  * **The quality limit that stays fixed** (decisions.md#context-cost): no chat
  * is kept past it, whatever the formula gives. Today's largest number (Javi),
@@ -2646,7 +2639,7 @@ export function costCommand(
   const args = rest.filter((arg) => arg !== "--summary");
   const at = args.indexOf("--since");
   const since = at >= 0 ? args[at + 1] || "" : "";
-  if (at >= 0 && !/^\d{4}-\d{2}-\d{2}$/.test(since)) {
+  if (at >= 0 && !isDay(since)) {
     write("plans cost --since takes a day as yyyy-mm-dd.\n");
     process.exitCode = 1;
     return;

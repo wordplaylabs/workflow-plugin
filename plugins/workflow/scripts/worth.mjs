@@ -4,10 +4,11 @@
 // `.claude/builds.json` once its transcript is gone, and `plans worth`'s
 // lines from it. No model call.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { dayOf, dayWords, priced, readTranscript, subKind } from "./tokens.mjs";
-import { SMALL, TRIAL_MOST, dayYear, partName } from "./reviews.mjs";
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { MONTHS, dayOf, dayWords, dayYear, logsIn, median, subagentsOf } from "./chat-logs.mjs";
+import { priced, readTranscript, subKind } from "./tokens.mjs";
+import { SMALL, TRIAL_MOST, partName } from "./reviews.mjs";
 import { writeJson } from "./store.mjs";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -32,11 +33,6 @@ const PARTS = {
   coldReader: "coldReaders",
 };
 const noCost = () => ({ all: 0, codeReview: 0, planReview: 0, resultReview: 0, coldReaders: 0 });
-
-const MONTHS =
-  "January February March April May June July August September October November December".split(
-    " ",
-  );
 
 /** "10 December 2026" as `yyyy-mm-dd`, or null. */
 function isoOf(text) {
@@ -64,21 +60,7 @@ function chatBuilds(path) {
   if (!main?.turns.length || main.role !== "executor" || !main.segments.length) return {};
   const row = priced(main, 0, Infinity);
   const subs = [];
-  const folder = join(dirname(path), basename(path).replace(/\.jsonl$/, ""), "subagents");
-  let names = [];
-  try {
-    names = readdirSync(folder).filter((n) => /^agent-[^.]+\.jsonl$/.test(n));
-  } catch {
-    // No subagents.
-  }
-  for (const name of names) {
-    const subPath = join(folder, name);
-    let meta = {};
-    try {
-      meta = JSON.parse(readFileSync(subPath.replace(/\.jsonl$/, ".meta.json"), "utf8"));
-    } catch {
-      // Counted with the build all the same, under no part.
-    }
+  for (const { path: subPath, meta } of subagentsOf(path)) {
     const sub = readTranscript(subPath, meta);
     if (!sub?.turns.length) continue;
     subs.push({
@@ -222,25 +204,10 @@ export function recordBuilds({ dirs = [], plans, file, follows, now = Date.now()
     one.back ||= [];
     return one;
   };
-  for (const dir of dirs) {
-    let names = [];
-    try {
-      names = readdirSync(dir).filter((name) => name.endsWith(".jsonl"));
-    } catch {
-      continue;
-    }
-    for (const name of names) {
-      const path = join(dir, name);
-      try {
-        // A transcript unchanged since the last record gave what it holds.
-        if (statSync(path).mtimeMs < since) continue;
-      } catch {
-        continue;
-      }
-      const chat = name.replace(/\.jsonl$/, "");
-      for (const [plan, one] of Object.entries(chatBuilds(path))) entry(plan).chats[chat] = one;
-    }
-  }
+  // A transcript unchanged since the last record gave what it holds.
+  for (const path of dirs.flatMap((dir) => logsIn(dir, since)))
+    for (const [plan, one] of Object.entries(chatBuilds(path)))
+      entry(plan).chats[basename(path, ".jsonl")] = one;
   let planNames = [];
   try {
     planNames = readdirSync(plans).filter((name) => name.endsWith(".md"));
@@ -345,14 +312,7 @@ export function sureOf(a, n, b, m, part = "code-review") {
   };
 }
 
-/** The median of a list's numbers, null for none. */
-function median(list) {
-  const sorted = list.filter((n) => typeof n === "number").sort((x, y) => x - y);
-  if (!sorted.length) return null;
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
+// Always with cents: a build's dollars are small. Its own, not chat-logs.mjs's.
 const dollars = (n) => `$${(n || 0).toFixed(2)}`;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

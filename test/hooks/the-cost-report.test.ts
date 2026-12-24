@@ -1,10 +1,13 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { costWords, measure } from "../../plugins/workflow/scripts/cost.mjs";
 import { ceilingFor } from "../../plugins/workflow/scripts/plan-queue.mjs";
-import "./helpers";
+import { fixture, here, run, temp } from "./helpers";
+
+const queue = join(here, "plan-queue.mjs");
 
 /** **The cost report** (plans/reuse-ceiling-per-agent.md, part 6): `plans cost`'s numbers. */
 describe("the cost report", () => {
@@ -66,7 +69,7 @@ describe("the cost report", () => {
           JSON.stringify({ type: "agent-setting", agentSetting: "workflow:executor" }),
           JSON.stringify({
             type: "assistant",
-            timestamp: "2026-11-02T09:00:00Z",
+            timestamp: "2026-11-02T10:00:00Z",
             message: {
               id: "e1",
               model: "claude-opus-5-5",
@@ -86,7 +89,7 @@ describe("the cost report", () => {
         join(dir, "chat-1.jsonl"),
         `${JSON.stringify({
           type: "assistant",
-          timestamp: "2026-10-20T09:00:00Z",
+          timestamp: "2026-10-20T10:00:00Z",
           message: { id: "c1", model: "claude-other-1", usage: { input_tokens: 1_000_000 } },
         })}\n`,
       );
@@ -133,10 +136,10 @@ describe("the cost report", () => {
         join(dir, "switched-1.jsonl"),
         [
           JSON.stringify({ type: "agent-setting", agentSetting: "workflow:assistant" }),
-          turn("s1", "2026-11-03T09:00:00Z", { input_tokens: 1_000_000 }),
+          turn("s1", "2026-11-03T10:00:00Z", { input_tokens: 1_000_000 }),
           JSON.stringify({
             type: "assistant",
-            timestamp: "2026-11-03T09:05:00Z",
+            timestamp: "2026-11-03T10:05:00Z",
             message: { id: "s2", model: "claude-opus-5-5", usage: { input_tokens: 1_000_000 } },
           }),
           "",
@@ -182,5 +185,34 @@ describe("the cost report", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("plans cost --since starts the day at the machine's midnight", () => {
+    const project = fixture("Midnight");
+    const logs = temp("cost-midnight-");
+    for (const at of ["2026-12-20T03:00:00Z", "2026-12-20T04:59:00Z", "2026-12-20T05:00:00Z"])
+      writeFileSync(
+        join(logs, `${at.replaceAll(":", "-")}.jsonl`),
+        `${turn("m1", at, { input_tokens: 1000 })}\n`,
+      );
+    const said = (TZ: string) =>
+      run(
+        queue,
+        ["cost", "--since", "2026-12-20", logs],
+        {},
+        { CLAUDE_PROJECT_DIR: project, TZ },
+      ).split("\n")[0];
+    expect(said("America/New_York")).toContain("since 20 December 2026 (1 transcript ");
+    expect(said("UTC")).toContain("since 20 December 2026 (3 transcripts ");
+  });
+
+  it("plans cost --since refuses a day the calendar does not have", () => {
+    const project = fixture("Calendar");
+    const said = spawnSync("node", [queue, "cost", "--since", "2026-02-31"], {
+      encoding: "utf8",
+      env: { ...process.env, CLAUDE_PROJECT_DIR: project },
+    });
+    expect(said.stdout).toBe("plans cost --since takes a day as yyyy-mm-dd.\n");
+    expect(said.status).toBe(1);
   });
 });

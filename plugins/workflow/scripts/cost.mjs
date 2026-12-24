@@ -4,8 +4,18 @@
 // read. The reuse ceilings rest on these numbers
 // (docs/decisions.md#context-cost), so they are measured again, not remembered.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { statSync } from "node:fs";
+import {
+  contextOf,
+  dayOf,
+  dayStart,
+  dayYear,
+  kTokens,
+  logEntries,
+  logsIn,
+  median,
+  turnPrice,
+} from "./chat-logs.mjs";
 
 /**
  * The prices a million tokens, as Anthropic's pricing page gave them on the
@@ -47,20 +57,9 @@ export const isKeepWarm = (text) =>
 /** The model a price is taken from when a transcript's model is not in `PRICES`. */
 const FALLBACK = "claude-opus-5-5";
 
-const MONTHS =
-  "January February March April May June July August September October November December".split(
-    " ",
-  );
-
-/** "5 November 2026" for a `yyyy-mm-dd` or an epoch time, as the plans write a day. */
-function day(at) {
-  const d = typeof at === "string" ? new Date(`${at}T00:00:00Z`) : new Date(at);
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
-}
-
 /**
  * One row per transcript in `dir` (`*.jsonl`) whose first turn is on or after
- * `since` (`yyyy-mm-dd`, optional): `{ id, agent, model, models, turns,
+ * `since` (`yyyy-mm-dd`, by the machine's clock, optional): `{ id, agent, model, models, turns,
  * maxContext, endContext, startContext, read, write, input, output, cost,
  * compactions, compacts, growths, start, mtime, size }`. The main thread only (a sidechain's turns are a subagent's), each
  * assistant turn once by its message id, its last entry's usage, Claude Code's own `<synthetic>`
@@ -75,16 +74,10 @@ function day(at) {
  * compactions more than three turns apart (decisions.md#compaction-window).
  */
 export function measure(dir, { since = "" } = {}) {
-  let names = [];
-  try {
-    names = readdirSync(dir).filter((name) => name.endsWith(".jsonl"));
-  } catch {
-    return [];
-  }
-  const from = since ? Date.parse(`${since}T00:00:00Z`) : 0;
+  const from = since ? dayStart(since) : 0;
   const rows = [];
-  for (const name of names) {
-    const row = measureFile(join(dir, name));
+  for (const path of logsIn(dir, from)) {
+    const row = measureFile(path);
     if (!row || row.start < from) continue;
     rows.push(row);
   }
@@ -93,14 +86,14 @@ export function measure(dir, { since = "" } = {}) {
 
 /** One transcript's row, as `measure` gives it, or null with no turn or no file. */
 export function measureFile(path) {
-  let text = "";
   let stat;
   try {
     stat = statSync(path);
-    text = readFileSync(path, "utf8");
   } catch {
     return null;
   }
+  const entries = logEntries(path);
+  if (!entries) return null;
   const row = {
     id: path
       .split(/[\\/]/)
@@ -132,14 +125,7 @@ export function measureFile(path) {
   let unnamed = 0;
   // The next new turn is the first after a compaction.
   let compacted = false;
-  for (const line of text.split("\n")) {
-    if (!line) continue;
-    let entry;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
+  for (const entry of entries) {
     if (entry.type === "agent-setting") row.agent = entry.agentSetting || "";
     if (entry.type === "system" && entry.subtype === "compact_boundary") {
       row.compactions++;
@@ -162,17 +148,12 @@ export function measureFile(path) {
   let before = 0;
   for (const { message, at, compacted: after } of turns.values()) {
     const u = message.usage;
-    const context =
-      (u.input_tokens || 0) +
-      (u.cache_read_input_tokens || 0) +
-      (u.cache_creation_input_tokens || 0);
+    const context = contextOf(u);
     row.model = message.model || row.model;
     if (!row.models.includes(row.model)) row.models.push(row.model);
     const { price } = priceOf(row.model);
-    row.cost.input += ((u.input_tokens || 0) * price.input) / 1_000_000;
-    row.cost.write += ((u.cache_creation_input_tokens || 0) * price.write) / 1_000_000;
-    row.cost.read += ((u.cache_read_input_tokens || 0) * price.read) / 1_000_000;
-    row.cost.output += ((u.output_tokens || 0) * price.output) / 1_000_000;
+    const paid = turnPrice(u, price);
+    for (const part of Object.keys(row.cost)) row.cost[part] += paid[part];
     row.turns++;
     row.maxContext = Math.max(row.maxContext, context);
     row.endContext = context;
@@ -200,15 +181,8 @@ export function priceOf(model) {
   return { price: PRICES.models[key || FALLBACK], assumed: !key };
 }
 
-/** The middle value; the mean of the two middle ones for an even count. */
-export function median(values) {
-  if (!values.length) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
-const k = (n) => `${Math.round(n / 1000)}k`;
+// No comma in the thousands, as this report has always printed: its own, not
+// chat-logs.mjs's.
 const dollars = (n) => `$${n >= 10 ? Math.round(n) : n.toFixed(2)}`;
 /** A price as the page gives it: "$8", "$0.50". */
 const cents = (n) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
@@ -239,9 +213,9 @@ const rowKind = (agent) => KINDS.find(([kind]) => agent.split(":").at(-1) === ki
  * (decisions.md#reuse-check-cheap).
  */
 export function costWords(rows, { reuse = null, machine = "", since = "", dir = "" } = {}) {
-  const first = since || (rows.length ? rows[0].start : 0);
+  const first = since || (rows[0]?.start ? dayOf(rows[0].start) : "");
   const prices = Object.values(PRICES.models);
-  const head = `Cost of this queue's sessions${machine ? ` on ${machine}` : ""}${first ? ` since ${day(first)}` : ""} (${rows.length} transcript${rows.length === 1 ? "" : "s"}${dir ? ` in ${dir}` : ""}), at the prices read on ${day(PRICES.read)} from ${PRICES.page}: ${prices
+  const head = `Cost of this queue's sessions${machine ? ` on ${machine}` : ""}${first ? ` since ${dayYear(first)}` : ""} (${rows.length} transcript${rows.length === 1 ? "" : "s"}${dir ? ` in ${dir}` : ""}), at the prices read on ${dayYear(PRICES.read)} from ${PRICES.page}: ${prices
     .map((p, i) =>
       i === 0
         ? `${p.name} ${cents(p.input)} input, ${cents(p.write)} one-hour cache write, $${p.read.toFixed(2)} cache read, ${cents(p.output)} output a million tokens`
@@ -277,16 +251,20 @@ export function costWords(rows, { reuse = null, machine = "", since = "", dir = 
       .join(", ");
     const ceiling = reuse?.[kind]?.warm?.ceiling;
     const overWords = ceiling
-      ? `, ${group.filter((row) => row.endContext > ceiling).length} ended over ${k(ceiling)}`
+      ? `, ${group.filter((row) => row.endContext > ceiling).length} ended over ${kTokens(ceiling)}`
       : "";
     const compacted = group.filter((row) => row.compactions).length;
+    const middle = (key) => {
+      const values = group.map((row) => row[key]);
+      return median(values, 0);
+    };
     lines.push(
-      `${heading}: ${group.length} session${group.length === 1 ? "" : "s"}, median ${Math.round(median(group.map((row) => row.turns)))} turns, median context at the end ${k(median(group.map((row) => row.endContext)))}${overWords}, ${compacted ? `${compacted} compacted` : "none compacted"}; ${dollars(sum)}${assumedWords(group)}, ${shares}.`,
+      `${heading}: ${group.length} session${group.length === 1 ? "" : "s"}, median ${Math.round(middle("turns"))} turns, median context at the end ${kTokens(middle("endContext"))}${overWords}, ${compacted ? `${compacted} compacted` : "none compacted"}; ${dollars(sum)}${assumedWords(group)}, ${shares}.`,
     );
     const inputs = reuse?.[kind];
     if (inputs?.warm?.history)
       lines.push(
-        `Reuse inputs: fresh start ${k(inputs.start)} (median first turn of ${inputs.sessions} sessions), ${inputs.turns} turns; the ceiling is ${k(inputs.warm.ceiling)} warm and ${k(inputs.cold.ceiling)} cold at ${inputs.warm.prices} prices, capped at ${k(inputs.warm.cap)}.`,
+        `Reuse inputs: fresh start ${kTokens(inputs.start)} (median first turn of ${inputs.sessions} sessions), ${inputs.turns} turns; the ceiling is ${kTokens(inputs.warm.ceiling)} warm and ${kTokens(inputs.cold.ceiling)} cold at ${inputs.warm.prices} prices, capped at ${kTokens(inputs.warm.cap)}.`,
       );
   }
   const other = rows.filter((row) => !rowKind(row.agent));
@@ -309,6 +287,7 @@ export function costWords(rows, { reuse = null, machine = "", since = "", dir = 
  */
 export function inputsOf(rows) {
   const inputs = {};
+  const middle = (list) => Math.round(median(list, 0));
   for (const [kind] of KINDS) {
     const group = rows.filter((row) => rowKind(row.agent) === kind);
     if (!group.length) continue;
@@ -317,17 +296,17 @@ export function inputsOf(rows) {
     const model = [...counts].sort((a, b) => b[1] - a[1])[0][0];
     inputs[kind] = {
       sessions: group.length,
-      start: Math.round(median(group.map((row) => row.startContext || 0))),
-      turns: Math.round(median(group.map((row) => row.turns))),
+      start: middle(group.map((row) => row.startContext || 0)),
+      turns: middle(group.map((row) => row.turns)),
       model,
     };
     if (kind !== "assistant") continue;
     const compacts = group.flatMap((row) => row.compacts || []);
     Object.assign(inputs[kind], {
       compactions: compacts.length,
-      left: Math.round(median(compacts.map((one) => one[0]))),
-      written: Math.round(median(compacts.map((one) => one[1]))),
-      growth: Math.round(median(group.flatMap((row) => row.growths || []))),
+      left: middle(compacts.map((one) => one[0])),
+      written: middle(compacts.map((one) => one[1])),
+      growth: middle(group.flatMap((row) => row.growths || [])),
     });
   }
   return inputs;

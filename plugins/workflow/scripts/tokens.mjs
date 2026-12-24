@@ -4,19 +4,27 @@
 // agent, and eleven signals against their limits. The weekly review runs the same
 // in the background with no model call. Read-only.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import {
+  contextOf,
+  dayOf,
+  dayStart,
+  daysBefore,
+  dayWords,
+  dayYear,
+  dollars,
+  logEntries,
+  logsIn,
+  median,
+  subagentsOf,
+  thousands,
+  turnPrice,
+  written,
+} from "./chat-logs.mjs";
 import { PRICES, isKeepWarm, priceOf } from "./cost.mjs";
 import { REFUSAL } from "./plain-words.mjs";
-import { PUSH, REFUSED, isDay } from "./times.mjs";
-import { SMALL, TRIAL_MOST, dayYear, partName } from "./reviews.mjs";
+import { PUSH, REFUSED } from "./times.mjs";
+import { SMALL, TRIAL_MOST, partName } from "./reviews.mjs";
 
-export { isDay };
-
-const MONTHS =
-  "January February March April May June July August September October November December".split(
-    " ",
-  );
 const HOUR = 3_600_000;
 /**
  * A tool result over this many characters is a long one, counted when it is
@@ -199,30 +207,6 @@ const WHERE = {
   setup: "The fix would be in this project's setup.",
 };
 
-/** A `yyyy-mm-dd` day's start, by the machine's clock. */
-function dayStart(day) {
-  return new Date(`${day}T00:00:00`).getTime();
-}
-
-/** The `yyyy-mm-dd` of a time, by the machine's clock. */
-export function dayOf(at) {
-  const d = new Date(at);
-  const two = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-}
-
-/** The day `n` calendar days before a time's, by the machine's clock. */
-function daysBefore(at, n) {
-  const d = new Date(at);
-  return dayOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() - n).getTime());
-}
-
-/** "26 November", as the lines say a day. */
-export function dayWords(at) {
-  const d = typeof at === "string" ? new Date(dayStart(at)) : new Date(at);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-}
-
 const size = (value) =>
   typeof value === "string" ? value.length : JSON.stringify(value ?? "").length;
 
@@ -363,15 +347,6 @@ export function commandsIn(command) {
   return Math.max(1, parts.filter((part) => part.some(runs)).length);
 }
 
-/** What a call writes: an Edit's new text, a Write's content, a command. */
-function written(name, input) {
-  if (name === "Edit") return String(input.new_string || "");
-  if (name === "MultiEdit")
-    return (input.edits || []).map((one) => String(one?.new_string || "")).join("\n");
-  if (name === "Write") return String(input.content || "");
-  return String(input.command || "");
-}
-
 /**
  * One transcript, a session's main thread or a subagent's file (`meta`, its
  * `.meta.json`): its turns, one per assistant message id with its last
@@ -387,12 +362,8 @@ function written(name, input) {
  * recommended }`, the last three counts of its questions).
  */
 export function readTranscript(path, meta = null) {
-  let text;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch {
-    return null;
-  }
+  const entries = logEntries(path);
+  if (!entries) return null;
   const one = {
     role: "",
     meta,
@@ -415,15 +386,7 @@ export function readTranscript(path, meta = null) {
   // The next turn is one a keep-warm message started.
   let warm = false;
   let segment = null;
-  for (const line of text.split("\n")) {
-    // The request blobs are a fifth of a file and carry no usage.
-    if (!line || line.startsWith('{"type":"api-request-blob"')) continue;
-    let entry;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
+  for (const entry of entries) {
     if (!meta && entry.isSidechain) continue;
     if (entry.type === "agent-setting" && !meta)
       one.role = (entry.agentSetting || "").split(":").at(-1);
@@ -622,17 +585,17 @@ export function priced(one, from, end) {
     const u = turn.usage || {};
     const write = u.cache_creation_input_tokens || 0;
     const read = u.cache_read_input_tokens || 0;
-    turn.context = (u.input_tokens || 0) + read + write;
+    turn.context = contextOf(u);
     row.turnCost[i] = 0;
     if (turn.at >= from && turn.at < end) {
       const { price } = priceOf(turn.model);
-      const writeCost = (write * price.write) / 1e6;
+      const paid = turnPrice(u, price);
       let rewritten = 0;
-      if (i === 0) kinds.start += writeCost;
+      if (i === 0) kinds.start += paid.write;
       else if (turn.compacted) {
-        kinds.compaction += writeCost;
+        kinds.compaction += paid.write;
         row.compactions.n++;
-        row.compactions.cost += writeCost;
+        row.compactions.cost += paid.write;
       } else {
         if (
           before &&
@@ -648,15 +611,10 @@ export function priced(one, from, end) {
         }
         kinds.new += ((write - rewritten) * price.write) / 1e6;
       }
-      kinds.new += ((u.input_tokens || 0) * price.input) / 1e6;
-      kinds.read += (read * price.read) / 1e6;
-      kinds.output += ((u.output_tokens || 0) * price.output) / 1e6;
-      row.turnCost[i] =
-        writeCost +
-        ((u.input_tokens || 0) * price.input +
-          read * price.read +
-          (u.output_tokens || 0) * price.output) /
-          1e6;
+      kinds.new += paid.input;
+      kinds.read += paid.read;
+      kinds.output += paid.output;
+      row.turnCost[i] = paid.all;
       if (turn.warm) {
         row.warm.n++;
         row.warm.cost += row.turnCost[i];
@@ -696,12 +654,7 @@ export function priced(one, from, end) {
   // A fresh chat's first turn, everything it was given, the tools whose
   // definitions are given whole included.
   const first = one.turns[0];
-  row.firstTurn =
-    first && first.at >= from && first.at < end
-      ? (first.usage?.input_tokens || 0) +
-        (first.usage?.cache_creation_input_tokens || 0) +
-        (first.usage?.cache_read_input_tokens || 0)
-      : null;
+  row.firstTurn = first && first.at >= from && first.at < end ? contextOf(first.usage) : null;
   const listing = one.attach.listing;
   row.listing =
     row.turns && listing ? listing.n * held(listing.chars / listing.n / 4, row.turns / 2) : 0;
@@ -781,45 +734,16 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
   const from = dayStart(since);
   const end = dayStart(daysBefore(dayStart(until), -1));
   const rows = [];
-  for (const dir of dirs) {
-    let names = [];
-    try {
-      names = readdirSync(dir);
-    } catch {
-      continue;
-    }
-    for (const name of names) {
-      if (!name.endsWith(".jsonl")) continue;
-      const path = join(dir, name);
-      try {
-        if (statSync(path).mtimeMs < from) continue;
-      } catch {
-        continue;
-      }
-      const main = readTranscript(path);
-      if (!main?.turns.length) continue;
-      const row = { ...priced(main, from, end), role: main.role, one: main };
-      if (row.turns) rows.push(row);
-      const folder = join(dir, name.replace(/\.jsonl$/, ""), "subagents");
-      let subs = [];
-      try {
-        subs = readdirSync(folder).filter((n) => /^agent-[^.]+\.jsonl$/.test(n));
-      } catch {
-        // No subagents.
-      }
-      for (const subName of subs) {
-        const subPath = join(folder, subName);
-        let meta = {};
-        try {
-          meta = JSON.parse(readFileSync(subPath.replace(/\.jsonl$/, ".meta.json"), "utf8"));
-        } catch {
-          // A subagent with no meta is counted with its parent all the same.
-        }
-        const sub = readTranscript(subPath, meta);
-        if (!sub?.turns.length) continue;
-        const subRow = priced(sub, from, end);
-        if (subRow.turns) rows.push({ ...subRow, role: main.role, sub: subKind(meta), one: sub });
-      }
+  for (const path of dirs.flatMap((dir) => logsIn(dir, from))) {
+    const main = readTranscript(path);
+    if (!main?.turns.length) continue;
+    const row = { ...priced(main, from, end), role: main.role, one: main };
+    if (row.turns) rows.push(row);
+    for (const { path: subPath, meta } of subagentsOf(path)) {
+      const sub = readTranscript(subPath, meta);
+      if (!sub?.turns.length) continue;
+      const subRow = priced(sub, from, end);
+      if (subRow.turns) rows.push({ ...subRow, role: main.role, sub: subKind(meta), one: sub });
     }
   }
   const sum = (list, f) => list.reduce((a, r) => a + f(r), 0);
@@ -926,14 +850,6 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
   };
 }
 
-/** The median of the numbers in a list, nulls left out; null for none. */
-function median(list) {
-  const sorted = list.filter((n) => typeof n === "number").sort((a, b) => a - b);
-  if (!sorted.length) return null;
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
 /** The numbers a signal measures, each agent's of `firstTurn`, else its one. */
 const measured = (value) =>
   (value && typeof value === "object" ? Object.values(value) : [value]).filter(
@@ -963,8 +879,6 @@ export function signalsOf(numbers, before = null) {
   });
 }
 
-const thousands = (n) => Math.round(n).toLocaleString("en-US");
-const dollars = (n) => (n >= 10 ? `$${thousands(n)}` : `$${n.toFixed(2)}`);
 const percent = (n) => `${Math.round(n)}%`;
 const plans = (n) => `${n} plan${n === 1 ? "" : "s"}`;
 

@@ -135,8 +135,8 @@ Sources as its "Where to look".
      what the project does after the plan. A brief's `Lands` line is carried.
    - `Result review: <why>.` ("The result review").
    - `Related: #31.` (or `Related: #31 and branch <name>.`) for each open pull
-     request or branch the brief or the context names, a different thing on
-     the same files, and for an issue the plan does only part of, which stays
+     request or branch the brief or the context names, only when it is
+     the same thing, and for an issue the plan does only part of, which stays
      open.
    - The brief's `From: <Project>, <path>.`, `Issue: #<n>.` and `First:`
      lines, as they stand, above the first `## ` section;

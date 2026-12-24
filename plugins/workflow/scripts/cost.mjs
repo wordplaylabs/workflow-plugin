@@ -213,7 +213,9 @@ const rowKind = (agent) => KINDS.find(([kind]) => agent.split(":").at(-1) === ki
  * (decisions.md#reuse-check-cheap).
  */
 export function costWords(rows, { reuse = null, machine = "", since = "", dir = "" } = {}) {
-  const first = since || (rows[0]?.start ? dayOf(rows[0].start) : "");
+  const starts = rows.map((row) => row.start).filter(Boolean);
+  const [earliest] = starts.sort((a, b) => a - b);
+  const first = since || (earliest ? dayOf(earliest) : "");
   const prices = Object.values(PRICES.models);
   const head = `Cost of this queue's sessions${machine ? ` on ${machine}` : ""}${first ? ` since ${dayYear(first)}` : ""} (${rows.length} transcript${rows.length === 1 ? "" : "s"}${dir ? ` in ${dir}` : ""}), at the prices read on ${dayYear(PRICES.read)} from ${PRICES.page}: ${prices
     .map((p, i) =>

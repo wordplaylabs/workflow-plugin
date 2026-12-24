@@ -37,6 +37,16 @@ describe("the commands of plans", () => {
       [["daily", "--x"], "--x"],
       [["worth", "--x"], "--x"],
       [["fixes", "--x"], "--x"],
+      // `pause` after `resume`, which would lift a pause it had made.
+      [["resume", "--x"], "--x"],
+      [["pause", "--help"], "--help"],
+      [["sync", "--x"], "--x"],
+      [["init", "--x"], "--x"],
+      [["check", "--x"], "--x"],
+      [["list", "--x"], "--x"],
+      [["github", "--dyr"], "--dyr"],
+      [["webhook", "--x"], "--x"],
+      [["--all", "--x"], "--x"],
     ] as const) {
       const { stdout, first, stderr, status } = plans(...args);
       expect({ stdout, first, status }).toEqual({
@@ -46,6 +56,10 @@ describe("the commands of plans", () => {
       });
       expect(stderr).toContain("\nplans --all ");
     }
+    const listed = plans();
+    expect(listed.status).toBe(0);
+    expect(listed.stdout).toContain("plans/a.md");
+    expect(listed.stdout).not.toContain("The queue is paused");
     // An option that takes a value and got none is read as an empty one.
     expect(plans("start", "--agent").first).toBe('plans: unknown agent ""');
     expect(plans("times", "--since").first).toBe(

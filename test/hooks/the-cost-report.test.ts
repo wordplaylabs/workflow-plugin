@@ -109,17 +109,20 @@ describe("the cost report", () => {
         output: 3000,
         compactions: 1,
       });
-      const lines = costWords(rows, {
+      const told = {
         reuse: {
           executor: { warm: { ceiling: 200_000 } },
           planner: { warm: { ceiling: 160_000 } },
         },
         machine: "wp",
         dir: "~/.claude/projects/x",
-      });
+      };
+      const lines = costWords(rows, told);
       expect(lines[0]).toBe(
         "Cost of this queue's sessions on wp since 20 October 2026 (3 transcripts in ~/.claude/projects/x), at the prices read on 3 December 2026 from platform.claude.com/docs/en/about-claude/pricing: Fable 5.2 $8 input, $16 one-hour cache write, $0.20 cache read, $40 output a million tokens; Fable 5.1 $10, $20, $0.25, $50; Opus 5.5 $4, $8, $0.20, $20; Sonnet 5.5 $2, $4, $0.10, $10; Haiku 5.5 $0.50, $1, $0.05, $2.50.",
       );
+      // The day is the earliest chat's, in whatever order the rows come.
+      expect(costWords([...rows].reverse(), told)[0]).toBe(lines[0]);
       // Planner: writes 200k x $20 = $4, reads 50k x $0.25 = $0.0125, output 3k x $50 = $0.15.
       expect(lines[1]).toBe(
         "Planners: 1 session, median 2 turns, median context at the end 200k, 1 ended over 160k, 1 compacted; $4.16, cache writes 96%, output 4%, cache reads 0%.",

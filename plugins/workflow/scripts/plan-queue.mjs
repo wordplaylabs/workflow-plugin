@@ -17618,7 +17618,7 @@ function doneAndNext({ positionals: [other] }, act, next) {
 }
 
 /** `plans`, `plans list` and `plans --all`: the queue. */
-function listCommand(rest) {
+function listCommand({ values }) {
   // The sweep needs every live session on the machine, any project's:
   // unread, or on a saved list, which may lack a chat started since, nothing
   // is removed.
@@ -17629,7 +17629,7 @@ function listCommand(rest) {
   armDailySafely();
   armReportsSafely();
   armSendSafely();
-  return list({ all: rest.includes("--all"), live });
+  return list({ all: Boolean(values.all), live });
 }
 
 /** `plans tokens`: the days given, or the week of the last review. */
@@ -17968,6 +17968,7 @@ const COMMANDS = [
       "plans                 the queue: briefs, asking, ready, building, built",
       "plans --all           with the older plans listed by path",
     ],
+    options: { all: { type: "boolean" } },
     run: listCommand,
   },
   {
@@ -18009,9 +18010,10 @@ const COMMANDS = [
   {
     word: "pause",
     usage: "plans pause | resume  stop and restart starting sessions",
+    options: {},
     run: pauseCommand,
   },
-  { word: "resume", run: resumeCommand },
+  { word: "resume", options: {}, run: resumeCommand },
   {
     word: "end",
     usage:
@@ -18034,6 +18036,7 @@ const COMMANDS = [
     word: "sync",
     usage:
       "plans sync            move the checkout with no commit of its own to the branch, detached",
+    options: {},
     run: () => sync(),
   },
   // decisions.md#executors-in-worktrees
@@ -18046,12 +18049,14 @@ const COMMANDS = [
   {
     word: "init",
     usage: "plans init            write .claude/workflow.md for this project",
+    options: {},
     run: () => init(root),
   },
   // Its timer is the queue check's (decisions.md#queue-check).
   {
     word: "check",
     usage: "plans check           lint the catalogues and the deny key the project file names",
+    options: {},
     fire: (_words, at) => queueCheck(at),
     run: checkCommand,
   },
@@ -18155,15 +18160,14 @@ const COMMANDS = [
     word: "webhook",
     usage:
       "plans webhook [--stop]  listen for the app's webhook on this container, or stop listening",
-    run: (rest) => webhookCommand(rest),
+    options: { stop: { type: "boolean" }, serve: { type: "boolean" } },
+    run: ({ values }) => webhookCommand(Object.keys(values).map((name) => `--${name}`)),
   },
   {
     word: "github",
     usage: "plans github          read what GitHub has that the webhook missed, and act on it",
-    run: (rest) =>
-      githubCommand({ dry: rest.includes("--dry"), inbox: rest.includes("--inbox") }).then((said) =>
-        said.join("\n"),
-      ),
+    options: { dry: { type: "boolean" }, inbox: { type: "boolean" } },
+    run: ({ values }) => githubCommand(values).then((said) => said.join("\n")),
   },
   // decisions.md#daily-prompt
   {

@@ -94,9 +94,10 @@ Three rules keep a string short:
 - **Cut it before the first round** to two things at most: what
   happened, and what the person can do, the second only when it is not
   obvious. It never tells what follows once they have done it. Words a
-  catalogue entry, a house rule or the owner requires stay. Where the
-  project's own rule for its wording gives a length, no string is
-  longer.
+  catalogue entry, a house rule or the owner requires stay, and so does
+  a loss that cannot be undone, told before the act, in words such as
+  "This can't be undone." Where the project's own rule for its wording
+  gives a length, no string is longer.
 - **It never grows by its reading.** Count each string's characters
   once it is cut: after no round has it more. Answer a flag by a plainer
   word, a cut or a new order, never by an explanation added to the
@@ -110,7 +111,8 @@ Three rules keep a string short:
 A string keeps the words its row rests on: where a flagged word or
 sentence comes from the catalogue entry, a house rule, the product the
 string follows or the owner, leave it and name it under "Left as written" in the line of
-"What you write down". Write each rewritten string back into the
+"What you write down". A loss that cannot be undone, told before the
+act, may be reworded, never cut. Write each rewritten string back into the
 draft's table, copy the strings to `words.md` again before a next
 round, and delete `words.md` when you delete the draft, which is
 written to `plans/` only once these rounds end too. For a short plan,

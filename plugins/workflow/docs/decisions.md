@@ -1317,7 +1317,10 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   without stopping a build. The assistant's tool hook makes the hold at
   the write and the command lifts it, so it is a table beside the
   claims and no line of the file: a plan no hook saw written, a
-  planner's among them, is ready as before (`built-once-written`). As
+  planner's among them, is ready as before (`built-once-written`). A
+  shell command's writes are held by the paths it names, since what it
+  will write is not known before it runs
+  (plans/shell-written-short-plan-is-held.md). As
   Kubernetes keeps a suspended Job from creating Pods until it is
   resumed. A hold nobody lifts is a fault the queue check tells after
   thirty minutes (`queue-check`), so no plan is ignored.

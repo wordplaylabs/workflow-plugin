@@ -6987,18 +6987,41 @@ function patchHeld(change, { checkout = root, force = false } = {}) {
 }
 
 /**
- * Holds `path` of `checkout` for `sessionId`, at the write that makes it a
- * short plan, before the file is there: an entry already there is kept.
+ * Holds `paths` of `checkout` for `sessionId`, at the write that makes each a
+ * short plan, before the file is there: an entry already there is kept. All in
+ * one change, since the next one drops a hold on a brief not yet written over
+ * (Codex C1).
  *
  * Until `plans start` names it the plan is ready, passed over whenever the
  * queue picks one for an executor, and its row in `plans` says `not handed
  * on`.
  */
-function holdPlan(path, sessionId, { checkout = root, now = Date.now() } = {}) {
-  return patchHeld((kept) => ({ ...kept, [path]: kept[path] || { holder: sessionId, at: now } }), {
-    checkout,
-    force: true,
-  });
+function holdPlans(paths, sessionId, { checkout = root, now = Date.now() } = {}) {
+  const made = Object.fromEntries(paths.map((path) => [path, { holder: sessionId, at: now }]));
+  return patchHeld((kept) => ({ ...made, ...kept }), { checkout, force: true });
+}
+
+/**
+ * Drops the holds on those of `paths` where no ready short plan stands, once
+ * the shell command they were made for has run: one left on a brief it only
+ * named would hold a short plan written there days later (Codex C5).
+ */
+function dropUnusedHolds(paths) {
+  const held = heldPlans();
+  const unused = paths.filter((path) => held[path] && !holdStands(path, null));
+  if (unused.length)
+    patchHeld((kept) =>
+      Object.fromEntries(Object.entries(kept).filter(([path]) => !unused.includes(path))),
+    );
+}
+
+/**
+ * Whether a short plan written where `was` stood, a file's `stateOf`, is a new
+ * one: nothing there, a brief, or a plan built or dropped at the same path
+ * (/code-review). An edit of a waiting plan makes no hold.
+ */
+function leavesRoom(was) {
+  return !was || was.kind === "Brief" || ["built", "dropped", "old"].includes(was.state);
 }
 
 /** Lifts the holds on `paths`: `plans start` has named them. */
@@ -11544,19 +11567,22 @@ function plansFile(file) {
   return path.startsWith("plans/") ? path : "";
 }
 
+/** Each `plans/<x>.md` a Bash call that may write names; none for another tool or a command that only reads. */
+function plansInWriting(input) {
+  const command = input.tool_name === "Bash" ? input.tool_input?.command || "" : "";
+  return command && !allowedWhileLocked(quieted(command))
+    ? plansNamed(command).filter((path) => /^plans\/[^/]+\.md$/.test(path))
+    : [];
+}
+
 /**
  * `state` with each `plans/<x>.md` this call is about to write that is not
  * there yet in `authored`: a Write's file, or each a writing shell command
  * names (decisions.md#shared-is-what-is-held).
  */
 function noteAuthored(state, input) {
-  const command = input.tool_name === "Bash" ? input.tool_input?.command || "" : "";
   const named =
-    input.tool_name === "Write"
-      ? [planPath(input.tool_input?.file_path)]
-      : command && !allowedWhileLocked(quieted(command))
-        ? plansNamed(command).filter((path) => /^plans\/[^/]+\.md$/.test(path))
-        : [];
+    input.tool_name === "Write" ? [planPath(input.tool_input?.file_path)] : plansInWriting(input);
   return noteIn(
     state,
     "authored",
@@ -13355,6 +13381,8 @@ function hook(mode, input) {
       });
   }
   if (mode === "wrote" && kindOf(input) === "assistant") {
+    // A command sent to the background has not written its plan yet.
+    if (!input.tool_input?.run_in_background) dropUnusedHolds(plansInWriting(input));
     leaveAsking(input);
     noteShared(input, sessionId);
     return;
@@ -13460,6 +13488,18 @@ function hook(mode, input) {
   // plan, before the file is there. A short plan with an Issue line and no
   // Ready section is planned, held by its issue already.
   if (mode === "tool" && kindOf(input) === "assistant") {
+    const hold = (paths, checkout) => {
+      try {
+        holdPlans(paths, sessionId, { checkout });
+      } catch {
+        // A folder that cannot be written holds nothing; the write goes ahead.
+      }
+    };
+    // A shell command is held by the paths it names, what it will write being
+    // unknown: a hold on a path that gets no short plan has no effect, and is
+    // dropped once the command has run (`dropUnusedHolds`).
+    const named = plansInWriting(input).filter((path) => leavesRoom(stateOf(planText(path))));
+    if (named.length) hold(named, root);
     const target = ["Write", "Edit", "MultiEdit"].includes(input.tool_name)
       ? heldTarget(input.tool_input?.file_path)
       : null;
@@ -13472,20 +13512,13 @@ function hook(mode, input) {
     }
     const was = stateOf(before);
     const after = stateOf(editedText(input.tool_name, input.tool_input, before));
-    // A new plan, or one written over a brief or over a plan built or
-    // dropped at the same path (/code-review); an edit of a waiting plan
-    // makes no hold.
     if (
-      (!was || was.kind === "Brief" || ["built", "dropped", "old"].includes(was.state)) &&
+      leavesRoom(was) &&
       after?.kind === "Short plan" &&
       after.state === "ready" &&
       !after.stopped
     )
-      try {
-        holdPlan(target.path, sessionId, { checkout: target.checkout });
-      } catch {
-        // A folder that cannot be written holds nothing; the write goes ahead.
-      }
+      hold([target.path], target.checkout);
     return;
   }
   if (kindOf(input) === "planner") {

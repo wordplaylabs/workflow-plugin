@@ -72,8 +72,27 @@ describe("a short plan is held until plans start names it", () => {
           tool_name: tool,
           tool_input: { file_path: join(dir, "plans", file), ...toolInput },
         }),
+      /** A chat's shell command, through the tool hook; the command itself is not run. */
+      bash: (
+        command: string,
+        {
+          session = assistant,
+          agent = "workflow:assistant",
+          mode = "tool",
+          run_in_background = false,
+        } = {},
+      ) =>
+        queue([mode], {
+          session_id: session,
+          agent_type: agent,
+          tool_name: "Bash",
+          tool_input: { command, run_in_background },
+        }),
     };
   };
+  const planOnly = (title: string) =>
+    `# ${title}\n\nPlan only, 19 December 2026, for Javi; the executor builds it.\n`;
+  const heredoc = (file: string, text: string) => `cat > plans/${file} <<'E'\n${text}E`;
   const ownerStop = { session_id: assistant, agent_type: "assistant" };
   const hhmm = (at: number) => new Date(at).toTimeString().slice(0, 5);
 
@@ -166,8 +185,7 @@ describe("a short plan is held until plans start names it", () => {
     const planner = "p1000000-0000-0000-0000-000000000000";
     writeFileSync(stateFile(planner), JSON.stringify({ agent: "planner", plans: [] }));
     try {
-      const plan = "# P\n\nPlan only, 19 December 2026, for Javi; the executor builds it.\n";
-      net.tool("p.md", { content: plan }, { session: planner, agent: "workflow:planner" });
+      net.tool("p.md", { content: planOnly("P") }, { session: planner, agent: "workflow:planner" });
       expect(net.held()).toBeNull();
     } finally {
       rmSync(stateFile(planner), { force: true });
@@ -186,6 +204,94 @@ describe("a short plan is held until plans start names it", () => {
       net.tool("x.md", { old_string: "1. Do it.", new_string: "1. Do it well." }, { tool: "Edit" }),
     ).toBe("");
     expect(net.held()).toBeNull();
+  });
+
+  it.each([
+    ["a heredoc", heredoc("x.md", short("X"))],
+    [
+      "a script inside the command",
+      `python3 - <<'E'\nwith open('plans/x.md', 'w') as f:\n    f.write(${JSON.stringify(short("X"))})\nE`,
+    ],
+  ])(
+    "a short plan the assistant's shell command writes by %s is held",
+    { timeout: 30_000 },
+    (_, command) => {
+      const net = project("Shell");
+      expect(net.bash(command)).toBe("");
+      expect(net.held()["plans/x.md"].holder).toBe(assistant);
+      execFileSync("sh", ["-c", command], { cwd: net.dir });
+      net.bash(command, { mode: "wrote" });
+      expect(net.queue(["list"])).toMatch(
+        /Ready, oldest first\n {2}plans\/x\.md +Short plan, 19 December, not handed on since /,
+      );
+      expect(net.queue(["stop"], ownerStop)).toBe("");
+      expect(net.started()).toEqual([]);
+    },
+  );
+
+  it("a shell command's short plan over a brief or a built plan is held", () => {
+    const net = project("Over");
+    net.plan("brief.md", "# B\n\nBrief for the planner, 19 December 2026, by the assistant.\n");
+    net.plan("built.md", short("X", "\n## Built, 19 December 2026\n\nCommit 1234abcd.\n"));
+    // Both in one command: the second hold leaves the first, on a brief still there (Codex C1).
+    net.bash(["brief.md", "built.md"].map((file) => heredoc(file, short("New"))).join("\n"));
+    net.plan("brief.md", short("New"));
+    net.plan("built.md", short("New"));
+    expect(Object.keys(net.held()).sort()).toEqual(["plans/brief.md", "plans/built.md"]);
+    expect(net.queue(["list"]).match(/not handed on since/g)).toHaveLength(2);
+  });
+
+  it("a shell command that reads, or changes a short plan already there, holds nothing", () => {
+    const net = project("Reads");
+    net.bash("cat plans/x.md");
+    net.bash("cat plans/x.md 2>/dev/null");
+    expect(net.held()).toBeNull();
+    net.plan("x.md", short("X"));
+    net.bash("cat plans/x.md");
+    net.bash("sed -i 's/Do it/Do it well/' plans/x.md");
+    expect(net.held()).toBeNull();
+    // Held already: the hold stays as it was made.
+    const hold = { "plans/x.md": { holder: assistant, at: 1 } };
+    writeFileSync(net.table, JSON.stringify(hold));
+    net.bash("sed -i 's/Do it/Do it well/' plans/x.md");
+    expect(net.held()).toEqual(hold);
+  });
+
+  it("a hold made for a shell command that wrote no short plan has no effect", () => {
+    const net = project("Names");
+    net.bash("grep -c x notes.txt > count.txt; echo plans/p.md");
+    expect(Object.keys(net.held())).toEqual(["plans/p.md"]);
+    net.plan("p.md", planOnly("P"));
+    expect(net.queue(["list"])).not.toContain("not handed on");
+    expect(net.queue(["start", "--dry", "plans/p.md"])).toContain("Build plans/p.md.");
+  });
+
+  // Codex C5 and /code-review: a hold left on a brief would hold a later short plan there.
+  it("a shell command's hold that got no short plan goes once the command has run", () => {
+    const net = project("Drops");
+    net.plan("b.md", "# B\n\nBrief for the planner, 19 December 2026, by the assistant.\n");
+    const command = "grep -c x plans/b.md > count.txt";
+    net.bash(command);
+    expect(Object.keys(net.held())).toEqual(["plans/b.md"]);
+    // In the background the command may still write it.
+    net.bash(command, { mode: "wrote", run_in_background: true });
+    expect(Object.keys(net.held())).toEqual(["plans/b.md"]);
+    net.bash(command, { mode: "wrote" });
+    expect(net.held()).toBeNull();
+    net.plan("b.md", short("B"));
+    expect(net.queue(["list"])).not.toContain("not handed on");
+  });
+
+  it.each(["planner", "executor"])("a %s's shell command holds nothing", (agent) => {
+    const net = project("Others");
+    const session = `${agent === "planner" ? "p" : "e"}2000000-0000-0000-0000-000000000000`;
+    writeFileSync(stateFile(session), JSON.stringify({ agent, plans: [] }));
+    try {
+      net.bash(heredoc("x.md", short("X")), { session, agent: `workflow:${agent}` });
+      expect(net.held()).toBeNull();
+    } finally {
+      rmSync(stateFile(session), { force: true });
+    }
   });
 
   it("the queue check tells a hold left standing past thirty minutes", () => {
@@ -287,7 +393,7 @@ if (args[0] === "-p") {
       net.table,
       JSON.stringify({ "plans/p.md": { holder: assistant, at: Date.now() } }),
     );
-    net.plan("p.md", "# P\n\nPlan only, 19 December 2026, for Javi; the executor builds it.\n");
+    net.plan("p.md", planOnly("P"));
     expect(net.queue(["list"])).not.toContain("not handed on");
     expect(net.queue(["start", "--dry", "plans/p.md"])).toContain("Build plans/p.md.");
   });

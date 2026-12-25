@@ -109,4 +109,29 @@ describe("what the queue asks of Paseo", () => {
     write("settings.local.json", "dontAsk");
     expect(paseoStart(root, { userSettings }).mode).toBe("default");
   });
+
+  it("the agent is read from all three settings files", () => {
+    const root = mkdtempSync(join(tmpdir(), "agent-"));
+    mkdirSync(join(root, ".claude"));
+    const userSettings = join(root, ".claude", "user.json");
+    const names = (name: string, agent?: unknown) =>
+      writeFileSync(join(root, ".claude", name), JSON.stringify({ agent }));
+    const agent = () => paseoStart(root, { userSettings }).agent;
+    names("user.json", "workflow:assistant");
+    expect(agent()).toBe("workflow:assistant");
+    names("user.json");
+    names("settings.json", "workflow:assistant");
+    names("settings.local.json");
+    expect(agent()).toBe("workflow:assistant");
+    // The shared file outranks the person's own, and the local one both.
+    names("user.json", "theirs");
+    expect(agent()).toBe("workflow:assistant");
+    names("settings.local.json", "another");
+    expect(agent()).toBe("another");
+    // An empty name, or no string, names none.
+    for (const none of ["", 3]) {
+      names("settings.local.json", none);
+      expect(agent()).toBe("workflow:assistant");
+    }
+  });
 });

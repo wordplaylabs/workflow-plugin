@@ -357,7 +357,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   permission mode the settings files give, passed on since Paseo's own
   mode overrides theirs; `auto` and `bypassPermissions` are taken from
   the person's own settings alone, as Claude Code takes them, or a
-  repository's file could give itself either. What Paseo does not do yet: it
+  repository's file could give itself either. The queue opens it there
+  only when it would open as `workflow:assistant`, and reads that agent
+  from the checkout's local settings, the project's shared ones and the
+  person's own, the first that names one, as Claude Code does
+  (plans/paseo-reads-every-settings-file.md). What Paseo does not do yet: it
   shows no file, so the assistant names its path; it passes on no alert
   of the assistant's own; it may show an answer without the message that
   caused it; its command takes no compaction window, no MCP

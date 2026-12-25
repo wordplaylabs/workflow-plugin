@@ -5250,7 +5250,7 @@ const commandWords = (command, args) =>
  */
 function paseoRefuses() {
   if (paseoStart(root).agent !== "workflow:assistant")
-    return ".claude/settings.local.json does not name the agent";
+    return "agent setting is not workflow:assistant";
   return paseo.answers() ? "" : "paseo does not answer";
 }
 

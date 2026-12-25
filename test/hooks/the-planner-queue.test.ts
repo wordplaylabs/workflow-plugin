@@ -1556,6 +1556,8 @@ if (args[0] === "run") {
       );
       chmodSync(join(dir, "paseo"), 0o755);
       const env = {
+        // Not this machine's own settings, which may name an agent.
+        HOME: join(dir, "home"),
         WORKFLOW_PASEO: join(dir, "paseo"),
         PASEO_HOME: home,
         WORKFLOW_SOCKS: socks,
@@ -1784,8 +1786,24 @@ if (args[0] === "run") {
         p.gone();
         writeFileSync(join(p.dir, ".claude", "settings.local.json"), "{}");
         const before = p.paseoCalls().length;
-        expect(p.start()).toContain(line(".claude/settings.local.json does not name the agent"));
+        expect(p.start()).toContain(line("agent setting is not workflow:assistant"));
         expect(p.paseoCalls()).toHaveLength(before);
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("a start reads the agent from the shared settings", { timeout: 60_000 }, () => {
+      const p = paseoProject("97550000");
+      try {
+        writeFileSync(join(p.dir, ".claude", "settings.local.json"), "{}");
+        writeFileSync(
+          join(p.dir, ".claude", "settings.json"),
+          JSON.stringify({ agent: "workflow:assistant" }),
+        );
+        expect(p.start()).not.toContain("Paseo did not");
+        expect(p.paseoCalls().filter(([word]) => word === "run")).toHaveLength(1);
+        expect(p.record()).toMatchObject({ sessionId: p.fresh, paseo: "agent-new" });
       } finally {
         p.clean();
       }

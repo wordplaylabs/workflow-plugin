@@ -1229,24 +1229,30 @@ const PASEO_MODES = ["plan", "default", "acceptEdits", "auto", "bypassPermission
 
 /**
  * What the assistant chat is started with in Paseo
- * (decisions.md#assistant-in-paseo): `agent`, the one the checkout's local
- * settings name, else ""; `mode`, the `permissions.defaultMode` a chat here
- * starts in, the last of the user's, the project's and the local settings
- * that gives one, "default" when Paseo has no such mode or none gives it.
+ * (decisions.md#assistant-in-paseo): `agent`, the first one named by the
+ * checkout's local, the project's shared and the person's own settings, in
+ * that order, as Claude Code reads them, else ""; `mode`, the
+ * `permissions.defaultMode` a chat here starts in, the last of the user's,
+ * the project's and the local settings that gives one, "default" when Paseo
+ * has no such mode or none gives it.
  * Claude Code takes `auto` and `bypassPermissions` from the user's settings
  * alone, so a repository cannot give itself either; `--mode` would, so they
  * are passed over in the project's two files here too.
  */
 export function paseoStart(root, { userSettings = USER_SETTINGS } = {}) {
-  const local = readJson(join(root, LOCAL_SETTINGS));
+  const project = [LOCAL_SETTINGS, join(".claude", "settings.json")].map((file) =>
+    readJson(join(root, file)),
+  );
+  const user = readJson(userSettings);
   const modeIn = (settings) => settings?.permissions?.defaultMode;
   const mode =
-    [local, readJson(join(root, ".claude", "settings.json"))]
-      .map(modeIn)
-      .find((one) => one && !["auto", "bypassPermissions"].includes(one)) ||
-    modeIn(readJson(userSettings));
+    project.map(modeIn).find((one) => one && !["auto", "bypassPermissions"].includes(one)) ||
+    modeIn(user);
   return {
-    agent: typeof local?.agent === "string" ? local.agent : "",
+    // `""` names none, as in `sessionAgent`.
+    agent:
+      [...project, user].map((one) => one?.agent).find((one) => one && typeof one === "string") ||
+      "",
     mode: PASEO_MODES.includes(mode) ? mode : "default",
   };
 }

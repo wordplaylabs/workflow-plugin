@@ -43,6 +43,8 @@ describe("secrets from a file", () => {
       env: {
         PATH: process.env.PATH || "",
         WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
+        WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
+        WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
         WORKFLOW_ROOT: checkout,
         WORKFLOW_SECRETS_FILE: ".devcontainer/workflow.env",
       },

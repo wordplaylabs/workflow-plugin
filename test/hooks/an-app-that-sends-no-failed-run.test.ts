@@ -136,6 +136,8 @@ describe("an app that sends no failed run", () => {
     const env = (port: number, extra: Record<string, string> = {}) => ({
       PATH: process.env.PATH || "",
       WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
+      WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
+      WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
       WORKFLOW_ROOT: dir,
       CLAUDE_PROJECT_DIR: dir,
       WORKFLOW_WEBHOOK_SECRET: "s3cret",

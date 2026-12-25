@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   statSync,
@@ -14,7 +15,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   readBudget,
@@ -1317,6 +1318,8 @@ describe("github webhook", () => {
           env: {
             PATH: process.env.PATH || "",
             WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
+            WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
+            WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
             WORKFLOW_ROOT: dir,
             CLAUDE_PROJECT_DIR: dir,
             WORKFLOW_GH: join(stub, "gh"),
@@ -2543,6 +2546,8 @@ else say([]);
       const env = () => ({
         PATH: process.env.PATH || "",
         WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
+        WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
+        WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
         WORKFLOW_ROOT: dir,
         CLAUDE_PROJECT_DIR: dir,
         WORKFLOW_WEBHOOK_SECRET: "s3cret",
@@ -3743,12 +3748,14 @@ else if (args[0] === "pr" && args[1] === "list") {
     describe("an open assistant chat", () => {
       const stub = mkdtempSync(join(tmpdir(), "told-claude-"));
       const socks = join(stub, "socks");
-      const plansPath = (dir: string, ...args: string[]) =>
+      const plansPathWith = (extra: Record<string, string>, dir: string, ...args: string[]) =>
         spawnSync("node", [join(here, "plan-queue.mjs"), ...args], {
           encoding: "utf8",
           env: {
             PATH: process.env.PATH || "",
             WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
+            WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
+            WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
             TMPDIR: tmpdir(),
             WORKFLOW_ROOT: dir,
             CLAUDE_PROJECT_DIR: dir,
@@ -3766,8 +3773,10 @@ else if (args[0] === "pr" && args[1] === "list") {
             WORKFLOW_APP_KEY: "",
             CLAUDE_PLUGIN_OPTION_OWNER: "Javi",
             CLAUDE_PLUGIN_OPTION_MACHINE: "lab",
+            ...extra,
           },
         }).stdout;
+      const plansPath = (dir: string, ...args: string[]) => plansPathWith({}, dir, ...args);
       // A chat named Runs Assistant, listed with a process.
       const chat = (dir: string, pid: number) => ({
         sessionId: `told-${process.pid}-${pid}`,
@@ -3872,6 +3881,22 @@ else if (args[0] === "-p") {
           );
           expect(sent(dir)).toHaveLength(2);
         } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+      });
+
+      it("a run by plansPath saves nothing in the real data folder", { timeout: 30_000 }, () => {
+        const dir = project([]);
+        writeFileSync(join(dir, "rows.json"), JSON.stringify([chat(dir, 111)]));
+        const home = mkdtempSync(join(tmpdir(), "told-home-"));
+        try {
+          expect(plansPathWith({ HOME: home }, dir, "list")).toContain("Runs Assistant");
+          const saved = (readdirSync(home, { recursive: true }) as string[]).filter(
+            (path) => basename(path) === "agents.json",
+          );
+          expect(saved).toEqual([]);
+        } finally {
+          rmSync(home, { recursive: true, force: true });
           rmSync(dir, { recursive: true, force: true });
         }
       });
@@ -3986,6 +4011,8 @@ else if (args[0] === "-p") {
         const env = {
           PATH: process.env.PATH || "",
           WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
+          WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
+          WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
           TMPDIR: tmpdir(),
           ...set,
           CLAUDE_PROJECT_DIR: dir,
@@ -4078,6 +4105,8 @@ else if (args[0] === "-p") {
             env: {
               PATH: process.env.PATH || "",
               WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
+              WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
+              WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
               WORKFLOW_ROOT: dir,
               WORKFLOW_GH: "/bin/false",
               WORKFLOW_LIVE: "[]",
@@ -4105,6 +4134,8 @@ else if (args[0] === "-p") {
             env: {
               PATH: process.env.PATH || "",
               WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
+              WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
+              WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
               WORKFLOW_ROOT: dir,
               WORKFLOW_GH: "/bin/false",
             },
@@ -4126,6 +4157,8 @@ else if (args[0] === "-p") {
     const env = () => ({
       PATH: process.env.PATH || "",
       WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
+      WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
+      WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
       WORKFLOW_ROOT: dir,
       WORKFLOW_WEBHOOK_SECRET: "s3cret",
       WORKFLOW_WEBHOOK_PORT: String(port),

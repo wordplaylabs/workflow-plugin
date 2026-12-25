@@ -312,7 +312,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   the queue started is stopped once idle. A start names the record's
   chat alone while it has a process, never another picked by its name
   alone (Javi). Claude Code lists a chat opened by hand as
-  `interactive`, so both kinds are read. A chat runs the hooks it
+  `interactive`, so both kinds are read; one Paseo runs is told by its
+  state (`assistant-in-paseo`). A chat runs the hooks it
   started with, so the record follows him only into chats opened since
   the queue does this. While work runs the open chat is kept warm: a
   turn that reads the cache renews its hour for about a fortieth of what
@@ -331,6 +332,43 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   each count the other as open, and neither would be replaced: one on
   its way out is not open to a copy's start, and one copy replaces both;
   the mark being one file, one chat is marked at a time.
+- `assistant-in-paseo` **With `assistant: paseo` in a checkout's own
+  setup file, the assistant chat is one Paseo runs: the queue opens it
+  with `paseo run`, knows it by its state, sends to it as to any chat,
+  and archives the one it replaces.** (Javi, 25 December) He had started
+  a chat from Paseo, which opened as the assistant while the queue
+  neither counted nor addressed it, and asked for Paseo in place of
+  Remote Control for his projects' assistant chats, "so that we have it
+  all together". Remote Control goes from a project only once he has
+  seen what Paseo cannot do yet, so the key is written checkout by
+  checkout and nothing changes without it. Claude Code makes up the name
+  of a chat Paseo starts, so the chat's own hook writes in its state
+  which Paseo chat it is, of which checkout, and, by the label the queue
+  gives a chat it opens, who opened it. The start's line names the chat
+  by that made-up name, since a worker sends to the name it reads. A worker's message goes by Claude Code's
+  message tool and never by `paseo send`, whose text arrives as if he
+  had typed it, and his words are decisions (`one-chat`). Paseo closes
+  an idle chat's process after 60 minutes and a chat is cold at 55
+  (`cold-takes-fresh`), so a closed one is always a cold one; the queue
+  archives one it opened, closed or not, when another takes its place,
+  so his list holds one it opened, and leaves one he started. An archive
+  that fails is kept and tried again, since Paseo may close the process
+  first and leave no row to find the chat by. The chat starts in the
+  permission mode the settings files give, passed on since Paseo's own
+  mode overrides theirs; `auto` and `bypassPermissions` are taken from
+  the person's own settings alone, as Claude Code takes them, or a
+  repository's file could give itself either. What Paseo does not do yet: it
+  shows no file, so the assistant names its path; it passes on no alert
+  of the assistant's own; it may show an answer without the message that
+  caused it; its command takes no compaction window, no MCP
+  configuration (`mcp`) and no settings file by agent
+  (`settings-by-agent`), so such a chat has only what the project's and
+  the person's own settings give; a chat over its size is not replaced
+  by a copy, nor kept warm while work runs (`kept-warm`), both of which
+  the queue does for background chats alone; and `plans` and the workers
+  use the made-up name, where Paseo shows the title. Every behavior was
+  read in Paseo's code at v0.22.4, none run, and is tried in one project
+  first. The plan is plans/paseo-chat-is-the-assistant.md.
 - `new-topic-to-assistant` **Every new topic starts in the assistant's
   chat, and what he writes in a worker's chat is passed there.** (Javi,
   24 November, `one-chat`) A planner's chat holds the plans it wrote
@@ -702,7 +740,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   with hooks of its own keeps them until its file lands.
 - `private-project-file` **One person's setup for a project is in
   `.claude/workflow.local.md`, a file of the main checkout that git
-  ignores: `projects` and `senders` only there; `timezone`, `executors`,
+  ignores: `projects`, `senders` and `assistant`
+  (`assistant-in-paseo`) only there; `timezone`, `executors`,
   `reuse`, `daily` and `mcp` there or in the project file, the private
   file's whole value used when it has the key; no other key.** (Javi, 20
   December) A build put another project's public key in a tracked
@@ -1205,7 +1244,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   stops its own session and says so, and a confirmed start claims its
   plan for the row of its own id; a session listed later than that
   shares the name until one is ended, a known limit. The assistant is
-  his one chat, so it has no number. GitHub Actions tells a person that
+  his one chat, so it has no number; one Paseo runs is no Remote
+  Control chat and has Claude Code's name (`assistant-in-paseo`). GitHub Actions tells a person that
   a run of theirs ended, never that it started. It replaced every
   session the queue starts being a Remote Control chat.
 - `chat-filed-by-origin` **The Claude app files the assistant's chat

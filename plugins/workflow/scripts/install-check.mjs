@@ -45,6 +45,7 @@ export const FILES = [
   "scripts/hook.mjs",
   "scripts/install-check.mjs",
   "scripts/messages.mjs",
+  "scripts/paseo.mjs",
   "scripts/plain-words.mjs",
   "scripts/plan-queue.d.mts",
   "scripts/plan-queue.mjs",

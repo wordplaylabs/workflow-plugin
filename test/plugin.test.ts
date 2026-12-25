@@ -3515,9 +3515,25 @@ describe("the private file", () => {
     expect(left.status).toBe(1);
     const unknown = check(pairOf("", "branch: main\n"));
     expect(unknown.stdout).toContain(
-      '.claude/workflow.local.md: the key "branch" is not one this file takes. It takes projects, senders, timezone, executors, reuse, daily and mcp; every other key goes in .claude/workflow.md.\n',
+      '.claude/workflow.local.md: the key "branch" is not one this file takes. It takes projects, senders, assistant, timezone, executors, reuse, daily and mcp; every other key goes in .claude/workflow.md.\n',
     );
     expect(unknown.status).toBe(1);
+  });
+
+  it("the setup file's assistant key takes one value", () => {
+    const other = check(pairOf("", "assistant: other\n"));
+    expect(other.stdout).toContain(
+      'assistant in .claude/workflow.local.md is "other": the only value is paseo.\n',
+    );
+    expect(other.status).toBe(1);
+    expect(project(pairOf("", "assistant: other\n")).assistant).toBe("");
+    expect(check(pairOf("", "assistant:\n  - paseo\n")).stdout).toContain(
+      'assistant in .claude/workflow.local.md is "- paseo": the only value is paseo.\n',
+    );
+    const paseo = pairOf("", "assistant: paseo\n");
+    expect(check(paseo).status).toBe(0);
+    expect(project(paseo).assistant).toBe("paseo");
+    expect(project(pairOf("assistant: paseo\n")).assistant).toBe("");
   });
 
   it("plans check names what of it is not read, and a map where one value goes breaks nothing", () => {

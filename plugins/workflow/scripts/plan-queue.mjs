@@ -145,6 +145,7 @@ import {
   optionCounts,
   owner,
   ownerReads,
+  paseoStart,
   pluginAgents,
   project,
   reportPathFits,
@@ -161,6 +162,7 @@ import {
   trialOf,
   valueWords,
 } from "./project.mjs";
+import * as paseo from "./paseo.mjs";
 import { MONTHS, dayOf, isDay, kTokens } from "./chat-logs.mjs";
 import {
   KEEP_WARM,
@@ -305,6 +307,9 @@ const files = {
   // stopped, at }`, until the fresh chat's state holds it
   // (decisions.md#cold-takes-fresh).
   assistantAfter: () => join(root, ".claude", "assistant.after.json"),
+  // The Paseo chats still to be archived, `{ ids }`: Paseo did not answer when
+  // another chat took their place (decisions.md#assistant-in-paseo).
+  assistantArchive: () => join(root, ".claude", "assistant.archive.json"),
   // The daily prompt's last give, its tries and its timer
   // (decisions.md#daily-prompt): `{ given, tried, timer, giving }`.
   daily: () => join(root, ".claude", "assistant.daily.json"),
@@ -1555,12 +1560,14 @@ function treeHere(cwd = process.cwd()) {
  */
 export function isSession(kind, row, state, locks = []) {
   // **The owner talks to one chat** (decisions.md#one-chat): this
-  // project's `<Project> Assistant` on this machine, whoever opened it.
-  if (kind === "assistant")
-    return (
-      !/remote/i.test(row.kind || "") &&
-      row.name === sessionName("assistant", 0, { project: proj().name })
-    );
+  // project's `<Project> Assistant` on this machine, whoever opened it. **A
+  // chat Paseo runs has a name Claude Code made up, so it is told by what its
+  // own hook wrote in its state** (decisions.md#assistant-in-paseo).
+  if (kind === "assistant") {
+    if (/remote/i.test(row.kind || "")) return false;
+    if (row.name === sessionName("assistant", 0, { project: proj().name })) return true;
+    return inPaseo() && readState(row.sessionId).agent === "assistant" && Boolean(paseoOf(row));
+  }
   const named = parseName(row.name || "")?.kind === kind;
   if (kind === "planner") return row.kind === "background" && (named || state?.agent === "planner");
   return (
@@ -1569,6 +1576,24 @@ export function isSession(kind, row, state, locks = []) {
     locks.some((lock) => !lock.released && lock.sessionId === row.sessionId)
   );
 }
+
+/** Whether Paseo runs this checkout's assistant chat (decisions.md#assistant-in-paseo). */
+const inPaseo = () => proj().assistant === "paseo";
+
+/**
+ * The id Paseo gives a row's chat, by its state; "" for one it does not run,
+ * as a background chat, or one of a checkout inside this one, whose rows are
+ * listed here too (Codex C2).
+ */
+const paseoOf = (row) => {
+  const own = row.kind === "background" ? null : readState(row.sessionId).paseo;
+  return own?.root === root ? own.agentId || "" : "";
+};
+
+/** Whether the queue started a chat, so it may stop it: a background one, or one it opened in Paseo. */
+const queueStarted = (row) =>
+  row.kind === "background" ||
+  (Boolean(paseoOf(row)) && readState(row.sessionId).paseo.by === "queue");
 
 /**
  * **A session's name**: `<Project> <Kind> <n> (<machine>)`, `Workflow
@@ -5019,7 +5044,8 @@ function claimedWords(path, one, live = null) {
 }
 
 /**
- * A started chat's environment: this one without five variables. A node child
+ * A started chat's environment: this one without the variables that name a
+ * Paseo chat (`outsidePaseo`) and five more. A node child
  * of the command inherits them all, a chat none: `WORKFLOW_ROOT` is the
  * command's; `CLAUDE_PROJECT_DIR`, `CLAUDE_PLUGIN_ROOT` and
  * `CLAUDE_PLUGIN_DATA` are what a hook is exported, and a carried one reaches
@@ -5037,7 +5063,7 @@ export function sessionEnv(env = process.env) {
     CLAUDE_PLUGIN_DATA: _pluginData,
     CLAUDE_SESSION_ID: _session,
     ...rest
-  } = env;
+  } = paseo.outsidePaseo(env);
   if (rest.PATH)
     rest.PATH = rest.PATH.split(delimiter)
       .filter((dir) => !PLUGIN_BIN.test(dir))
@@ -5214,6 +5240,63 @@ function launch(args, name, kind, cwd = root, known = []) {
     : `${name} was started, but has not appeared in claude agents after ten seconds; its output is in .claude/${basename(out)}.`;
 }
 
+/** A command as a dry run shows it. */
+const commandWords = (command, args) =>
+  `${command} ${args.map((arg) => JSON.stringify(arg)).join(" ")}`;
+
+/**
+ * Why Paseo cannot open the assistant chat now, in the words of
+ * `paseoFellBack`; "" when it can.
+ */
+function paseoRefuses() {
+  if (paseoStart(root).agent !== "workflow:assistant")
+    return ".claude/settings.local.json does not name the agent";
+  return paseo.answers() ? "" : "paseo does not answer";
+}
+
+/** The assistant chat as `paseo run` opens it. */
+const paseoChat = (title, prompt) => ({ cwd: root, title, prompt, mode: paseoStart(root).mode });
+
+/**
+ * **The assistant chat opened through Paseo**
+ * (decisions.md#assistant-in-paseo), in `launch`'s place and within its wait:
+ * `{ id, paseo, row }`, its session, the id Paseo gives it and its row, once
+ * Paseo has recorded the session and `claude agents` lists it with a process,
+ * its state then saying the queue opened it. Else why not, a chat Paseo made archived again.
+ */
+function launchPaseo(title, prompt) {
+  const began = Date.now();
+  const deadline = began + START_WAIT * 1000;
+  // A command cut off at its time may have opened the chat: it would answer
+  // the prompt beside the one opened in its place (/code-review).
+  const agentId =
+    paseo.run(paseoChat(title, prompt), START_WAIT * 1000) || paseo.openedSince(root, began);
+  if (!agentId) return "paseo does not answer";
+  for (let left; (left = deadline - Date.now()) > 0;) {
+    const id = paseo.sessionOf(agentId);
+    const rows = id ? liveSessions({ fresh: true, timeout: left, tries: 1, keep: true }) : null;
+    const row = rows?.find((one) => one.sessionId === id && statusOf(one) !== "not running");
+    if (row) {
+      // Its own hook, at its first prompt, writes the same from the label.
+      const state = readJson(files.state(id));
+      if (state?.paseo?.by !== "queue")
+        writeJson(files.state(id), {
+          ...state,
+          agent: "assistant",
+          paseo: { agentId, root, by: "queue" },
+        });
+      return { id, paseo: agentId, row };
+    }
+    sleep(Math.max(0, Math.min(500, deadline - Date.now())));
+  }
+  archiveOrKeep(agentId);
+  return `no session after ${START_WAIT} seconds`;
+}
+
+/** What a start adds when Paseo could not open the chat and `claude --bg` did. */
+const paseoFellBack = (why) =>
+  `Paseo did not open the assistant chat (${why}), so it was opened in the Claude app.`;
+
 /**
  * The line of a start's answer that says a chat was opened or started,
  * confirmed or not; "" when it opened none (an open chat named, a refusal, a
@@ -5288,6 +5371,33 @@ function stopNow(id, timeout = 20_000) {
   } catch {
     return false;
   }
+}
+
+/** Archives a Paseo chat now, as `stopNow` stops any other; true when Paseo did. */
+function archiveNow(agentId) {
+  if (process.env.WORKFLOW_STOP_LOG) {
+    appendFileSync(process.env.WORKFLOW_STOP_LOG, `paseo ${agentId}\n`);
+    return true;
+  }
+  const done = paseo.archive(agentId);
+  if (done) rmSync(files.agents(), { force: true });
+  return done;
+}
+
+/**
+ * Archives a Paseo chat, with those left from before; the ones Paseo did not
+ * archive are kept for the next end timer or assistant start, since Paseo may
+ * close a chat's process first and leave no row to try again by. The open
+ * chat, one he came back to, is never archived. Whether `agentId` was.
+ */
+function archiveOrKeep(agentId = "") {
+  const kept = readJson(files.assistantArchive())?.ids || [];
+  const open = readState(readJson(files.assistant())?.sessionId || "").paseo?.agentId;
+  const ids = [...new Set([...kept.filter((id) => id !== open), agentId])].filter(Boolean);
+  const left = ids.filter((id) => !archiveNow(id));
+  if (left.length) writeJson(files.assistantArchive(), { ids: left });
+  else if (kept.length) rmSync(files.assistantArchive(), { force: true });
+  return !left.includes(agentId);
 }
 
 /** A process's command line, from `/proc` or `ps`; "" when it cannot be read. */
@@ -5411,7 +5521,7 @@ function armEnd(sessionId, live = null, at = Date.now() + CACHE_TTL) {
   // The owner's interactive chat (tmux) is never the queue's to end, so it
   // has no timer and its line no end time.
   const row = live?.find((r) => r.sessionId === sessionId);
-  if (row && row.kind !== "background") return;
+  if (row && !queueStarted(row)) return;
   const statePath = files.state(sessionId);
   const state = readJson(statePath) || {};
   stopTimer("end", state.end?.pid, sessionId);
@@ -5714,7 +5824,8 @@ function endSession(
   // a row with no process, or none, has nothing to stop.
   const stopAssistant = (one = row) => {
     if (one && statusOf(one) !== "not running") {
-      if (!stopNow(one.id || sessionId)) return false;
+      const agentId = paseoOf(one);
+      if (!(agentId ? archiveOrKeep(agentId) : stopNow(one.id || sessionId))) return false;
       endSwarm(one.pid);
     }
     stopTimer("end", state.end?.pid, sessionId);
@@ -5726,7 +5837,7 @@ function endSession(
   const failed = {
     ended: false,
     again: AGAIN_LATER,
-    line: `Not ended: ${who}, claude stop failed.`,
+    line: `Not ended: ${who}, ${row && paseoOf(row) ? "paseo archive" : "claude stop"} failed.`,
   };
   // A chat whose process is gone, or whose row is, is as quiet as an idle one.
   const busy = (one) => {
@@ -5739,7 +5850,7 @@ function endSession(
   // **`plans end <id> --now` ends an assistant chat he names**
   // (decisions.md#end-now): stopped, nothing started in its place.
   if (assistant && immediate) {
-    if (!stopAssistant()) return { ended: false, line: `Not ended: ${who}, claude stop failed.` };
+    if (!stopAssistant()) return { ended: false, line: failed.line };
     const none = liveAssistants(live, sessionId).length
       ? ""
       : " No assistant chat is open: plans start --agent assistant opens one.";
@@ -8672,12 +8783,19 @@ function startHere(
     ...(window ? ["--autocompact", String(window)] : []),
     prompt,
   ];
+  // **With `assistant: paseo` the chat is opened through Paseo**
+  // (decisions.md#assistant-in-paseo), never a copy, which resumes a
+  // background chat: "" when it can be, why not when it cannot, null when it
+  // is not asked.
+  const refuses = () => (kind === "assistant" && !replace && inPaseo() ? paseoRefuses() : null);
   // A dry run holds nothing: it shows the name with no other start in flight.
   if (dry)
     return [
-      `Would run: claude ${argsFor(decision.name)
-        .map((a) => JSON.stringify(a))
-        .join(" ")}`,
+      `Would run: ${
+        refuses() === ""
+          ? commandWords("paseo", paseo.runArgs(paseoChat(decision.name, prompt)))
+          : commandWords("claude", argsFor(decision.name))
+      }`,
       ...(tree ? [`Would run it in ${relative(root, tree)}.`] : []),
       ...(decision.past ? [`Would start on ${owner()}'s word, past: ${decision.past}`] : []),
       ...(decision.replace || []).map(
@@ -8874,13 +8992,16 @@ function startHere(
       name: cold.row.name,
       since: cold.since,
       transcript: transcriptOf(cold.row),
-      stopped: cold.row.kind === "background",
+      stopped: queueStarted(cold.row),
       ...(cold.why ? { why: cold.why, queued: cold.queued, asked: cold.asked } : {}),
       at: Date.now(),
       // Every chat listed before the launch, none of them the fresh one.
       before: (live || []).map((row) => row.sessionId),
     });
-  const seen = launch(args, name, kind, tree || root, known);
+  let noPaseo = refuses();
+  const byPaseo = noPaseo === "" ? launchPaseo(name, prompt) : null;
+  if (typeof byPaseo === "string") noPaseo = byPaseo;
+  const seen = byPaseo?.id ? byPaseo : launch(args, name, kind, tree || root, known);
   // A launch not confirmed leaves the cold chat as it is; the next start judges again.
   if (cold && !seen?.id) rmSync(files.assistantAfter(), { force: true });
   if (kind === "assistant") unclaim("slot:assistant", starter);
@@ -8915,9 +9036,17 @@ function startHere(
         ? seen.id
         : (liveSessions({ fresh: true }) || []).find((one) => sameSession(seen.id, one.sessionId))
             ?.sessionId || seen.id;
-    if (window) writeJson(files.state(whole), { ...(readJson(files.state(whole)) || {}), window });
-    writeJson(files.assistant(), { sessionId: whole, at: Date.now() });
+    // Paseo's command takes no window, so its chat has none.
+    if (window && !seen.paseo)
+      writeJson(files.state(whole), { ...(readJson(files.state(whole)) || {}), window });
+    const was = readJson(files.assistant());
+    writeJson(files.assistant(), {
+      sessionId: whole,
+      at: Date.now(),
+      ...(seen.paseo ? { paseo: seen.paseo } : {}),
+    });
     opened = whole;
+    archiveClosed(was, whole, live);
   }
   // **The cold chat is stopped once the fresh one is confirmed**
   // (decisions.md#cold-takes-fresh, decisions.md#one-chat): a background
@@ -8931,7 +9060,7 @@ function startHere(
     const old = cold.row;
     const pending = readJson(files.assistantAfter());
     rmSync(files.assistantAfter(), { force: true });
-    const background = old.kind === "background";
+    const ours = queueStarted(old);
     // The fresh chat's state first: a chat held by a question is stopped
     // only once the open chat's `after` names it (decisions.md#question-moves-on).
     const had = readState(opened).after;
@@ -8944,7 +9073,7 @@ function startHere(
       name: old.name,
       since: cold.since,
       transcript: transcriptOf(old),
-      stopped: background,
+      stopped: ours,
       ...(cold.why ? { why: cold.why, queued: cold.queued, asked: cold.asked } : {}),
     };
     writeJson(files.state(opened), {
@@ -8952,7 +9081,7 @@ function startHere(
       after: { ...after, ...(had?.said ? { said: had.said } : {}) },
     });
     let ended = null;
-    if (background) {
+    if (ours) {
       const rows = liveSessions({ fresh: true });
       ended = rows ? endSession(old.sessionId, { live: rows }) : null;
       if (!ended?.ended) {
@@ -8968,7 +9097,7 @@ function startHere(
       : `quiet since ${atOn(cold.since)}, so its cache has gone cold, and writing its context again costs more than a fresh chat.`;
     coldWords = ended?.ended
       ? `${chatWords(old)} was stopped: ${quiet}`
-      : `${chatWords(old)} is sent no more of the queue's messages: ${quiet} ${background ? "It is stopped once idle." : "The queue stops only chats it started, so this one is left running."}`;
+      : `${chatWords(old)} is sent no more of the queue's messages: ${quiet} ${ours ? "It is stopped once idle." : "The queue stops only chats it started, so this one is left running."}`;
   }
   // **The plan is claimed for the executor started on it**, so no other start
   // takes it before its Building line.
@@ -9124,10 +9253,12 @@ function startHere(
     : daily
       ? "was opened for the daily prompt"
       : `was opened for ${owner()}`;
+  // A chat in Paseo is named as the workers send to it, not by its title there (Codex C1).
   return [
-    `${name} ${what}.${unread}${decision.note ? ` ${decision.note}` : ""}${pastWords ? ` ${pastWords}` : ""}`,
+    `${seen?.paseo ? chatWords(seen.row) : name} ${what}.${unread}${decision.note ? ` ${decision.note}` : ""}${pastWords ? ` ${pastWords}` : ""}`,
     ...retiredWords,
     ...(coldWords ? [coldWords] : []),
+    ...(noPaseo ? [paseoFellBack(noPaseo)] : []),
   ].join(" ");
 }
 
@@ -11316,6 +11447,8 @@ export function plannerContext(state, live = null, textOf = planText, options = 
 
 /** **Handed to the assistant**, as the planner's hook strings say it, one wording for every one; another project's assistant writes in another checkout. */
 function byMessage() {
+  // A chat Paseo runs has another name (decisions.md#assistant-in-paseo).
+  if (inPaseo()) return "by one message (to the chat plans start --agent assistant names)";
   const name = proj().name;
   return `by one message (${name ? `the ${name} Assistant` : "this project's Assistant"} on this machine, by ListAgents)`;
 }
@@ -12411,6 +12544,14 @@ function afterLine(sessionId) {
   }
 }
 
+/** Where a chat Paseo runs finds its rules, given once (decisions.md#assistant-in-paseo); else "". */
+function paseoLine(sessionId) {
+  const state = readState(sessionId);
+  if (!inPaseo() || !state.paseo?.agentId || state.paseoSaid) return "";
+  writeJson(files.state(sessionId), { ...state, paseoSaid: Date.now() });
+  return `This chat runs in Paseo. Read "A chat in Paseo" in ${join(here, "..", "docs", "handing-on.md")} and do as it says.`;
+}
+
 /** The start of the message the queue check sends the open assistant chat. */
 const QUEUE_CHECK = "Queue check, for the assistant:";
 
@@ -12907,8 +13048,8 @@ function chatWords(row) {
 
 /**
  * **The open chat, when `sessionId` is an earlier assistant chat**
- * (decisions.md#one-chat): a background chat of the assistant's name with a
- * process that is not the record's (`.claude/assistant.json`), while the
+ * (decisions.md#one-chat): an assistant chat the queue started, with a
+ * process, that is not the record's (`.claude/assistant.json`), while the
  * record's chat has one. Its row, else null; with no record, or its chat
  * gone, there is none.
  */
@@ -12916,7 +13057,7 @@ function earlierOf(sessionId, live, record = readJson(files.assistant())) {
   if (!record?.sessionId || !live || sameSession(record.sessionId, sessionId)) return null;
   const running = (row) => isSession("assistant", row) && statusOf(row) !== "not running";
   const row = live.find((one) => one.sessionId === sessionId);
-  if (!row || row.kind !== "background" || !running(row)) return null;
+  if (!row || !queueStarted(row) || !running(row)) return null;
   return live.find((one) => sameSession(record.sessionId, one.sessionId) && running(one)) || null;
 }
 
@@ -12957,8 +13098,8 @@ function closedWords(open, live) {
  * "owner"`. With the record's chat live, this chat's state `after` says
  * which chat it took the place of (`why: "taken"`; `left` when that chat
  * is not the queue's, `asked` its question when it waits on one), this
- * chat's own closing mark and end timer go, and an older background chat
- * is marked closing with its end timer twenty seconds on, as its own stop
+ * chat's own closing mark and end timer go, and an older chat the queue
+ * started is marked closing with its end timer twenty seconds on, as its own stop
  * would arm it.
  */
 function takeOver(sessionId, live, record) {
@@ -12967,8 +13108,19 @@ function takeOver(sessionId, live, record) {
         (one) => sameSession(record.sessionId, one.sessionId) && statusOf(one) !== "not running",
       )
     : null;
-  const own = () => writeJson(files.assistant(), { sessionId, at: Date.now(), by: "owner" });
-  if (!old) return own();
+  // One the queue opened in Paseo keeps its id there, to be archived by later.
+  const mine = readState(sessionId).paseo;
+  const own = () =>
+    writeJson(files.assistant(), {
+      sessionId,
+      at: Date.now(),
+      by: "owner",
+      ...(mine?.by === "queue" ? { paseo: mine.agentId } : {}),
+    });
+  if (!old) {
+    archiveClosed(record, sessionId, live);
+    return own();
+  }
   const transcript = transcriptOf(old);
   const asked = statusOf(old).startsWith("waiting for input") ? askedIn(transcript) : "";
   const state = readState(sessionId);
@@ -12982,7 +13134,7 @@ function takeOver(sessionId, live, record) {
       since: sessionUsage(transcript)?.at || old.startedAt || Date.now(),
       transcript,
       why: "taken",
-      left: old.kind !== "background",
+      left: !queueStarted(old),
       ...(asked ? { asked } : {}),
     },
   });
@@ -12990,13 +13142,26 @@ function takeOver(sessionId, live, record) {
   if (copying(old.sessionId)) dropCopy(old.sessionId);
   // The record last, so a write that fails before it leaves the next prompt
   // to take over again.
-  if (old.kind !== "background") return own();
+  if (!queueStarted(old)) return own();
   writeJson(files.state(old.sessionId), {
     ...readState(old.sessionId),
     closing: { at: Date.now() },
   });
   own();
   armSoon(old.sessionId, live);
+}
+
+/**
+ * **A Paseo chat the queue opened is archived once another takes its place,
+ * its process gone too** (decisions.md#assistant-in-paseo): Paseo closes an
+ * idle chat's process after an hour and keeps the chat in its list. `record`
+ * is the open chat's before `sessionId` took its place; one still running is
+ * `endSession`'s.
+ */
+function archiveClosed(record, sessionId, live) {
+  const replaced = record?.paseo && !sameSession(record.sessionId, sessionId);
+  const row = live?.find((one) => sameSession(record?.sessionId || "", one.sessionId));
+  archiveOrKeep(replaced && (!row || statusOf(row) === "not running") ? record.paseo : "");
 }
 
 /**
@@ -13074,6 +13239,7 @@ function assistantSweep(fired = "") {
     )
       endSession(row.sessionId, { live });
   armOpenCopy(live, fired);
+  archiveOrKeep();
 }
 
 /**
@@ -13173,7 +13339,20 @@ function hook(mode, input) {
   // (decisions.md#note-sent-to-open-chat).
   if (kindOf(input) === "assistant" && ["wrote", "prompt", "stop"].includes(mode)) {
     const state = readState(sessionId);
-    if (state.agent !== "assistant") writeJson(statePath, { ...state, agent: "assistant" });
+    // **And that Paseo runs it** (decisions.md#assistant-in-paseo): by Paseo's
+    // own variable, else its records, which a tool call does not read.
+    const agentId =
+      inPaseo() && !state.paseo?.agentId
+        ? process.env.PASEO_AGENT_ID || (mode === "wrote" ? "" : paseo.agentOf(sessionId))
+        : "";
+    if (state.agent !== "assistant" || agentId)
+      writeJson(statePath, {
+        ...state,
+        agent: "assistant",
+        ...(agentId
+          ? { paseo: { agentId, root, ...(paseo.openedByQueue(agentId) ? { by: "queue" } : {}) } }
+          : {}),
+      });
   }
   if (mode === "wrote" && kindOf(input) === "assistant") {
     leaveAsking(input);
@@ -13216,7 +13395,7 @@ function hook(mode, input) {
     }
     // **A chat opened in place of a cold one is told so once**
     // (decisions.md#cold-takes-fresh), whatever its first prompt.
-    const after = afterLine(sessionId);
+    const after = [afterLine(sessionId), paseoLine(sessionId)].filter(Boolean).join("\n\n");
     // The queue check's message, reaching an earlier chat, was passed on above.
     if (isQueueCheck(prompt)) {
       if (after) hookOutput("UserPromptSubmit", after);
@@ -16217,6 +16396,17 @@ function localFaults() {
   ];
 }
 
+/** `plans check`'s line for the `assistant` key as written (decisions.md#assistant-in-paseo). */
+function assistantFaults(written) {
+  // A list is no value, though it holds the word (Codex C9).
+  const value = Array.isArray(written)
+    ? written.map((one) => `- ${one}`).join(", ")
+    : valueWords(written);
+  return !value || value === "paseo"
+    ? []
+    : [`assistant in ${LOCAL_FILE} is "${value}": the only value is paseo.`];
+}
+
 /** A key's lines of `plans check`, led by the private file's path when the key was read from it. */
 function ledByFile(key, lines) {
   return proj().local.uses.includes(key) ? lines.map((line) => `${LOCAL_FILE}: ${line}`) : lines;
@@ -18891,6 +19081,7 @@ function checkCommand() {
           `Under ${SECOND_OPTION}, add run: with a command that runs whatever heavy command follows it.`,
         ]
       : []),
+    ...assistantFaults(proj().written.assistant),
     ...ledByFile("daily", dailyFaults(proj().written.daily)),
     ...trialFaults(proj().written.trial),
     ...ledByFile("timezone", timezoneFaults(proj().written.timezone)),

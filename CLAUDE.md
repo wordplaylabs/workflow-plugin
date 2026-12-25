@@ -12,7 +12,8 @@ install check (`scripts/install-check.mjs`, run from the manifest and by
 `bin/plans`), where the scripts keep their files and how they read,
 write and lock one (`scripts/store.mjs`), the upload of a picture with the owner's login
 (`scripts/github-attach.mjs`), the messages between projects
-(`scripts/messages.mjs`, `plans send`), what the reports that read the
+(`scripts/messages.mjs`, `plans send`), what the queue asks of Paseo
+(`scripts/paseo.mjs`), what the reports that read the
 chat logs share (`scripts/chat-logs.mjs`), the queue's cost report
 (`scripts/cost.mjs`, `plans cost`), the build times
 (`scripts/times.mjs`, `plans times`), the weekly token

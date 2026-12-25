@@ -37,9 +37,15 @@ Code compacts the chat (it compacts about 52k tokens under it), at the
 gives none) until five of the project's assistant compactions are
 measured, and after that at the window worked out from them ("A chat is
 kept while it is cheaper than a fresh one"), never under 100k. Its steps
-are in `agents/assistant.md`, "Staying ready". (decisions.md#one-chat,
+are in `agents/assistant.md`, "Staying ready". With `assistant: paseo`
+in the checkout's `.claude/workflow.local.md`, the open chat is one that
+Paseo runs, the app for phone, desktop and web that starts and controls
+Claude Code chats on a machine. The queue starts the chat there, or he
+does, and the queue knows it by the state file the chat's own hooks
+write, since the chat's name is one Claude Code makes up. It is not compacted at the queue's
+window, which Paseo's command cannot pass on. (decisions.md#one-chat,
 decisions.md#queue-check, decisions.md#question-moves-on,
-decisions.md#cold-takes-fresh)
+decisions.md#cold-takes-fresh, decisions.md#assistant-in-paseo)
 
 **An agent file is the agent's instructions, and a start prompt names
 the work.** Each agent file says what the agent does, in the order it
@@ -355,6 +361,7 @@ projects:                 # where this project sends a message for another proje
   Other: /home/me/other
 senders:                  # the public key of each project whose messages this one's webhook takes, in the form that project's plans send --key prints
   Other: <key>
+assistant: paseo          # the assistant chat runs in Paseo in place of the Claude app; the only value, left out for the Claude app
 # these five replace the project file's value whole when written here
 timezone: Europe/Madrid
 executors: 3
@@ -365,9 +372,11 @@ mcp:
 ---
 ```
 
-It takes these seven keys and no other, since any other is the
+It takes these eight keys and no other, since any other is the
 project's rule and one checkout would build by other rules unseen.
-`projects` and `senders` in the project file are not read. For each of
+`projects`, `senders` and `assistant` count only here: in the project
+file they are not read. `assistant` takes effect in chats opened after
+it is written here. For each of
 the five, the value here is used whole in place of the project file's,
 and the two are never merged; a key here with nothing under it gives
 the plugin's default, whatever the project file says. The queue reads
@@ -851,13 +860,21 @@ checkout's git remote `origin`, and under "No folder" with none, or with
 a host that is an IP address or a name with no dot. To end "No folder",
 a person gives `origin` a host name with a dot (`git config url.<old
 address>.insteadOf <new address>` keeps the old address), ends the
-assistant's chat and starts a new one. (decisions.md#session-names,
-decisions.md#chat-filed-by-origin)
+assistant's chat and starts a new one. With `assistant: paseo` the
+assistant's chat is no Remote Control chat either: Paseo lists it, under
+the title `<Project> Assistant` when the queue opened it, while `plans`
+and the other chats know it by the name Claude Code made up. When Paseo
+cannot open it, the queue opens a Remote Control chat, and the start's
+output says why.
+(decisions.md#session-names, decisions.md#chat-filed-by-origin,
+decisions.md#assistant-in-paseo)
 
 **A finished chat ends an hour after it goes quiet**, by `claude stop`,
 which keeps its conversation; never the open assistant chat, nor one
 with a question or a prompt open, unless the open chat took its question
-over. `plans end` ends this queue's finished chats now, `plans end <id>`
+over. An assistant chat the queue opened in Paseo is archived there in
+place of `claude stop` once another takes its place, which ends its
+process and keeps its conversation. `plans end` ends this queue's finished chats now, `plans end <id>`
 one of them. Its steps are in `agents/assistant.md`, "What you may and
 may not do". (decisions.md#chat-ends-after-an-hour)
 

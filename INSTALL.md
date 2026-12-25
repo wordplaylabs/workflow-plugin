@@ -126,20 +126,42 @@ settings, until these are added.
   once in this project, each in its own worktree under
   `.claude/worktrees/`.
 - When it has a `.claude/workflow.md`, whatever that file says, keep one
-  more line for the end: a setting that is the person's
-  own and not the project's, such as their time zone, goes in the file
-  `.claude/workflow.local.md`; git ignores that file, so a shared project
-  arrives without one, and the assistant (the maker, with `form:
-  compact`) writes it when they ask for such a setting. Do not create
-  that file now. For you, not for the line: the file takes seven keys.
-  Two count only in that file, `projects` (the other projects this one
-  sends messages to) and `senders` (the ones it takes messages from).
-  Five may be in `.claude/workflow.md` too, and then the person's own
-  file wins: `timezone`, `executors` (how many executors build at once),
-  `reuse` (how many tokens a chat may hold before a fresh one replaces
-  it), `daily` (a prompt the assistant is given once a day) and `mcp`
-  (the configurations of the MCP servers each chat loads).
+  more line for the end: a setting that is the person's own and not the
+  project's, such as their time zone, goes in the file
+  `.claude/workflow.local.md`; git ignores that file, so a shared
+  project arrives without one, and the assistant, the chat they talk to
+  (the maker, with `form: compact`), writes it when they ask for such a
+  setting. Do not create that file now. For you, not for the line: the
+  file takes eight keys. Three are read only in that file, `projects`
+  (the projects whose assistant this one's assistant sends messages to),
+  `senders` (the projects whose assistant may send messages to this
+  one's) and `assistant`, which puts the assistant's chat in the Paseo
+  app ("With Paseo", below). Five may be in `.claude/workflow.md` too,
+  and then the person's own file wins: `timezone`, `executors` (how many
+  executors build at once), `reuse` (how many tokens a chat may hold
+  before a fresh one replaces it), `daily` (a prompt the assistant is
+  given once a day) and `mcp` (the configurations of the MCP servers,
+  tools from outside Claude Code, each chat loads).
 - When it is the home folder: say nothing about a project.
+
+**With Paseo.** Say nothing of this unless the person names Paseo
+(https://paseo.sh), an app for phone, desktop and web that starts and
+controls Claude Code chats on a machine. A project's assistant can be in
+Paseo or in the Claude app (Claude's own, on the desktop or the phone),
+one at a time. To have it in Paseo they ask the assistant, after the
+restart, to turn Paseo on for the project: tell them so at once, and
+what this paragraph says of it. It then writes `assistant: paseo` in
+`.claude/workflow.local.md`. From then on the plugin opens the
+assistant's chat in Paseo, and any chat they start there in that project
+takes that chat's place once they send a message in it. The background
+chats that plan and build never show there. The `paseo` command and its
+daemon (the server Paseo runs on the machine) must run where Claude Code
+runs, as the same user: inside the dev container, when Claude Code runs
+in one. When Paseo does not answer as the plugin opens a chat, that chat
+opens in the Claude app. With `form: compact` none of this applies.
+Paseo alerts the phone when the assistant asks a question; for an alert
+at each finished answer, the person turns it on in the Paseo app's
+settings on the phone.
 
 ## 6. Tell the person
 

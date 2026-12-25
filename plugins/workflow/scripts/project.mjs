@@ -29,7 +29,9 @@ export const PROJECT_FILE = join(".claude", "workflow.md");
  */
 export const LOCAL_FILE = join(".claude", "workflow.local.md");
 /** The keys only the private file takes. */
-export const LOCAL_ONLY = ["projects", "senders"];
+export const LOCAL_ONLY = ["projects", "senders", "assistant"];
+/** Those of `LOCAL_ONLY` the project file once took, so one left there is named. */
+const MOVED = ["projects", "senders"];
 /** The keys either file takes, the private file's whole value used when it has the key. */
 export const LOCAL_TOO = ["timezone", "executors", "reuse", "daily", "mcp"];
 
@@ -544,7 +546,7 @@ export function checkoutOf(dir) {
 
 /**
  * `{ name, branch, run, land, ui, sensitive, catalogue, inherits, tools, mcp, deny, executors, capped,
- * resources, second, written, local, projects, senders, form, reuse, daily, trial, timezone, labels, reports, reviews, body, pullRequests, people, found }` for the project
+ * resources, second, written, local, assistant, projects, senders, form, reuse, daily, trial, timezone, labels, reports, reviews, body, pullRequests, people, found }` for the project
  * at `root`: the name defaults to the directory's, the branch to the
  * remote's default (else main; `plans init` writes the branch checked out
  * in a repository with no remote), `run`, `ui` and `catalogue` to none, `land` to
@@ -555,12 +557,13 @@ export function checkoutOf(dir) {
  * the project's plans group into pull requests), `people` to [] (the
  * logins in backticks under the body's `## People`, by `peopleOf`).
  *
+ * `assistant` ("paseo" when Paseo runs the assistant chat, else ""),
  * `projects` and `senders` are the private file's alone, and each key of
  * `LOCAL_TOO` is the private file's whole value when the key is written
  * there (decisions.md#private-project-file). `local` says what came of it:
  * `found`, the file is there; `bare`, its text has no frontmatter;
  * `unread`, its lines the parser could not read; `uses`, the `LOCAL_TOO` keys taken from it;
- * `unknown`, its keys it does not take; `left`, the `LOCAL_ONLY` keys the
+ * `unknown`, its keys it does not take; `left`, the `MOVED` keys the
  * project file still has, which are not read.
  */
 export function project(root) {
@@ -638,6 +641,7 @@ export function project(root) {
       labels: front.labels,
       reports: front.reports,
       timezone,
+      assistant: mine.assistant,
       projects: mine.projects,
       senders: mine.senders,
       unread,
@@ -649,7 +653,7 @@ export function project(root) {
       unread: mineUnread,
       uses,
       unknown: Object.keys(mine).filter((key) => ![...LOCAL_ONLY, ...LOCAL_TOO].includes(key)),
-      left: LOCAL_ONLY.filter((key) => Object.hasOwn(front, key)),
+      left: MOVED.filter((key) => Object.hasOwn(front, key)),
     },
     // How many executors build at once, each in its own worktree: a whole
     // number, 1 by default, and no more than this machine's `executors`
@@ -683,6 +687,9 @@ export function project(root) {
     // the paths matches (decisions.md#report-prompt): `{ prompt, paths }`, or
     // null.
     reports: reportsOf(front.reports),
+    // The app that runs the assistant chat in place of the Claude app
+    // (decisions.md#assistant-in-paseo).
+    assistant: mine.assistant === "paseo" ? "paseo" : "",
     // Where each sibling project's queue takes a message, and whose messages
     // this project's listener takes (decisions.md#sibling-projects).
     projects: projectsOf(mine.projects),
@@ -1216,6 +1223,33 @@ export function init(root) {
 
 /** The project's own local settings, each person's and git-ignored, where `sessionAgent` writes. */
 const LOCAL_SETTINGS = join(".claude", "settings.local.json");
+
+/** The permission modes Paseo's `--mode` takes for a Claude Code chat. */
+const PASEO_MODES = ["plan", "default", "acceptEdits", "auto", "bypassPermissions"];
+
+/**
+ * What the assistant chat is started with in Paseo
+ * (decisions.md#assistant-in-paseo): `agent`, the one the checkout's local
+ * settings name, else ""; `mode`, the `permissions.defaultMode` a chat here
+ * starts in, the last of the user's, the project's and the local settings
+ * that gives one, "default" when Paseo has no such mode or none gives it.
+ * Claude Code takes `auto` and `bypassPermissions` from the user's settings
+ * alone, so a repository cannot give itself either; `--mode` would, so they
+ * are passed over in the project's two files here too.
+ */
+export function paseoStart(root, { userSettings = USER_SETTINGS } = {}) {
+  const local = readJson(join(root, LOCAL_SETTINGS));
+  const modeIn = (settings) => settings?.permissions?.defaultMode;
+  const mode =
+    [local, readJson(join(root, ".claude", "settings.json"))]
+      .map(modeIn)
+      .find((one) => one && !["auto", "bypassPermissions"].includes(one)) ||
+    modeIn(readJson(userSettings));
+  return {
+    agent: typeof local?.agent === "string" ? local.agent : "",
+    mode: PASEO_MODES.includes(mode) ? mode : "default",
+  };
+}
 
 /**
  * **A project's chats open as its agent, from the project's own settings**

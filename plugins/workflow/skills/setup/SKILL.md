@@ -165,11 +165,11 @@ paper synced with Overleaf names no `branch`: take out the `branch:`
 line `plans init` wrote, so the maker never commits there.
 
 **The project file takes the project's keys.** One person's setup goes
-in `.claude/workflow.local.md` beside it, which git ignores: `projects`
-and `senders` only there, and `timezone`, `executors`, `reuse`, `daily`
+in `.claude/workflow.local.md` beside it, which git ignores: `projects`,
+`senders` and `assistant` only there, and `timezone`, `executors`, `reuse`, `daily`
 and `mcp` when the value is this person's or this machine's (the
 workflow docs, "One person's setup is in `.claude/workflow.local.md`").
-Write one of the seven there only when the owner asks for it.
+Write one of the eight there only when the owner asks for it.
 
 **A run again that ends without pull requests**, whichever answer left
 `land` out (the Landing question's `Pushed straight`, or one that picks

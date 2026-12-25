@@ -16,6 +16,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { REUSE_DEFAULT } from "../../plugins/workflow/scripts/project.mjs";
 import { inputsOf, measureFile } from "../../plugins/workflow/scripts/cost.mjs";
 import {
+  addressOf,
   transcriptsDir,
   marksReady,
   canStart,
@@ -1493,6 +1494,352 @@ describe("the planner queue", () => {
       for (const one of [open, byHand]) rmSync(stateFile(one.sessionId), { force: true });
       clean();
     }
+  });
+
+  // The assistant chat in Paseo, with a script in `paseo`'s place.
+  describe("with assistant: paseo", () => {
+    /**
+     * A takeover project whose setup file has the key, unless `key` is empty,
+     * and a `paseo` that logs its calls. `run` records the chat `fresh` as
+     * agent-new and lists it; `STUB_PASEO=down` fails every call, `silent`
+     * records and lists nothing.
+     */
+    const paseoProject = (first: string, key = "assistant: paseo\n") => {
+      const made = takeover(first);
+      const { dir, old, rows } = made;
+      const home = join(dir, "paseo-home");
+      const calls = join(dir, "paseo.log");
+      const socks = join(dir, "socks");
+      const fresh = `${first.slice(0, 4)}ffff-aaaa-0000-0000-000000000000`;
+      const mine = {
+        ...old,
+        sessionId: `${first.slice(0, 4)}1111-aaaa-0000-0000-000000000000`,
+        name: "test-ee",
+        kind: "interactive",
+        pid: 2000,
+        startedAt: 2000,
+      };
+      mkdirSync(join(home, "agents", "repo"), { recursive: true });
+      mkdirSync(socks);
+      writeFileSync(join(socks, "2000.sock"), "");
+      if (key) writeFileSync(join(dir, ".claude", "workflow.local.md"), `---\n${key}---\n`);
+      writeFileSync(
+        join(dir, ".claude", "settings.local.json"),
+        JSON.stringify({
+          agent: "workflow:assistant",
+          permissions: { defaultMode: "acceptEdits" },
+        }),
+      );
+      const paseoRecord = (id: string, sessionId: string) =>
+        writeFileSync(
+          join(home, "agents", "repo", `${id}.json`),
+          JSON.stringify({ id, persistence: { provider: "claude", sessionId } }),
+        );
+      writeFileSync(
+        join(dir, "paseo"),
+        `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + "\\n");
+if (process.env.STUB_PASEO === "down") process.exit(1);
+if (args[0] === "run") {
+  if (process.env.STUB_PASEO !== "silent") {
+    fs.writeFileSync(${JSON.stringify(join(home, "agents", "repo", "agent-new.json"))}, JSON.stringify({ id: "agent-new", persistence: { provider: "claude", sessionId: ${JSON.stringify(fresh)} } }));
+    const all = JSON.parse(fs.readFileSync(${JSON.stringify(rows)}, "utf8"));
+    all.push({ sessionId: ${JSON.stringify(fresh)}, name: "test-ff", kind: "interactive", status: "busy", pid: 3000, cwd: ${JSON.stringify(dir)} });
+    fs.writeFileSync(${JSON.stringify(rows)}, JSON.stringify(all));
+  }
+  // What renderJson prints of toRunResult, at Paseo's v0.22.4.
+  console.log(JSON.stringify({ agentId: "agent-new", status: "created", provider: "claude", cwd: ${JSON.stringify(dir)}, title: "Test Assistant" }, null, 2));
+}
+`,
+      );
+      chmodSync(join(dir, "paseo"), 0o755);
+      const env = {
+        WORKFLOW_PASEO: join(dir, "paseo"),
+        PASEO_HOME: home,
+        WORKFLOW_SOCKS: socks,
+        WORKFLOW_PROJECTS: join(dir, "projects"),
+      };
+      const hook = hookOf(dir, join(dir, "claude"));
+      const stateOf = (id: string) => JSON.parse(readFileSync(stateFile(id), "utf8"));
+      const opened = (id: string, at = Date.now(), by = "") => {
+        writeFileSync(
+          stateFile(mine.sessionId),
+          JSON.stringify({
+            agent: "assistant",
+            paseo: { agentId: id, root: dir, ...(by ? { by } : {}) },
+          }),
+        );
+        writeFileSync(
+          join(dir, ".claude", "assistant.json"),
+          JSON.stringify({ sessionId: mine.sessionId, at, ...(by ? { paseo: id } : {}) }),
+        );
+      };
+      /** `mine`'s transcript, its last turn `minutes` ago. */
+      const quiet = (minutes: number) => {
+        const file = join(transcriptsDir(dir, env.WORKFLOW_PROJECTS), `${mine.sessionId}.jsonl`);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(
+          file,
+          `${JSON.stringify({ type: "assistant", timestamp: new Date(Date.now() - minutes * 60_000).toISOString(), message: { model: "claude-opus-5-5", usage: { input_tokens: 50_000 } } })}\n`,
+        );
+      };
+      /** Every chat gone, and the start log with them, so a start is no repeat. */
+      const gone = () => {
+        writeFileSync(rows, "[]");
+        rmSync(join(dir, ".claude", "starts.log"), { force: true });
+      };
+      return {
+        ...made,
+        mine,
+        gone,
+        fresh,
+        env,
+        socks,
+        paseoRecord,
+        stateOf,
+        opened,
+        quiet,
+        prompt: (id: string, prompt: string, extra: Record<string, string> = {}) =>
+          contextOf(hook("prompt", id, { prompt }, { ...env, ...extra })),
+        start: (args: string[] = [], extra: Record<string, string> = {}) =>
+          made.queue(["start", "--agent", "assistant", ...args], { ...env, ...extra }),
+        paseoCalls: (): string[][] =>
+          existsSync(calls)
+            ? readFileSync(calls, "utf8")
+                .trim()
+                .split("\n")
+                .map((line) => JSON.parse(line))
+            : [],
+        clean: () => {
+          for (const id of [mine.sessionId, fresh]) rmSync(stateFile(id), { force: true });
+          made.clean();
+        },
+      };
+    };
+
+    it("a Paseo chat he writes in becomes the open assistant chat", { timeout: 60_000 }, () => {
+      const p = paseoProject("97100000");
+      try {
+        writeFileSync(p.rows, JSON.stringify([p.old, p.mine]));
+        writeFileSync(
+          join(p.dir, ".claude", "assistant.json"),
+          JSON.stringify({ sessionId: p.old.sessionId, at: Date.now() }),
+        );
+        p.paseoRecord("agent-mine", p.mine.sessionId);
+        expect(p.prompt(p.mine.sessionId, "What is waiting?")).toContain(
+          "Javi wrote in this chat, so it is the open assistant chat from now on, in place of Test Assistant [97100000]",
+        );
+        expect(p.record()).toMatchObject({ sessionId: p.mine.sessionId, by: "owner" });
+        expect(p.stateOf(p.mine.sessionId).paseo).toEqual({
+          agentId: "agent-mine",
+          root: p.dir,
+        });
+        p.timer(p.env);
+        expect(p.lines()).toContain(p.old.sessionId);
+        writeFileSync(p.rows, JSON.stringify([p.mine]));
+        expect(p.queue([], p.env)).toMatch(/\nThe assistant: test-ee \[97101111\]/);
+        // Paseo's own variable says it before its record does.
+        rmSync(stateFile(p.mine.sessionId));
+        p.prompt(p.mine.sessionId, "And?", { PASEO_AGENT_ID: "agent-env" });
+        expect(p.stateOf(p.mine.sessionId).paseo).toEqual({
+          agentId: "agent-env",
+          root: p.dir,
+        });
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("a Paseo chat is no assistant chat without the key", { timeout: 60_000 }, () => {
+      const p = paseoProject("97200000", "");
+      try {
+        writeFileSync(p.rows, JSON.stringify([p.old, p.mine]));
+        writeFileSync(
+          join(p.dir, ".claude", "assistant.json"),
+          JSON.stringify({ sessionId: p.old.sessionId, at: Date.now() }),
+        );
+        p.paseoRecord("agent-mine", p.mine.sessionId);
+        expect(p.prompt(p.mine.sessionId, "Hi", { PASEO_AGENT_ID: "agent-mine" })).toBe("");
+        expect(p.record().sessionId).toBe(p.old.sessionId);
+        expect(p.stateOf(p.mine.sessionId)).not.toHaveProperty("paseo");
+        expect(p.queue([], p.env)).toContain("\nThe assistant: Test Assistant [97200000]");
+        // With none open, the start is the Claude app's, with no word of Paseo.
+        writeFileSync(p.rows, "[]");
+        const said = p.start();
+        expect(said).toContain("Test Assistant was opened for Javi.");
+        expect(said).not.toContain("Paseo did not");
+        expect(p.paseoCalls()).toEqual([]);
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("a Paseo chat of a checkout inside this one is not this one's", { timeout: 60_000 }, () => {
+      const p = paseoProject("97250000");
+      try {
+        writeFileSync(p.rows, JSON.stringify([p.mine]));
+        writeFileSync(
+          stateFile(p.mine.sessionId),
+          JSON.stringify({
+            agent: "assistant",
+            paseo: { agentId: "agent-mine", root: join(p.dir, "inner") },
+          }),
+        );
+        expect(p.queue([], p.env)).not.toContain("test-ee");
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("a start names the open Paseo chat", { timeout: 60_000 }, () => {
+      const p = paseoProject("97300000");
+      try {
+        writeFileSync(p.rows, JSON.stringify([p.mine]));
+        writeFileSync(
+          join(p.dir, "plans", "x.md"),
+          "# X\n\nPlan only, 25 December 2026, for Javi; the executor builds it.\n\n## Built, 25 December 2026, commit abc1234\n",
+        );
+        p.opened("agent-mine");
+        p.quiet(1);
+        expect(p.start(["plans/x.md"])).toContain(
+          "test-ee [97301111] is open: send it the message.",
+        );
+        expect(p.paseoCalls()).toEqual([]);
+        expect(addressOf(p.mine, [p.mine], p.socks)).toBe(`uds:${join(p.socks, "2000.sock")}`);
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("a start opens the assistant chat through Paseo", { timeout: 60_000 }, () => {
+      const p = paseoProject("97400000");
+      try {
+        const dry = p.start(["--dry"]);
+        expect(dry).toContain('Would run: paseo "run" "--provider" "claude" "--cwd"');
+        const said = p.start();
+        // Named as the other chats send to it.
+        expect(said).toContain("test-ff [9740ffff] was opened for Javi.");
+        expect(said).not.toContain("Paseo did not");
+        const ran = p.paseoCalls().filter(([word]) => word === "run");
+        expect(ran).toHaveLength(1);
+        expect(ran[0].slice(0, -1)).toEqual([
+          ...["run", "--provider", "claude", "--cwd", p.dir, "--title", "Test Assistant"],
+          ...["--label", "workflow=assistant", "--mode", "acceptEdits", "--no-wait", "--json"],
+        ]);
+        expect(ran[0].at(-1)).toMatch(/^Opened for Javi/);
+        expect(p.called()).not.toContain("--bg");
+        expect(p.record()).toMatchObject({ sessionId: p.fresh, paseo: "agent-new" });
+        expect(p.stateOf(p.fresh)).toMatchObject({
+          agent: "assistant",
+          paseo: { agentId: "agent-new", root: p.dir, by: "queue" },
+        });
+        expect(p.stateOf(p.fresh)).not.toHaveProperty("window");
+        expect(JSON.parse(p.startLines()[0]).id).toBe(p.fresh);
+        // Paseo closed its process after an hour: the next one archives it.
+        p.gone();
+        p.start([], { STUB_PASEO: "down" });
+        expect(p.lines()).toContain("paseo agent-new");
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("an archive that fails is tried again at the next end timer", { timeout: 60_000 }, () => {
+      const p = paseoProject("97900000");
+      // Paseo is called, and not the log: what is archived is in its calls.
+      const real = { WORKFLOW_STOP_LOG: "", WORKFLOW_CHECK_LOG: join(p.dir, "check.log") };
+      const kept = join(p.dir, ".claude", "assistant.archive.json");
+      const archived = () => p.paseoCalls().filter(([word]) => word === "archive");
+      try {
+        p.opened("agent-mine", Date.now(), "queue");
+        p.paseoRecord("agent-mine", p.mine.sessionId);
+        p.start([], { ...real, STUB_PASEO: "down" });
+        expect(JSON.parse(readFileSync(kept, "utf8"))).toEqual({ ids: ["agent-mine"] });
+        writeFileSync(p.rows, "[]");
+        p.timer(p.env);
+        expect(existsSync(kept)).toBe(false);
+        expect(p.lines()).toContain("paseo agent-mine");
+        expect(archived()).toEqual([["archive", "--force", "agent-mine"]]);
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("a start falls back to the Claude app", { timeout: 120_000 }, () => {
+      const p = paseoProject("97500000");
+      const line = (why: string) =>
+        ` Paseo did not open the assistant chat (${why}), so it was opened in the Claude app.\n`;
+      try {
+        expect(p.start([], { STUB_PASEO: "down" })).toContain(line("paseo does not answer"));
+        expect(p.called()).toContain("--remote-control Test Assistant");
+        expect(p.record()).not.toHaveProperty("paseo");
+        p.gone();
+        expect(p.start([], { STUB_PASEO: "silent" })).toContain(
+          line("no session after 10 seconds"),
+        );
+        // The chat Paseo made for nothing is archived again.
+        expect(p.lines()).toContain("paseo agent-new");
+        p.gone();
+        writeFileSync(join(p.dir, ".claude", "settings.local.json"), "{}");
+        const before = p.paseoCalls().length;
+        expect(p.start()).toContain(line(".claude/settings.local.json does not name the agent"));
+        expect(p.paseoCalls()).toHaveLength(before);
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("a replaced Paseo chat the queue started is archived", { timeout: 60_000 }, () => {
+      for (const [first, by] of [
+        ["97600000", "queue"],
+        ["97700000", ""],
+      ]) {
+        const p = paseoProject(first);
+        try {
+          writeFileSync(p.rows, JSON.stringify([p.mine]));
+          p.opened("agent-mine", Date.now(), by);
+          p.quiet(70);
+          const said = p.start();
+          expect(said).toContain(
+            by
+              ? `test-ee [${p.mine.sessionId.slice(0, 8)}] was stopped: quiet since `
+              : "The queue stops only chats it started, so this one is left running.",
+          );
+          expect(p.record().sessionId).toBe(p.fresh);
+          expect(p.lines().filter((line) => line.startsWith("paseo "))).toEqual(
+            by ? ["paseo agent-mine"] : [],
+          );
+          expect(p.stateOf(p.fresh).after.stopped).toBe(Boolean(by));
+        } finally {
+          p.clean();
+        }
+      }
+    });
+
+    it("a Paseo chat is told once where its rules are", { timeout: 60_000 }, () => {
+      const p = paseoProject("97800000");
+      const line = `This chat runs in Paseo. Read "A chat in Paseo" in ${join(here, "..", "docs", "handing-on.md")} and do as it says.`;
+      try {
+        writeFileSync(p.rows, JSON.stringify([p.mine]));
+        p.paseoRecord("agent-mine", p.mine.sessionId);
+        expect(p.prompt(p.mine.sessionId, "Hi")).toBe(line);
+        expect(p.prompt(p.mine.sessionId, "And?")).toBe("");
+        // With the line of a chat it takes the place of, after that one.
+        rmSync(stateFile(p.mine.sessionId));
+        writeFileSync(p.rows, JSON.stringify([p.old, p.mine]));
+        writeFileSync(
+          join(p.dir, ".claude", "assistant.json"),
+          JSON.stringify({ sessionId: p.old.sessionId, at: Date.now() }),
+        );
+        const both = p.prompt(p.mine.sessionId, "Hi");
+        expect(both).toMatch(/^Javi wrote in this chat/);
+        expect(both.endsWith(`\n\n${line}`)).toBe(true);
+      } finally {
+        p.clean();
+      }
+    });
   });
 
   it(

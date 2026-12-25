@@ -727,8 +727,8 @@ for a shared file. Its steps are in `docs/handing-on.md`, "A plan rested
 on". (decisions.md#plan-waits-on)
 
 **A heavy step takes a slot.** The project file's `resources` names what
-only so many executors may run at once (`browser: 1`), and a step
-of **Before the push** takes one by running as `plans hold <name> --
+only so many executors may run at once (`browser: 1`), and a step of
+**Before the push** takes one by running as `plans hold <name> --
 <command>`: it waits its turn, runs, and frees the slot. A resource
 named `machine` is the machine's own, there without a line in the
 project file and shared by every project's queue that one
@@ -738,11 +738,12 @@ file gives it changes nothing. While a command holds one of the
 machine's slots, another takes one only while the machine is not busy:
 its load, the one-minute load average with a share added for each such
 command just started and taken off for each just ended, is under its
-cores. With none held, a command runs whatever the load. On a machine given more than one slot,
-each such command is written to start fewer parallel processes than the
-machine has cores. `plans times` says how long builds took from their
-Building line to their push. Its steps are in `docs/push.md`, "Before
-the push", step 3. (decisions.md#resource-slots,
+limit, the machine's option `max_load`, or its cores when none is set.
+With none held, a command runs whatever the load. On a machine given
+more than one slot, each such command is written to start fewer parallel
+processes than the machine has cores. `plans times` says how long builds
+took from their Building line to their push. Its steps are in
+`docs/push.md`, "Before the push", step 3. (decisions.md#resource-slots,
 decisions.md#machine-slot)
 
 **A heavy command may run on a second machine.** A machine names one with
@@ -1220,22 +1221,23 @@ JSON block is a copy of this one, and a test fails while they differ.
 The owner's name is the plugin option `owner`; the machine's label is
 `machine` (`echo '{"machine":"<label>"}' | claude plugin configure
 workflow@workflow --values-stdin`); the most executors each project's
-queue runs at once on the machine is `executors`, which lowers a
-project file's number and never raises it; unset, the project file's
-number; how many commands that take the resource `machine`, written
-`plans hold machine -- <command>`, run at once on the machine, across
-every project's queue, is `machine_slots`; unset, one; the second
+queue runs at once on the machine is `executors`, which lowers a project
+file's number and never raises it; unset, the project file's number; how
+many commands that take the resource `machine`, written `plans hold
+machine -- <command>`, run at once on the machine, across every
+project's queue, is `machine_slots`; unset, one; the load at which the
+machine counts as busy is `max_load`; unset, its cores; the second
 machine such a command may run on, as `ssh` takes it (a `Host` of
 `~/.ssh/config`, or `user@host`), is `second_machine`; unset, all run
-here. `plans option executors <n>`, `plans option machine_slots <n>` or
-`plans option second_machine <destination>` changes that option on the
-machine with no restart, and wins over the environment's and the
-settings'; `--unset` in place of the value takes it back.
-An option is one machine's, for all its projects, and
-`.claude/workflow.local.md` is one checkout's: `executors` there
+here. `plans option executors <n>`, `plans option machine_slots <n>`,
+`plans option max_load <n>` or `plans option second_machine
+<destination>` changes that option on the machine with no restart, and
+wins over the environment's and the settings'; `--unset` in place of the
+value takes it back. An option is one machine's, for all its projects,
+and `.claude/workflow.local.md` is one checkout's: `executors` there
 replaces the project file's number, and the option still lowers it;
-`machine_slots`, and which machine the second one is, are the option's
-alone.
+`machine_slots`, `max_load`, and which machine the second one is, are
+the option's alone.
 
 **The plugin checks its own install at every session's start.** A copy
 missing any of its files is said in the session's first context and

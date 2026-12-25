@@ -2448,7 +2448,7 @@ describe("several executors build at once", () => {
       const done = new Promise<{ code: number | null; err: string }>((resolve) =>
         child.on("exit", (code) => resolve({ code, err })),
       );
-      return { child, done };
+      return { child, done, said: () => err };
     };
     const until = async (ok: () => boolean, ms = 10_000) => {
       const end = Date.now() + ms;
@@ -2760,6 +2760,36 @@ describe("several executors build at once", () => {
     );
   });
 
+  it("a waiting heavy step follows plans option max_load with no restart", async () => {
+    const one = holding("", "Acme");
+    const { extra, waits } = loaded("option-load", "10000");
+    const a = one.hold("a", ["machine"], { seconds: 15, extra });
+    await one.until(() => one.lines().includes("start a"));
+    const b = one.hold("b", ["machine"], { extra });
+    // Its line said, so the limit it names is the one before the change.
+    await one.until(() => b.said().includes("Waiting for machine: "));
+    one.queue(["option", "max_load", "5000"], {}, extra);
+    const listed = one.queue(["list"], {}, extra);
+    expect(listed).toMatch(
+      /\nmachine: 1 of 3 taken [^\n]*; a slot is free, but the load average is \d+: the waiting command starts once it is under 5000 \(this machine's max_load\)\n/,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(waits(b.child.pid)).toBe(true);
+    const late = await one.hold("late", ["machine", "--wait", "0"], { extra }).done;
+    expect(late.err).toMatch(
+      /, but the load average is \d+: this command starts once it is under 5000 \(this machine's max_load\)\. Nothing was run\.\n$/,
+    );
+    one.queue(["option", "max_load", "20000"], {}, extra);
+    await Promise.all([a.done, b.done]);
+    // It ran beside the first, by its own next look.
+    expect(one.lines().slice(0, 2)).toEqual(["start a", "start b"]);
+    expect((await b.done).err).toMatch(
+      new RegExp(
+        String.raw`^Waiting for machine: [^\n]* once it is under ${cores} \(this machine has ${cores} cores\)\.\nmachine is free: running `,
+      ),
+    );
+  });
+
   it("a waiting heavy step runs when the one before it ends, whatever the load", async () => {
     const one = holding("", "Acme");
     const { extra, waits, data } = loaded("load-stays", "10000");
@@ -2831,12 +2861,13 @@ describe("several executors build at once", () => {
       HOME: temp("option-home-"),
       CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "",
       CLAUDE_PLUGIN_OPTION_EXECUTORS: "",
+      CLAUDE_PLUGIN_OPTION_MAX_LOAD: "",
     };
     const option = (args: string[], extra: Record<string, string> = {}) =>
       one.queue(["option", ...args], {}, { ...nothing, ...extra }).trimEnd();
     const given = { CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "3" };
     expect(option([])).toBe(
-      "machine_slots: 1, since nothing sets it\nexecutors: not set, so each project's .claude/workflow.md decides\nsecond_machine: not set, so every heavy command runs here",
+      `machine_slots: 1, since nothing sets it\nexecutors: not set, so each project's .claude/workflow.md decides\nmax_load: ${cores}, the number of cores, since nothing sets it\nsecond_machine: not set, so every heavy command runs here`,
     );
     expect(option(["machine_slots"])).toBe("1");
     expect(option(["executors"])).toBe("0");
@@ -2846,7 +2877,7 @@ describe("several executors build at once", () => {
     expect(option(["machine_slots", "2"], given)).toContain("(machine_slots); before, 3. ");
     expect(option(["machine_slots"], given)).toBe("2");
     expect(option([], given)).toBe(
-      "machine_slots: 2, set by the plans option command (otherwise 3, from the environment variable CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS)\nexecutors: 2, set by the plans option command (otherwise each project's .claude/workflow.md decides)\nsecond_machine: not set, so every heavy command runs here",
+      `machine_slots: 2, set by the plans option command (otherwise 3, from the environment variable CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS)\nexecutors: 2, set by the plans option command (otherwise each project's .claude/workflow.md decides)\nmax_load: ${cores}, the number of cores, since nothing sets it\nsecond_machine: not set, so every heavy command runs here`,
     );
     expect(option(["machine_slots", "--unset"])).toBe(
       "machine_slots is no longer set by the plans option command on this machine. It is now 1, since nothing sets it.",
@@ -2857,7 +2888,35 @@ describe("several executors build at once", () => {
     expect(option([], given)).toContain(
       "machine_slots: 3, from the environment variable CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS\n",
     );
+    const third = (extra: Record<string, string> = {}) => option([], extra).split("\n")[2];
+    const load = { CLAUDE_PLUGIN_OPTION_MAX_LOAD: "24" };
+    const goes = (n: number) =>
+      `While one heavy command (a test run, a build) runs, the next starts only when the load average is under ${n}. In a project, the same goes for the next executor while one is at work. Nothing that is running is stopped.`;
+    expect(option(["max_load"])).toBe(String(cores));
+    expect(third(load)).toBe(
+      "max_load: 24, from the environment variable CLAUDE_PLUGIN_OPTION_MAX_LOAD",
+    );
+    expect(option(["max_load", "20"], given)).toBe(
+      `max_load is now 20; before, it was ${cores}, the number of cores. ${goes(20)}`,
+    );
+    // With one slot the limit moves the executors' starts alone.
+    expect(option(["max_load", "24"])).toBe(
+      "max_load is now 24; before, it was 20. This machine runs one heavy command (a test run, a build) at a time, whatever the load; plans option machine_slots changes that. In a project, while one executor is at work, the next starts only when the load average is under 24. Nothing that is running is stopped.",
+    );
+    expect(option(["max_load"])).toBe("24");
+    expect(third()).toBe(
+      `max_load: 24, set by the plans option command (otherwise ${cores}, the number of cores)`,
+    );
+    const gone = "max_load is no longer set by the plans option command on this machine. It is now";
+    expect(option(["max_load", "--unset"])).toBe(
+      `${gone} ${cores}, the number of cores, since nothing sets it.`,
+    );
+    expect(option(["max_load", "--unset"], load)).toBe(
+      `${gone} 24, from the environment variable CLAUDE_PLUGIN_OPTION_MAX_LOAD.`,
+    );
     for (const args of [
+      ["max_load", "0"],
+      ["max_load", "1.5"],
       ["slots", "2"],
       ["executors", "0"],
       ["executors", "two"],
@@ -2869,7 +2928,7 @@ describe("several executors build at once", () => {
       });
       expect(done.status).toBe(2);
       expect(done.stderr).toContain(
-        "plans option takes machine_slots or executors and a whole number of 1 or more, second_machine and one word (an ssh destination), or any of them and --unset; given nothing, it prints all three.\n",
+        "plans option takes machine_slots, executors or max_load and a whole number of 1 or more, second_machine and one word (an ssh destination), or any of them and --unset; given nothing, it prints all four.\n",
       );
     }
     expect(option(["executors"])).toBe("0");
@@ -3253,6 +3312,45 @@ exec sh -c "$*"
       expect(one.queue(["list"], {}, extra)).not.toContain("Deferred until");
     },
   );
+
+  it("a second executor follows the machine's max_load", { timeout: 60_000 }, () => {
+    const one = pool(
+      "Limit",
+      { "a.md": plan("A", "Change src/a.js."), "b.md": plan("B", "Change src/b.js.") },
+      "executors: 2\n",
+    );
+    const { extra } = loaded("start-limit", "10000");
+    one.queue(["start"], {}, extra);
+    one.building("a.md", one.read()[0].sessionId);
+    one.queue(["option", "max_load", "5000"], {}, extra);
+    expect(one.queue(["start", "plans/b.md"], {}, extra)).toMatch(
+      /(?:^|\n)Deferred until (\d\d:\d\d): the load average is \d+, over this machine's max_load of 5000\. At \1 the executor starts if the load average is under 5000 by then, and is held again if not; plans\/b\.md\./,
+    );
+    expect(one.read()).toHaveLength(1);
+    one.queue(["option", "max_load", "20000"], {}, extra);
+    one.queue(["start", "plans/b.md"], {}, extra);
+    expect(one.read()).toHaveLength(2);
+    // `canStart` alone.
+    const now = new Date(2026, 11, 25, 11, 5).getTime();
+    const start = (load: { settled: number; cores: number; limit?: number }) =>
+      canStart({
+        now,
+        name: "Acme",
+        machine: "lab",
+        elsewhere: ["Acme Executor 1 (lab)"],
+        load,
+      });
+    expect(start({ settled: 22, cores: 16, limit: 24 })).toMatchObject({ start: true });
+    expect(start({ settled: 22, cores: 16, limit: 20 })).toMatchObject({
+      defer: true,
+      why: "the load average is 22, over this machine's max_load of 20. At 11:07 the executor starts if the load average is under 20 by then, and is held again if not",
+    });
+    expect(start({ settled: 15, cores: 16, limit: 8 })).toMatchObject({ defer: true });
+    expect(start({ settled: 22, cores: 16 })).toMatchObject({
+      defer: true,
+      why: "the load average is 22, over this machine's 16 cores. At 11:07 the executor starts if the load average is under 16 by then, and is held again if not",
+    });
+  });
 
   it("a queue's first executor starts whatever the load", { timeout: 60_000 }, () => {
     const one = pool("Lone", { "a.md": plan("A", "Change src/a.js.") }, "executors: 2\n");

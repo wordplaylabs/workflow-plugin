@@ -140,6 +140,7 @@ import {
   kindOf,
   machine,
   machineSlots,
+  maxLoad,
   NUMBER_OPTIONS,
   optionCounts,
   owner,
@@ -3690,8 +3691,8 @@ function windowOver(usage, now = Date.now()) {
 const LOAD_LOOK = 2 * MINUTE;
 
 /** Why the load holds an executor's start until `until`. */
-const loadWhy = ({ settled, cores }, until) =>
-  `the load average is ${Math.round(settled)}, over this machine's ${cores} cores. At ${hhmm(until)} the executor starts if the load average is under ${cores} by then, and is held again if not`;
+const loadWhy = ({ settled, cores, limit = cores }, until) =>
+  `the load average is ${Math.round(settled)}, over this machine's ${limit === cores ? `${cores} cores` : `max_load of ${limit}`}. At ${hhmm(until)} the executor starts if the load average is under ${limit} by then, and is held again if not`;
 
 /**
  * Whether an executor, or with `kind: "planner"` a planner, may start now:
@@ -3948,7 +3949,12 @@ export function canStart({
   if (limitHeld) return { defer: true, until: limitHeld.until, why: limitHeld.why };
   // **An executor past the queue's first waits while the machine is busy**
   // (decisions.md#machine-slot), the owner's word or not.
-  if (kind === "executor" && elsewhere.length && load && load.settled >= load.cores) {
+  if (
+    kind === "executor" &&
+    elsewhere.length &&
+    load &&
+    load.settled >= (load.limit ?? load.cores)
+  ) {
     const until = now + LOAD_LOOK;
     return { defer: true, until, why: loadWhy(load, until), load };
   }
@@ -17476,8 +17482,8 @@ function inBrackets(holders, name = "") {
 }
 
 /** "22: this command starts once it is under 16 (this machine has 16 cores)": what the load holds, and until when. */
-const busyWords = ({ settled, cores }, what) =>
-  `${Math.round(settled)}: ${what} starts once it is under ${cores} (this machine has ${cores} cores)`;
+const busyWords = ({ settled, cores, limit }, what) =>
+  `${Math.round(settled)}: ${what} starts once it is under ${limit} (${limit === cores ? `this machine has ${cores} cores` : "this machine's max_load"})`;
 
 /**
  * `plans`'s line per resource in use or waited for, and the machine's with
@@ -17568,7 +17574,8 @@ function endedLately({ drop = false } = {}) {
 }
 
 /**
- * How busy the machine is, `{ settled, cores }`: busy at `settled >= cores`.
+ * How busy the machine is, `{ settled, cores, limit }`: busy at `settled >=
+ * limit`, the machine's option `max_load`, read anew at each call, else its cores.
  * `slots`, the machine's slots taken; `ahead`, how many commands waiting are
  * counted as started now.
  */
@@ -17583,7 +17590,7 @@ function machineLoad({ slots = holdsNow().get(MACHINE)?.slots || [], ahead = 0 }
     ended: endedLately(),
     now,
   });
-  return { settled, cores };
+  return { settled, cores, limit: maxLoad() || cores };
 }
 
 /**
@@ -17598,7 +17605,7 @@ function heldByLoad(name, { slots = [], place = 0 } = {}) {
   if (name !== MACHINE || slots.length + place === 0) return null;
   if (place < 0 || slots.length + place >= slotsOf(name)) return null;
   const load = machineLoad({ slots, ahead: place });
-  return load.settled >= load.cores ? load : null;
+  return load.settled >= load.limit ? load : null;
 }
 
 /**
@@ -18438,18 +18445,29 @@ function checkCommand() {
 
 /**
  * **`plans option`** (decisions.md#executors-per-machine): reads or changes
- * the machine's two numbers, and its second machine (`secondOption`), with no
+ * the machine's three numbers, and its second machine (`secondOption`), with no
  * chat ended, since every look reads them anew. Its words are typed ones, so a
  * number is a whole number and no more.
  */
 function optionCommand([key, value, ...more]) {
-  const unset = (one) =>
-    one === "machine_slots"
-      ? "since nothing sets it"
-      : "each project's .claude/workflow.md decides";
-  const number = (one) => optionCounts(one)[0]?.n || (one === "machine_slots" ? 1 : 0);
+  const cores = `${availableParallelism()}, the number of cores`;
+  // Each number with nothing set: `n` it, `none` its line, `under` what `--unset` would give back.
+  const unset = {
+    machine_slots: { n: 1, none: "1, since nothing sets it", under: "1, since nothing sets it" },
+    executors: {
+      n: 0,
+      none: "not set, so each project's .claude/workflow.md decides",
+      under: "each project's .claude/workflow.md decides",
+    },
+    max_load: {
+      n: availableParallelism(),
+      none: `${cores}, since nothing sets it`,
+      under: cores,
+    },
+  };
+  const number = (one) => optionCounts(one)[0]?.n || unset[one].n;
   const wrong =
-    "plans option takes machine_slots or executors and a whole number of 1 or more, second_machine and one word (an ssh destination), or any of them and --unset; given nothing, it prints all three.";
+    "plans option takes machine_slots, executors or max_load and a whole number of 1 or more, second_machine and one word (an ssh destination), or any of them and --unset; given nothing, it prints all four.";
   if (key === SECOND_OPTION)
     return more.length || !(value === undefined || value === "--unset" || DESTINATION.test(value))
       ? refuse(wrong)
@@ -18457,10 +18475,9 @@ function optionCommand([key, value, ...more]) {
   if (key === undefined) {
     const numbers = NUMBER_OPTIONS.map((one) => {
       const [first, second] = optionCounts(one);
-      const slots = one === "machine_slots";
-      if (!first) return slots ? `${one}: 1, ${unset(one)}` : `${one}: not set, so ${unset(one)}`;
+      if (!first) return `${one}: ${unset[one].none}`;
       // Under a number of the command's own, what `--unset` gives back.
-      const under = second ? `${second.n}, ${second.from}` : `${slots ? "1, " : ""}${unset(one)}`;
+      const under = second ? `${second.n}, ${second.from}` : unset[one].under;
       const own = first.from.startsWith("set by");
       return `${one}: ${first.n}, ${first.from}${own ? ` (otherwise ${under})` : ""}`;
     });
@@ -18483,10 +18500,20 @@ function optionCommand([key, value, ...more]) {
     const [first] = optionCounts(key);
     const now = first
       ? `It is now ${first.n}, ${first.from}.`
-      : key === "machine_slots"
-        ? `It is now 1, ${unset(key)}.`
-        : "Each project's .claude/workflow.md now decides how many executors its queue runs.";
+      : key === "executors"
+        ? "Each project's .claude/workflow.md now decides how many executors its queue runs."
+        : `It is now ${unset[key].none}.`;
     return `${key} is no longer set by the plans option command on this machine. ${now}`;
+  }
+  if (key === "max_load") {
+    const [was] = optionCounts(key);
+    setOption(key, Number(value));
+    // One slot holds the next command whatever the load, so the limit is the executors' alone.
+    const goes =
+      machineSlots() > 1
+        ? `While one heavy command (a test run, a build) runs, the next starts only when the load average is under ${value}. In a project, the same goes for the next executor while one is at work.`
+        : `This machine runs one heavy command (a test run, a build) at a time, whatever the load; plans option machine_slots changes that. In a project, while one executor is at work, the next starts only when the load average is under ${value}.`;
+    return `max_load is now ${value}; before, it was ${was ? was.n : cores}. ${goes} Nothing that is running is stopped.`;
   }
   const before = number(key) || "each project's .claude/workflow.md decided";
   setOption(key, Number(value));
@@ -18859,7 +18886,7 @@ const COMMANDS = [
   {
     word: "option",
     usage:
-      "plans option [machine_slots|executors|second_machine [<value> | --unset]]   read or change how many test runs and builds, and how many executors, run at once on this machine, and the second machine for heavy commands; a change takes effect at once",
+      "plans option [machine_slots|executors|max_load|second_machine [<value> | --unset]]   read or change how many test runs and builds, and how many executors, run at once on this machine, the load average at which it counts as busy, and the second machine for heavy commands; a change takes effect at once",
     run: optionCommand,
   },
   {

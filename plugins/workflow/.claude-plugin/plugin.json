@@ -33,13 +33,19 @@
     "executors": {
       "type": "number",
       "title": "Executors on this machine",
-      "description": "The most executors each project's queue runs at once on this machine: the queue runs the smaller of this and the project file's executors. Unset, the project file's. While an executor of a project's queue is running, a second one of that queue starts only when the load average is under the number of cores this machine has, and so does each one after it.",
+      "description": "The most executors each project's queue runs at once on this machine: the queue runs the smaller of this and the project file's executors. Unset, the project file's. While an executor of a project's queue is running, a second one of that queue starts only when the load average is under this machine's max_load (unset, the number of cores it has), and so does each one after it.",
       "min": 1
     },
     "machine_slots": {
       "type": "number",
       "title": "How many test runs and builds run at once on this machine",
-      "description": "The largest number of heavy commands (a test run, a build, a browser run) that run at once on this machine, all its projects counted together. A command is counted, and waits for its turn, when \"plans hold machine --\" is written in front of that command in the project's .claude/workflow.md. With no number set here, only one such command runs at a time on this machine. With a number above one set here, a second command starts only when the load average is under the number of cores this machine has, and so does each one after it.",
+      "description": "The largest number of heavy commands (a test run, a build, a browser run) that run at once on this machine, all its projects counted together. A command is counted, and waits for its turn, when \"plans hold machine --\" is written in front of that command in the project's .claude/workflow.md. With no number set here, only one such command runs at a time on this machine. With a number above one set here, a second command starts only when the load average is under this machine's max_load (unset, the number of cores it has), and so does each one after it.",
+      "min": 1
+    },
+    "max_load": {
+      "type": "number",
+      "title": "The load average at which this machine counts as busy",
+      "description": "When machine_slots is above one and a heavy command (a test run, a build, a browser run) is running, the next starts only when the load average is under this number, max_load. In a project, the same goes for the next executor while one is at work. With no number set here, it is the number of cores this machine has.",
       "min": 1
     },
     "second_machine": {

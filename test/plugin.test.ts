@@ -39,6 +39,7 @@ import {
   defaultBranch,
   executorsCap,
   machineSlots,
+  maxLoad,
   setOption,
   readFrontmatter,
   ignoreQueueFiles,
@@ -484,6 +485,7 @@ describe("the plugin's queue in any project", () => {
     for (const [key, read] of [
       ["machine_slots", machineSlots],
       ["executors", executorsCap],
+      ["max_load", maxLoad],
     ] as const) {
       const data = dir("options-");
       writeFileSync(
@@ -505,6 +507,8 @@ describe("the plugin's queue in any project", () => {
       expect(read(env, settings)).toBe(3);
       expect(read({ WORKFLOW_DATA: data }, settings)).toBe(4);
     }
+    // None set: 0, and the machine's cores are the limit.
+    expect(maxLoad({ WORKFLOW_DATA: dir("options-") }, `${settings}.none`)).toBe(0);
   });
 
   it("reads the machine's slots from the option, then the settings, else one", () => {
@@ -529,7 +533,7 @@ describe("the plugin's queue in any project", () => {
     ).toBe(2);
   });
 
-  it("the manifest asks for the owner, the machine, its two limits and its second machine", () => {
+  it("the manifest asks for the owner, the machine, its three limits and its second machine", () => {
     const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
     const read = (path: string) => readFileSync(join(plugin, path), "utf8");
     const manifest = JSON.parse(read(".claude-plugin/plugin.json"));
@@ -538,12 +542,15 @@ describe("the plugin's queue in any project", () => {
       "machine",
       "executors",
       "machine_slots",
+      "max_load",
       "second_machine",
     ]);
     expect(manifest.userConfig.second_machine.type).toBe("string");
     expect(manifest.userConfig.executors.type).toBe("number");
     expect(manifest.userConfig.machine_slots.type).toBe("number");
     expect(manifest.userConfig.machine_slots.min).toBe(1);
+    expect(manifest.userConfig.max_load.type).toBe("number");
+    expect(manifest.userConfig.max_load.min).toBe(1);
   });
 
   /** `plan-queue.mjs` run in a project of the front matter given, no option of this machine's read. */
@@ -575,7 +582,7 @@ describe("the plugin's queue in any project", () => {
     const answer = (line: string) => writeFileSync(ssh, `#!/bin/sh\n${line}\n`, { mode: 0o755 });
     const option = (args: string[], extra: Record<string, string> = {}) =>
       run(["option", ...args], { WORKFLOW_SSH: ssh, ...extra });
-    const line = () => option([]).stdout.trim().split("\n")[2];
+    const line = () => option([]).stdout.trim().split("\n")[3];
     expect(line()).toBe("second_machine: not set, so every heavy command runs here");
     expect(option(["second_machine"]).stdout).toBe("");
     answer(`echo "$@" > '${join(root, "args")}'`);
@@ -600,7 +607,7 @@ describe("the plugin's queue in any project", () => {
       const { status, stderr } = option(args);
       expect(status).toBe(2);
       expect(stderr).toContain(
-        "plans option takes machine_slots or executors and a whole number of 1 or more, second_machine and one word (an ssh destination), or any of them and --unset; given nothing, it prints all three.\n",
+        "plans option takes machine_slots, executors or max_load and a whole number of 1 or more, second_machine and one word (an ssh destination), or any of them and --unset; given nothing, it prints all four.\n",
       );
     }
     expect(option(["second_machine"]).stdout).toBe("lab\n");

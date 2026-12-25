@@ -181,7 +181,7 @@ const optionsFile = (env, settings) =>
   join(data(env), `options.${machine(env, settings).name}.json`);
 
 /** The numbers `plans option` reads and sets. */
-export const NUMBER_OPTIONS = ["machine_slots", "executors"];
+export const NUMBER_OPTIONS = ["machine_slots", "executors", "max_load"];
 
 /** An option's values, `{ value, from }`, first that wins: the one `plans option` set, then `optionRead`'s. */
 const optionWays = (key, env, settings) => [
@@ -253,6 +253,15 @@ export function executorsCap(env = process.env, settings = USER_SETTINGS) {
  */
 export function machineSlots(env = process.env, settings = USER_SETTINGS) {
   return countOption("machine_slots", env, settings) || 1;
+}
+
+/**
+ * **The load at which this machine counts as busy**, by the plugin's
+ * `max_load` option (`optionCounts`), else 0, and the limit is the machine's
+ * cores (decisions.md#machine-slot).
+ */
+export function maxLoad(env = process.env, settings = USER_SETTINGS) {
+  return countOption("max_load", env, settings);
 }
 
 /** This plugin's name, its agents' prefix (`workflow:executor`), from its manifest beside `scripts/`. */

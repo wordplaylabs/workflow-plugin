@@ -91,7 +91,7 @@ export type StartDecision = {
   held?: boolean;
   why?: string;
   /** The machine's load, when that is what defers the start. */
-  load?: { settled: number; cores: number };
+  load?: { settled: number; cores: number; limit?: number };
   replace?: (Session & { why: string })[];
 };
 
@@ -542,7 +542,7 @@ export function canStart(facts: {
   /** The names of the queue's other executors at work. */
   elsewhere?: string[];
   /** The machine's load, null where it holds no start. */
-  load?: { settled: number; cores: number } | null;
+  load?: { settled: number; cores: number; limit?: number } | null;
   alive?: (pid?: number | null) => boolean;
   log?: { at: number; name: string }[];
   progressAt?: number;

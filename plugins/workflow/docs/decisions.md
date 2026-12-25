@@ -922,7 +922,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   raise, since the project file's number is what its owner judged the
   project can take at once. `plans` says the cap on its executors line,
   so a machine running fewer than the file says is never read as a
-  queue stuck. `plans option` changes either of the machine's numbers
+  queue stuck. `plans option` changes any of the machine's numbers
   with no restart, read before the environment, which a running chat
   cannot change, as GitLab Runner reads `concurrent` again when its file
   changes.
@@ -1341,10 +1341,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
 - `machine-slot` **A resource named `machine` is shared by every queue
   on the machine and has one slot, or at most as many as the machine's
   plugin option `machine_slots` gives; past the first, a command starts
-  only while the load is under the cores, and so does a queue's
+  only while the load is under the machine's option `max_load`, or under
+  the cores when none is set, and so does a queue's
   executor; `plans` says the load over twice the cores, and `plans
   times` measures a build from its Building line to its push.** (Javi, 3
-  December, and the option, 10 December, and the load, 25 December) He
+  December, and the option, 10 December, and the load and its limit, 25 December) He
   asked
   why simple fixes were not done. On a machine of four cores, one
   project's four executors and another's two ran tests, builds and
@@ -1366,7 +1367,14 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   added for each command it does not show yet and taken off for each
   just ended, as Bazel's load scheduling adds what it has just started;
   three that ask together on a quiet machine all start. Memory is not
-  read. The plugin's own tests had left
+  read. The limit is the machine's to give, as make's and Ninja's `-l`
+  and GNU parallel's `--load` take theirs from the person; unset it is
+  the cores, GNU parallel's `100%`. On a desktop of sixteen threads whose
+  load stood at 29 to 37, three test runs behind a limit fixed at the
+  cores went one after the other in 23.6 minutes, against 9.5 begun
+  together, where one of the three failed.
+  (https://www.gnu.org/s/make/manual/html_node/Parallel.html)
+  The plugin's own tests had left
   683 git fsmonitor daemons, one per temporary repository, the person's
   settings turning `core.fsmonitor` on; git's own test of it stops the
   daemon before deleting a repository, and the tests now turn it off. A

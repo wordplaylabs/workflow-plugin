@@ -403,7 +403,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   gone; now no worker's final message is written for him. His words in a
   worker's chat, every one of them, are passed on as `From <owner>:`. It
   replaced a rule by which a built plan was sent only when it had items
-  or a decision taken, as `Follow-ups ready: <path>.`
+  or a decision taken, as `Follow-ups ready: <path>.` Since 25 December
+  the tool hook refuses a report sent to any other chat and gives the
+  open one's address: in 14 days on one machine 71 of 354 `Built:`
+  messages were sent without asking `plans start` which chat is open, and
+  one reached an older chat (plans/reports-go-to-the-open-chat.md).
 - `asked-only-when-costly` **The assistant and a planner take by its
   recommended option any decision a short plan could undo, and ask the
   owner only what is costly to undo or his alone; what is taken is

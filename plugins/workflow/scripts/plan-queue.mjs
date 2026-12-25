@@ -3116,6 +3116,23 @@ const QUESTION_FOR = /^Question for [^:\n]+: (plans\/[^\s]+?\.md)\.\s*(?:\n|$)/;
  */
 const PLANNED = /^Planned: (plans\/\S+?\.md)\.(?:\s|$)/;
 
+/**
+ * A worker's report, for the open assistant chat alone, by its first line
+ * (decisions.md#handed-to-the-assistant): a built plan, a planned one, a
+ * question for the owner, the owner's words passed on.
+ */
+const REPORT = /^(?:(?:Built|Planned|Question for [^:\n]+): plans\/|From [^:\n]+: said in\b)/;
+
+/**
+ * How long the list of chats has to answer for a report: under the tool
+ * hook's own read (`HOOK_READ`), since a hook killed at its five seconds lets
+ * the message go and notes nothing for it.
+ */
+const REPORT_READ = 2000;
+
+/** An executor's decision to check, which goes to a planner or to the assistant chat. */
+const TO_CHECK = /^Decision to check: plans\//;
+
 /** When a plan's window opened: its question, or before any, when the plan was written. */
 function windowOpened(state, plan) {
   return state?.asked?.[plan.path] || plan.mtime || 0;
@@ -11724,6 +11741,42 @@ function besideWords(plan, { path: other, files }) {
   return `${plan} and ${other} both change ${files[0]}${more}, and neither waits for the other: they are built at the same time and the second to land merges the file. Read what ${other} does there. If ${plan} changes what ${other} changes (the same function, rule or string, or something ${other} moves, renames or deletes), name ${other} in ${plan}'s header paragraph as a plan it rests on, so it waits and is built on top of it; if not, change nothing.`;
 }
 
+/**
+ * **A worker's report reaches the open assistant chat**
+ * (decisions.md#handed-to-the-assistant): of a `SendMessage` call's input,
+ * `refusal`, the words that refuse a report sent to any other chat, with the
+ * open one's address, or ""; and `reaches`, whether it is a report sent to the
+ * open chat, by its address or by a name no other chat has. The list of chats
+ * is read for a report only; with none open, no address for it or the list
+ * unread, nothing is refused, and with the list unread a report to a socket,
+ * or to a name the queue gave no worker, counts as reaching the open chat.
+ */
+function reportSent(toolInput) {
+  const sent = { refusal: "", reaches: false };
+  try {
+    const to = String(toolInput?.to || "").trim();
+    const message = String(toolInput?.message || "").trimStart();
+    // The name alone, without the `[ref]` ListAgents prints after it.
+    const bare = to.replace(/ \[[^\]]*\]$/, "");
+    // A project's own name may hold the word, and so its planners' names.
+    const toAssistant = /\bAssistant\b/.test(to) && parseName(bare)?.kind !== "planner";
+    if (!REPORT.test(message) && !(TO_CHECK.test(message) && toAssistant)) return sent;
+    const live = liveSessions({ timeout: REPORT_READ, tries: 1 });
+    if (!live) return { ...sent, reaches: REPORT.test(message) && !parseName(bare) };
+    const chat = assistantChat(live);
+    if (!chat?.address) return sent;
+    const named = [to, bare].includes(chat.row.name);
+    if (to === chat.address || (named && nameAlone(chat.row, liveAll || live)))
+      return { ...sent, reaches: true };
+    return {
+      ...sent,
+      refusal: `Not sent: ${chatWords(chat.row)} is the open assistant chat. Send this message to ${chat.address}.`,
+    };
+  } catch {
+    return sent;
+  }
+}
+
 function plannerHook(mode, input, sessionId, statePath) {
   // **A decided plan stops asking**: the write that gives it a "Decided"
   // covering every decision takes it out of the asking deferral, so `plans`
@@ -11756,10 +11809,21 @@ function plannerHook(mode, input, sessionId, statePath) {
     // window's end, so an unanswered plan is built with nobody watching. The
     // message goes ahead.
     if (input.tool_name === "SendMessage") {
+      // A refused message is not sent, so nothing is noted for it.
+      const { refusal, reaches } = reportSent(input.tool_input);
+      if (refusal) {
+        deny(refusal);
+        return;
+      }
+      // Read again: another call's hook may have written it while the list was read.
+      state = readState(sessionId);
+      state = { ...state, plans: state.plans || [] };
+      // The open chat's address, or a name Paseo gave it, holds no "Assistant".
       const to = String(input.tool_input?.to || "");
-      const message = / Assistant\b/.test(` ${to}`)
-        ? String(input.tool_input?.message || "").trimStart()
-        : "";
+      const message =
+        reaches || / Assistant\b/.test(` ${to}`)
+          ? String(input.tool_input?.message || "").trimStart()
+          : "";
       // **The hand-off's last act ends the work in hand**
       // (decisions.md#in-hand-until-handed-on).
       const planned = PLANNED.exec(message)?.[1];
@@ -13553,9 +13617,13 @@ function hook(mode, input) {
     return;
   }
   if (!executor) return;
-  // A message reaches the tool hook for the planner's question; an
-  // executor's is let through.
-  if (mode === "tool" && input.tool_name === "SendMessage") return;
+  // An executor's message is let through, retired or not, but for a report
+  // sent to another chat than the open one.
+  if (mode === "tool" && input.tool_name === "SendMessage") {
+    const { refusal } = reportSent(input.tool_input);
+    if (refusal) deny(refusal);
+    return;
+  }
   if (mode === "wrote") {
     // **The Building line takes the plan from its planner**: a retired
     // planner whose plan this is has its chat stopped. Anything else
@@ -15451,12 +15519,17 @@ export function assistantChat(
 export function addressOf(row, all, socks = process.env.WORKFLOW_SOCKS || "/tmp/cc-socks") {
   const sock = join(socks, `${row.pid}.sock`);
   if (existsSync(sock)) return `uds:${sock}`;
-  // A stopped row stays listed for weeks and takes no message, so it does not
-  // share the name.
-  const alone =
-    (all || []).filter((one) => one.name === row.name && statusOf(one) !== "not running").length ===
-    1;
-  return alone ? row.name : "";
+  return nameAlone(row, all) ? row.name : "";
+}
+
+/**
+ * Whether no other chat with a process on the machine (`all`) has a row's
+ * name. A stopped row stays listed for weeks and takes no message, so it does
+ * not share the name.
+ */
+function nameAlone(row, all) {
+  const running = (one) => one.name === row.name && statusOf(one) !== "not running";
+  return (all || []).filter(running).length === 1;
 }
 
 /**

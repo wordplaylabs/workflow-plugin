@@ -26,6 +26,10 @@ path your agent file gives; the project file is the project's
 | on GitHub, an issue's or a pull request's title and body, or a comment that answers nobody's, such as a review, any of them on a page a second person reads (one other than the owner that the project file's **People** heading gives a login, on that page, by "A text posted on GitHub") | its open copy (what a person sees without opening anything), by "A text posted on GitHub" | the files the project file's paragraph on cold reading names for a text on GitHub, else those it names as context for all its docs alike, else none; then, for a comment, the page it goes on (the issue or pull request, with the comments it answers), by "A text posted on GitHub" | three, on `fable`, `opus` and `sonnet`: two rounds at most when the whole open copy is read, one round when only passages of it are (its new lines, by "A body written again") |
 | on GitHub, any other text: such a title and body or comment that no second person reads, a comment that answers a person, or lines added to the issue of rare cases (the standing issue titled "Rare cases the reviews left for later") | the same | the same | one, on `sonnet`, once |
 
+A plan or a short plan that makes a person's act lose something for good
+is checked by the first paragraph of "The strings a person sees" before
+it is read, even when it adds or changes no string.
+
 Nothing else is context: not the chat, not the code, not a file the
 text names outside its header, and not the handbook. A reader judges
 the writing and need not know how the agents work, so the handbook is
@@ -77,6 +81,13 @@ word or a name that another line of the doc explains is refused: whoever
 works by the doc has all of it.
 
 ## The strings a person sees
+
+A plan or a short plan that makes a person's act lose something for
+good, a new act or one already there, checks the strings shown at that
+act's last step, in every place the act can be done, even when it
+changes none of them. For each place where none tells of the loss, add
+the warning, shown at that step, to the plan's "The words" table. In the
+same table, change any of those strings that says the act can be undone.
 
 When the "The words" table of a plan or a short plan adds or changes a
 string a person sees, cut those strings in the table by the first of the

@@ -124,11 +124,14 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   (`string-rests-on-source`). A loss that cannot be undone, told before
   the act, stays whether or not a rule requires it, and a string shown
   at the last step before such an act must tell of the loss, since a
-  person who confirms a deletion must be told that it is permanent (the
-  assistant for Javi, 25 December). Its readers know its place by name
-  alone and not what the person just did, so a flag the page or that act
-  answers is refused. It replaced three readers for every text, in
-  rounds until no two shared a flag, and one for a short plan.
+  person who confirms a deletion must be told that it is permanent; so a
+  plan that makes a person's act lose something for good checks for that
+  warning, and adds it where it is missing, even when it changes no
+  string (the assistant for Javi, 25 December). Its readers know its
+  place by name alone and not what the person just did, so a flag the
+  page or that act answers is refused. It replaced three readers for
+  every text, in rounds until no two shared a flag, and one for a short
+  plan.
 - `agent-file-is-instructions` **An agent file is the agent's
   instructions, each rule once, short, with the why in this catalogue;
   a start prompt names the work.** (Javi, 6 November) Anthropic's Claude

@@ -17,7 +17,7 @@ import {
 import { homedir, hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { publicKeyOf } from "./messages.mjs";
+import { keyPair, publicKeyOf } from "./messages.mjs";
 import { data, readJson, update } from "./store.mjs";
 
 export const PROJECT_FILE = join(".claude", "workflow.md");
@@ -29,9 +29,9 @@ export const PROJECT_FILE = join(".claude", "workflow.md");
  */
 export const LOCAL_FILE = join(".claude", "workflow.local.md");
 /** The keys only the private file takes. */
-export const LOCAL_ONLY = ["projects", "senders", "assistant"];
-/** Those of `LOCAL_ONLY` the project file once took, so one left there is named. */
-const MOVED = ["projects", "senders"];
+export const LOCAL_ONLY = ["projects", "senders", "machines", "assistant"];
+/** Those of `LOCAL_ONLY` that name another project or machine, so one in the project file is named: it once took the first two. */
+const MOVED = ["projects", "senders", "machines"];
 /** The keys either file takes, the private file's whole value used when it has the key. */
 export const LOCAL_TOO = ["timezone", "executors", "reuse", "daily", "mcp"];
 
@@ -181,6 +181,49 @@ export function machine(env = process.env, settings = USER_SETTINGS) {
  */
 const optionsFile = (env, settings) =>
   join(data(env), `options.${machine(env, settings).name}.json`);
+
+/**
+ * **The machine's own key and the projects it names**
+ * (decisions.md#machine-approved-once), in the data folder by the machine's
+ * label, as `plans option`'s numbers are: `machine.<label>.pem`, the private
+ * key, and `machine.<label>.json`, `{ "<name>": { key, address } }`.
+ */
+const machineFile = (kind, env, settings) =>
+  join(data(env), `machine.${machine(env, settings).name}.${kind}`);
+
+/** This machine's key pair, made at its first use. */
+export const machineKey = (env = process.env, settings = USER_SETTINGS) =>
+  keyPair(machineFile("pem", env, settings));
+
+/** An address a message is posted to: one word that begins `http://` or `https://`. */
+const isAddress = (at) => /^https?:\/\/\S+$/.test(at);
+
+/** Whether a project can be named for the machine: a name the private file reads, a key that loads and an address. */
+export const machineLinkFits = (name, { key, address } = {}) =>
+  /^[\w:][\w:-]*$/.test(name ?? "") && Boolean(publicKeyOf(key)) && isAddress(address ?? "");
+
+/**
+ * The projects every project on this machine sends to and takes messages
+ * from, `[{ name, key, address }]`, an entry that does not fit left out.
+ */
+export function machineLinks(env = process.env, settings = USER_SETTINGS) {
+  return Object.entries(readJson(machineFile("json", env, settings)) || {})
+    .filter(([name, link]) => machineLinkFits(name, link ?? {}))
+    .map(([name, { key, address }]) => ({ name, key, address }));
+}
+
+/** Names a project for the machine, or with `link` null no longer names it. */
+export function setMachineLink(name, link, env = process.env, settings = USER_SETTINGS) {
+  update(
+    machineFile("json", env, settings),
+    (was) => {
+      const { [name]: _was, ...rest } = was || {};
+      const next = link ? { ...rest, [name]: link } : rest;
+      return Object.keys(next).length ? next : null;
+    },
+    { force: true },
+  );
+}
 
 /** The numbers `plans option` reads and sets. */
 export const NUMBER_OPTIONS = ["machine_slots", "executors", "max_load"];
@@ -546,7 +589,7 @@ export function checkoutOf(dir) {
 
 /**
  * `{ name, branch, run, land, ui, sensitive, catalogue, inherits, tools, mcp, deny, executors, capped,
- * resources, second, written, local, assistant, projects, senders, form, reuse, daily, trial, timezone, labels, reports, reviews, body, pullRequests, people, found }` for the project
+ * resources, second, written, local, assistant, projects, senders, machines, form, reuse, daily, trial, timezone, labels, reports, reviews, body, pullRequests, people, found }` for the project
  * at `root`: the name defaults to the directory's, the branch to the
  * remote's default (else main; `plans init` writes the branch checked out
  * in a repository with no remote), `run`, `ui` and `catalogue` to none, `land` to
@@ -558,7 +601,10 @@ export function checkoutOf(dir) {
  * logins in backticks under the body's `## People`, by `peopleOf`).
  *
  * `assistant` ("paseo" when Paseo runs the assistant chat, else ""),
- * `projects` and `senders` are the private file's alone, and each key of
+ * `projects`, `senders` and `machines` are the private file's alone, but that
+ * the projects this machine names are added to the first two
+ * (decisions.md#machine-approved-once), `machine: true` on such a one of
+ * `projects`, where the file has no line of its own for the name; and each key of
  * `LOCAL_TOO` is the private file's whole value when the key is written
  * there (decisions.md#private-project-file). `local` says what came of it:
  * `found`, the file is there; `bare`, its text has no frontmatter;
@@ -593,6 +639,14 @@ export function project(root) {
     LOCAL_TOO.map((key) => [key, uses.includes(key) ? mine[key] : front[key]]),
   );
   const cap = executorsCap();
+  const name = typeof front.name === "string" && front.name ? front.name : basename(root);
+  // The projects this machine names, but this one, under a key of the private
+  // file that has no line for them: a line by hand wins, even a wrong one.
+  const links = machineLinks().filter((one) => one.name !== name);
+  const linksBeside = (written) => {
+    const byHand = new Set(mapValues(written).map(([one]) => one));
+    return links.filter((one) => !byHand.has(one.name));
+  };
   // A map where a list belongs is no list.
   const list = (value) =>
     Array.isArray(value) ? value : typeof value === "string" && value ? [value] : [];
@@ -601,7 +655,7 @@ export function project(root) {
   let branch = typeof front.branch === "string" && front.branch ? front.branch : null;
   const body = text.replace(/^---\n[\s\S]*?\n---\n?/, "");
   return {
-    name: typeof front.name === "string" && front.name ? front.name : basename(root),
+    name,
     get branch() {
       branch ??= defaultBranch(root);
       return branch;
@@ -644,6 +698,7 @@ export function project(root) {
       assistant: mine.assistant,
       projects: mine.projects,
       senders: mine.senders,
+      machines: mine.machines,
       unread,
     },
     local: {
@@ -692,8 +747,22 @@ export function project(root) {
     assistant: mine.assistant === "paseo" ? "paseo" : "",
     // Where each sibling project's queue takes a message, and whose messages
     // this project's listener takes (decisions.md#sibling-projects).
-    projects: projectsOf(mine.projects),
-    senders: sendersOf(mine.senders),
+    projects: [
+      ...projectsOf(mine.projects),
+      ...linksBeside(mine.projects).map((one) => ({
+        name: one.name,
+        at: one.address,
+        kind: "address",
+        machine: true,
+      })),
+    ],
+    senders: Object.assign(
+      sendersOf(mine.senders),
+      Object.fromEntries(linksBeside(mine.senders).map((one) => [one.name, one.key])),
+    ),
+    // The machines whose every project this one takes messages from and sends
+    // to (decisions.md#machine-approved-once).
+    machines: machinesOf(mine.machines),
     // The reviews before a push: all four in the full form, the result
     // review where a plan asks for it, none in the compact form, unless the
     // project names its own (decisions.md#result-review).
@@ -978,8 +1047,24 @@ export function sendersOf(value) {
   return out;
 }
 
-/** What `plans check` says of the two keys (decisions.md#sibling-projects). */
-export function siblingFaults(projects, senders) {
+/**
+ * The `machines` key as `[{ name, key, address }]`, in the file's order
+ * (decisions.md#machine-approved-once): a machine's public key and the
+ * address of its webhook, as `plans machine` prints the line there. Any other
+ * value is left out, and `plans check` says it.
+ */
+export function machinesOf(value) {
+  return mapValues(value).flatMap(([name, line]) => {
+    const [key, address, ...more] = line.split(/\s+/);
+    return !more.length && publicKeyOf(key) && isAddress(address ?? "")
+      ? [{ name, key, address }]
+      : [];
+  });
+}
+
+/** What `plans check` says of the three keys (decisions.md#sibling-projects, #machine-approved-once). */
+export function siblingFaults(projects, senders, machines) {
+  const listed = new Set(machinesOf(machines).map((one) => one.name));
   const kept = new Set(projectsOf(projects).map((one) => one.name));
   const keys = sendersOf(senders);
   return [
@@ -994,6 +1079,12 @@ export function siblingFaults(projects, senders) {
       .map(
         ([name]) =>
           `senders: ${name}'s value is not a public key in the form plans send --key prints.`,
+      ),
+    ...mapValues(machines)
+      .filter(([name]) => !listed.has(name))
+      .map(
+        ([name]) =>
+          `machines: ${name}'s value is not a machine's public key followed by the address of its webhook, as plans machine prints the line.`,
       ),
   ];
 }
@@ -1034,7 +1125,7 @@ branch: ${defaultBranch(root, { checkedOut: true })}
 #   prompt: /read-report
 #   paths:
 #     - "runs/**/report.md"
-# projects and senders (plans send) are one person's setup: they go in .claude/workflow.local.md, which git ignores, and timezone, executors, reuse, daily and mcp may go there too
+# projects, senders and machines (plans send, plans machine) are one person's setup: they go in .claude/workflow.local.md, which git ignores, and timezone, executors, reuse, daily and mcp may go there too
 # reviews:               the reviews before a push, any of plan, code-review, codex, result or a plugin skill. With no reviews key: plan, code-review, codex and result; the result review runs only where the plan asks for it by a line beginning "Result review:", and of the other three a small build runs the plan review alone
 #   - code-review
 # sensitive:             path globs where a change of any size gets every review, such as a schema or the code that reads or writes people's data
@@ -1130,11 +1221,13 @@ export const QUEUE_IGNORES = [
   ".claude/workflow.local.md",
   // The messages between projects (decisions.md#another-projects-chat):
   // those waiting to be handed over and their timer, this project's private
-  // key, the messages taken and which of them the assistant chat was told.
+  // key, the messages taken, which of them the assistant chat was told, and
+  // the machine each project was last heard from.
   ".claude/outbox/",
   ".claude/outbox-timer.json",
   ".claude/message-key.pem",
   ".claude/inbox-told.json",
+  ".claude/message-routes.*",
   "plans/inbox/",
 ];
 

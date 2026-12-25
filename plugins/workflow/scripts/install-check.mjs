@@ -30,6 +30,7 @@ export const FILES = [
   "docs/github.md",
   "docs/handing-on.md",
   "docs/landing.md",
+  "docs/linking.md",
   "docs/push.md",
   "docs/workflow.md",
   "hooks/hooks.json",

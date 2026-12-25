@@ -232,6 +232,7 @@ catalogue: docs/patterns
       ".claude/outbox-timer.json",
       ".claude/message-key.pem",
       ".claude/inbox-told.json",
+      ".claude/message-routes.*",
       "plans/inbox/",
     ]);
     // The names plan-queue.mjs writes there: its literal files and one per kind.
@@ -275,7 +276,7 @@ catalogue: docs/patterns
     gitIn(root)("init", "-q");
     writeFileSync(join(root, ".gitignore"), ".claude/executor.*\n.claude/planner.*\n");
     expect(ignoreQueueFiles(root)).toBe(
-      "Added .claude/asking.*, .claude/handed.*, .claude/assistant.*, .claude/worktrees/, .claude/app-token.*, .claude/github-*, .claude/webhook.*, .claude/refreshes.*, .claude/handover.*, .claude/tokens.*, .claude/builds.*, .claude/follows.*, .claude/prompts.*, .claude/twins.*, .claude/settings.local.json, .claude/settings.executor.json, .claude/settings.planner.json, .claude/settings.assistant.json, .claude/settings.maker.json, .claude/workflow.local.md, .claude/outbox/, .claude/outbox-timer.json, .claude/message-key.pem, .claude/inbox-told.json, plans/inbox/ to .git/info/exclude.",
+      "Added .claude/asking.*, .claude/handed.*, .claude/assistant.*, .claude/worktrees/, .claude/app-token.*, .claude/github-*, .claude/webhook.*, .claude/refreshes.*, .claude/handover.*, .claude/tokens.*, .claude/builds.*, .claude/follows.*, .claude/prompts.*, .claude/twins.*, .claude/settings.local.json, .claude/settings.executor.json, .claude/settings.planner.json, .claude/settings.assistant.json, .claude/settings.maker.json, .claude/workflow.local.md, .claude/outbox/, .claude/outbox-timer.json, .claude/message-key.pem, .claude/inbox-told.json, .claude/message-routes.*, plans/inbox/ to .git/info/exclude.",
     );
     expect(ignoreQueueFiles(root)).toBe("");
     writeFileSync(join(root, ".gitignore"), "!.claude/**\n");
@@ -294,7 +295,7 @@ catalogue: docs/patterns
     writeFileSync(join(root, ".gitignore"), ".claude/worktrees\n");
     init(root);
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(
-      ".claude/worktrees\n.claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/prompts.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n.claude/workflow.local.md\n.claude/outbox/\n.claude/outbox-timer.json\n.claude/message-key.pem\n.claude/inbox-told.json\nplans/inbox/\n",
+      ".claude/worktrees\n.claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/prompts.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n.claude/workflow.local.md\n.claude/outbox/\n.claude/outbox-timer.json\n.claude/message-key.pem\n.claude/inbox-told.json\n.claude/message-routes.*\nplans/inbox/\n",
     );
   });
 
@@ -319,7 +320,7 @@ catalogue: docs/patterns
     expect(project(root).found).toBe(true);
     expect(init(root)).toBe(".claude/workflow.md exists already; edit it instead.");
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(
-      ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/prompts.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n.claude/workflow.local.md\n.claude/outbox/\n.claude/outbox-timer.json\n.claude/message-key.pem\n.claude/inbox-told.json\nplans/inbox/\n",
+      ".claude/executor.*\n.claude/planner.*\n.claude/asking.*\n.claude/handed.*\n.claude/assistant.*\n.claude/worktrees/\n.claude/app-token.*\n.claude/github-*\n.claude/webhook.*\n.claude/refreshes.*\n.claude/handover.*\n.claude/tokens.*\n.claude/builds.*\n.claude/follows.*\n.claude/prompts.*\n.claude/twins.*\n.claude/settings.local.json\n.claude/settings.executor.json\n.claude/settings.planner.json\n.claude/settings.assistant.json\n.claude/settings.maker.json\n.claude/workflow.local.md\n.claude/outbox/\n.claude/outbox-timer.json\n.claude/message-key.pem\n.claude/inbox-told.json\n.claude/message-routes.*\nplans/inbox/\n",
     );
     expect(text).toContain(
       "# deny:                  MCP tools an agent here may never call, by agent (regular expressions)",
@@ -1251,6 +1252,7 @@ describe("the handbook holds every rule the plugin cites", () => {
       ...[
         ["push.md", "executor.md"],
         ["handing-on.md", "assistant.md"],
+        ["linking.md", "assistant.md"],
         ["after-a-build.md", "assistant.md"],
       ].map(([step, agent]) => {
         const text = readFileSync(join(plugin, "docs", step), "utf8");
@@ -3142,7 +3144,7 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
   const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
   const read = (path: string) => readFileSync(join(plugin, path), "utf8");
 
-  it("holds landing.md, description.md, github.md, github-writing.md, handing-on.md, after-a-build.md, push.md and the skills' files to thirty thousand characters", () => {
+  it("holds landing.md, description.md, github.md, github-writing.md, handing-on.md, linking.md, after-a-build.md, push.md and the skills' files to thirty thousand characters", () => {
     // A skill's files are read whole when it runs.
     const skills = readdirSync(join(plugin, "skills"), { recursive: true, encoding: "utf8" })
       .filter((name) => name.endsWith(".md"))
@@ -3166,6 +3168,7 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
           "github.md",
           "github-writing.md",
           "handing-on.md",
+          "linking.md",
           "after-a-build.md",
           "push.md",
         ].map((name) => `docs/${name}`),
@@ -3191,6 +3194,7 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
       "github.md",
       "handing-on.md",
       "landing.md",
+      "linking.md",
       "push.md",
       "workflow.md",
     ]);
@@ -3513,9 +3517,12 @@ describe("the private file", () => {
         `.claude/workflow.md still has a ${one}: line, which is no longer read: move it and the lines under it to .claude/workflow.local.md, a file of this checkout that git ignores.\n`,
       );
     expect(left.status).toBe(1);
+    expect(check(pairOf(`machines:\n  Other: ${key} http://127.0.0.1:1/\n`)).stdout).toContain(
+      ".claude/workflow.md has a machines: line, which is not read there: move it and the lines under it to .claude/workflow.local.md, a file of this checkout that git ignores.\n",
+    );
     const unknown = check(pairOf("", "branch: main\n"));
     expect(unknown.stdout).toContain(
-      '.claude/workflow.local.md: the key "branch" is not one this file takes. It takes projects, senders, assistant, timezone, executors, reuse, daily and mcp; every other key goes in .claude/workflow.md.\n',
+      '.claude/workflow.local.md: the key "branch" is not one this file takes. It takes projects, senders, machines, assistant, timezone, executors, reuse, daily and mcp; every other key goes in .claude/workflow.md.\n',
     );
     expect(unknown.status).toBe(1);
   });
@@ -3638,7 +3645,7 @@ describe("the private file", () => {
     expect(QUEUE_IGNORES).toContain(LOCAL);
     const text = starter(dir("private-starter-"));
     expect(text).toContain(
-      "# projects and senders (plans send) are one person's setup: they go in .claude/workflow.local.md, which git ignores, and timezone, executors, reuse, daily and mcp may go there too\n",
+      "# projects, senders and machines (plans send, plans machine) are one person's setup: they go in .claude/workflow.local.md, which git ignores, and timezone, executors, reuse, daily and mcp may go there too\n",
     );
     expect(text).not.toMatch(/^# (projects|senders):/m);
   });

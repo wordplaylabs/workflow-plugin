@@ -65,7 +65,9 @@ and a string the scripts parse (a section heading, a line `plans`
 reads, a message's first line) is written out exactly, in backticks.
 The step files are `docs/push.md` (the executor's push and what follows
 it), `docs/handing-on.md` (the assistant's short plan and brief, and the
-daily prompt), `docs/after-a-build.md` (what the assistant does when a
+daily prompt), `docs/linking.md` (how two projects, or one
+project and every project on a machine, are set up to message each other),
+`docs/after-a-build.md` (what the assistant does when a
 plan is built or planned: the follow-ups and the decisions taken),
 `docs/github.md`, `docs/landing.md`,
 `docs/description.md`, and `docs/github-writing.md`, which says how a
@@ -232,9 +234,11 @@ never waits on the owner"), `From <owner>: said in <chat's name>, <d
 Month>.` from either. A decision to check opens no chat: with none open
 it goes to nobody. A message for another project's assistant chat goes
 by `plans send <Project>`: its steps are in `docs/handing-on.md`,
-"Another project's chat". (decisions.md#handed-to-the-assistant,
+"Another project's chat", and how two projects are linked is in
+`docs/linking.md`. (decisions.md#handed-to-the-assistant,
 decisions.md#another-projects-chat, decisions.md#sibling-projects,
-decisions.md#one-listener-a-machine)
+decisions.md#one-listener-a-machine,
+decisions.md#machine-approved-once)
 
 **Asked only when it is costly to undo.** The assistant, for itself or
 after a build, and a planner in its own plan take an open decision by
@@ -362,6 +366,8 @@ projects:                 # where this project sends a message for another proje
   Other: /home/me/other
 senders:                  # the public key of each project whose messages this one takes, in the form that project's plans send --key prints
   Other: <key>
+machines:                 # each machine whose every project this one takes messages from and sends to: the line plans machine prints there, its <address> replaced by the address of that machine's webhook
+  desktop: <key> http://192.0.2.7:8789/
 assistant: paseo          # the assistant chat runs in Paseo in place of the Claude app; the only value, left out for the Claude app
 # these five replace the project file's value whole when written here
 timezone: Europe/Madrid
@@ -373,9 +379,9 @@ mcp:
 ---
 ```
 
-It takes these eight keys and no other, since any other is the
+It takes these nine keys and no other, since any other is the
 project's rule and one checkout would build by other rules unseen.
-`projects`, `senders` and `assistant` count only here: in the project
+`projects`, `senders`, `machines` and `assistant` count only here: in the project
 file they are not read. `assistant` takes effect in chats opened after
 it is written here. For each of
 the five, the value here is used whole in place of the project file's,
@@ -387,7 +393,8 @@ plugin adds it to `.git/info/exclude` when a chat starts. The assistant
 writes it, on the owner's word in its own chat and never on a
 message's. `plans check` names a key in the wrong file, and a private
 file git tracks or does not ignore. A message refused because its
-sender is not under `senders` is counted, and `plans` gives the count
+sender is not under `senders`, or the machine that signed it is not
+under `machines`, is counted, and `plans` gives the count
 for a day after the last one, with nothing of the message in it.
 
 **`land: pull-request` lands by pull request.** A plan's author writes

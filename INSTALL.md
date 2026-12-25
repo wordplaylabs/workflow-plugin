@@ -132,11 +132,13 @@ settings, until these are added.
   project arrives without one, and the assistant, the chat they talk to
   (the maker, with `form: compact`), writes it when they ask for such a
   setting. Do not create that file now. For you, not for the line: the
-  file takes eight keys. Three are read only in that file, `projects`
+  file takes nine keys. Four count in that file alone, `projects`
   (the projects whose assistant this one's assistant sends messages to),
   `senders` (the projects whose assistant may send messages to this
-  one's) and `assistant`, which puts the assistant's chat in the Paseo
-  app ("With Paseo", below). Five may be in `.claude/workflow.md` too,
+  one's), `machines` (a line for each computer whose projects can all
+  exchange messages with this one with no line of their own) and
+  `assistant`, which puts the assistant's chat in the Paseo app ("With
+  Paseo", below). Five may be in `.claude/workflow.md` too,
   and then the person's own file wins: `timezone`, `executors` (how many
   executors build at once), `reuse` (how many tokens a chat may hold
   before a fresh one replaces it), `daily` (a prompt the assistant is

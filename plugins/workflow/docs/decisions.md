@@ -750,7 +750,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   with hooks of its own keeps them until its file lands.
 - `private-project-file` **One person's setup for a project is in
   `.claude/workflow.local.md`, a file of the main checkout that git
-  ignores: `projects`, `senders` and `assistant`
+  ignores: `projects`, `senders`, `machines` and `assistant`
   (`assistant-in-paseo`) only there; `timezone`, `executors`,
   `reuse`, `daily` and `mcp` there or in the project file, the private
   file's whole value used when it has the key; no other key.** (Javi, 20
@@ -1678,6 +1678,34 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   An unknown project is refused as an unlisted sender is
   (`private-project-file`). A listener for messages alone gives
   its port to a GitHub listener, which takes the same messages.
+- `machine-approved-once` **A project takes the messages of every
+  project on a machine whose key its private file lists under
+  `machines`, and sends to them at that machine's address; a machine
+  names, by `plans machine`, the projects every project on it sends
+  to and takes from; such a message is signed with the machine's
+  key.** (Javi, 25 December) Each pair of projects was linked by hand,
+  both ways, and for his machines that stay at home he found the pair
+  with the project that looks after his servers obvious. sshd takes
+  any user whose certificate a key under `TrustedUserCAKeys` signed
+  (https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/6/html/deployment_guide/sec-distributing_and_trusting_ssh_ca_public_keys),
+  and GitHub an organization's certificate authority, whose removal
+  ends its certificates
+  (https://docs.github.com/en/enterprise-cloud@latest/organizations/managing-git-access-to-your-organizations-repositories/about-ssh-certificate-authorities).
+  There is no certificate a project: every project on a machine reads
+  the machine's key, so one would prove no more than the machine's
+  signature, and the sender's name is its own word. A machine is one
+  copy of the plugin's data, and its key is kept there by the
+  machine's label, as its options are, so a copied folder is not the
+  machine. Each end is written on his word, as Syncthing has a device
+  added on both sides (https://docs.syncthing.net/users/introducer);
+  nothing of a refused request is kept (`private-project-file`). A
+  project with no line under `projects` is sent to at the machine it
+  was last heard from, and at each other only when that one refuses it
+  or none is known, as a bridge learns an address from what it receives
+  and floods when it knows none
+  (https://en.wikipedia.org/wiki/Network_bridge): a machine asleep
+  still has the project, and another's of the same name would get what
+  is not its own.
 - `queue-check` **The queue looks for its own faults every half
   hour while work is under way, outside any chat, and the assistant
   chat is sent a message only for a fault.** (Javi, 10 December)

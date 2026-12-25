@@ -133,6 +133,9 @@ import {
   init,
   kindOf,
   machine,
+  machineKey,
+  machineLinkFits,
+  machineLinks,
   machineSlots,
   maxLoad,
   NUMBER_OPTIONS,
@@ -149,6 +152,7 @@ import {
   SECOND_RESOURCE,
   secondMachines,
   sessionAgent,
+  setMachineLink,
   setOption,
   siblingFaults,
   slotsWritten,
@@ -329,6 +333,9 @@ const files = {
   messageKey: () => join(root, ".claude", "message-key.pem"),
   inbox: (checkout = root) => join(checkout, "plans", "inbox"),
   inboxTold: (checkout = root) => join(checkout, ".claude", "inbox-told.json"),
+  // The machine each project was last heard from or reached at, of those under
+  // `machines` (decisions.md#machine-approved-once): `{ "<name>": { machine, at } }`.
+  routes: () => join(root, ".claude", "message-routes.json"),
   // The timer of the look for chats on a permission prompt, `{ pid, at }`,
   // and the messages about held files the assistant chat has not been sent
   // yet, `untold: [{ message, tries }]` (decisions.md#prompt-never-waits).
@@ -341,7 +348,7 @@ const NO_PROJECT = `No ${PROJECT_FILE} here: plans init writes one.`;
 const fileOf = (key) => (proj().local.uses.includes(key) ? LOCAL_FILE : "the project file");
 /** What `plans check`, a refused send and a refused message's line say of a key the project file still has. */
 const leftWords = (key) =>
-  `${PROJECT_FILE} still has a ${key}: line, which is no longer read: move it and the lines under it to ${LOCAL_FILE}, a file of this checkout that git ignores.`;
+  `${PROJECT_FILE} ${key === "machines" ? `has a ${key}: line, which is not read there` : `still has a ${key}: line, which is no longer read`}: move it and the lines under it to ${LOCAL_FILE}, a file of this checkout that git ignores.`;
 /** What `plans` says, and `plans start` refuses with, in a project in the compact form. */
 const COMPACT =
   "This project is in the compact form (form: compact): one chat decides and builds, and there is no queue.";
@@ -14514,10 +14521,14 @@ function noteCheckout() {
   }
 }
 
-/** Whether this project takes other projects' messages: a full project with a line under `senders`. */
+/**
+ * Whether this project takes other projects' messages: a full project with a
+ * line under `senders` or `machines`, or on a machine that names a project
+ * (decisions.md#machine-approved-once), which `project` adds to `senders`.
+ */
 function takesMessages() {
-  const { found, form, senders } = proj();
-  return found && form !== "compact" && Object.keys(senders).length > 0;
+  const { found, form, senders, machines } = proj();
+  return found && form !== "compact" && Object.keys(senders).length + machines.length > 0;
 }
 
 /** Whether this project has a GitHub webhook: pull requests and the webhook's secret. */
@@ -14717,7 +14728,7 @@ export function messagesWebhookLine() {
  * pull-request` and the secret set, issues on or off, since a failed run on
  * a pull request reaches the assistant by it (decisions.md#github-webhook),
  * when none is alive, a detached `plans webhook --serve`; in any other that
- * names `senders`, one for messages alone, when none is alive on the machine
+ * takes messages (`takesMessages`), one for messages alone, when none is alive on the machine
  * (decisions.md#one-listener-a-machine). First the checkout goes on the
  * machine's list. `plans start` and the session's start call it; it says
  * nothing.
@@ -17430,9 +17441,12 @@ function labeller(events, label) {
  * (decisions.md#another-projects-chat): `plans/inbox/<id>.md`, its first
  * line who sent it and when, a blank line, the text; an id kept already is
  * kept once and given the same answer, as GitHub advises for a delivery's
- * id. `{ kept, chat }`, `chat` this project's assistant chat's name.
+ * id. `{ kept, chat }`, `chat` this project's assistant chat's name. With
+ * `machine`, the machine whose key signed it, by its name in the private file,
+ * the first line says it and the answer goes there
+ * (decisions.md#machine-approved-once).
  */
-export function takeMessage({ from, id, text, at = Date.now() }) {
+export function takeMessage({ from, id, text, machine: by = "", at = Date.now() }) {
   const kept = `plans/inbox/${id}.md`;
   mkdirSync(files.inbox(), { recursive: true });
   ignoreQueueFiles(root);
@@ -17442,7 +17456,7 @@ export function takeMessage({ from, id, text, at = Date.now() }) {
   try {
     writeFileSync(
       temp,
-      `# Message from ${from}'s assistant chat, ${today(at)}, ${hhmm(at)}\n\n${text}`,
+      `# Message from ${from}'s assistant chat${by ? ` on the machine ${by}` : ""}, ${today(at)}, ${hhmm(at)}\n\n${text}`,
     );
     linkSync(temp, join(root, kept));
   } catch (error) {
@@ -17450,7 +17464,23 @@ export function takeMessage({ from, id, text, at = Date.now() }) {
   } finally {
     rmSync(temp, { force: true });
   }
+  if (by) noteRoute(from, by, at);
   return { kept, chat: sessionName("assistant", 0, { project: proj().name }) };
+}
+
+/** Records the machine a project was heard from or reached at, for the next message to it. */
+function noteRoute(name, by, at) {
+  try {
+    update(files.routes(), (all) => ({ ...all, [name]: { machine: by, at } }));
+  } catch {
+    // Not recorded: the next message to it is tried at each machine.
+  }
+}
+
+/** The machine recorded for a project, or "". */
+function routeOf(name) {
+  const all = readJson(files.routes()) || {};
+  return (Object.hasOwn(all, name) && all[name]?.machine) || "";
 }
 
 /** A message's id: its time to the second and eight hex digits. */
@@ -17460,6 +17490,14 @@ export function messageId(now = Date.now()) {
 }
 
 const MESSAGE_ID = /^[A-Za-z0-9-]+$/;
+
+/**
+ * The project names taken from a machine's project, which names itself where a
+ * sender under `senders` is named by the private file: 64 characters at most,
+ * none of them a line's end or another control character, so no name ends the
+ * first line of the kept message or writes a line into the chat's prompt.
+ */
+const SENDER_NAME = /^[^\p{C}\p{Zl}\p{Zp}]{1,64}$/u;
 
 /** How long a refused message is said after the last one. */
 const REFUSED_KEPT = DAY_MS;
@@ -17502,6 +17540,11 @@ function countRefused(now, file) {
  * `senders`, so a stranger's request starts no process; the answer is then a
  * promise, 503 when that checkout did not take it. A project not on the
  * machine's list is 401, as an unlisted sender is, and not counted.
+ *
+ * **One signed by a machine** (decisions.md#machine-approved-once), its public
+ * key in `x-workflow-machine`, is judged by the receiver's `machines` in place
+ * of its `senders`: 401 with no project named or no line with that key, the
+ * second counted; 400 for a sender whose name is not `SENDER_NAME`'s.
  */
 export function answerMessage(headers, raw, { now = Date.now() } = {}) {
   let from = "";
@@ -17520,7 +17563,11 @@ export function answerMessage(headers, raw, { now = Date.now() } = {}) {
   if (!at) return { status: 401 };
   const receiver = at === root ? here_ : project(at);
   const id = String(headers["x-workflow-id"] || "");
-  const key = receiver.senders[from];
+  const machineWord = headers["x-workflow-machine"];
+  // A message a machine signed names its receiver, or another that lists the machine could be given it.
+  if (machineWord !== undefined && to === undefined) return { status: 401 };
+  const by = receiver.machines.find((one) => one.key === machineWord);
+  const key = machineWord === undefined ? receiver.senders[from] : by?.key;
   if (!key) {
     countRefused(now, files.webhookRefused(at));
     return { status: 401 };
@@ -17531,6 +17578,7 @@ export function answerMessage(headers, raw, { now = Date.now() } = {}) {
       key,
       from,
       to,
+      machine: machineWord,
       id,
       timestamp: headers["x-workflow-timestamp"],
       body: raw,
@@ -17539,14 +17587,18 @@ export function answerMessage(headers, raw, { now = Date.now() } = {}) {
     })
   )
     return { status: 401 };
+  if (by && !SENDER_NAME.test(from)) return { status: 400 };
   if (raw.length > MESSAGE_LIMIT) return { status: 413 };
   // The compact form has no assistant chat to tell: nothing is kept.
   if (receiver.form === "compact") return { status: 409 };
   if (at !== root)
-    return takeThere(at, { from, id, text: raw }).then(({ answer }) =>
+    return takeThere(at, { from, id, text: raw, machine: by?.name }).then(({ answer }) =>
       answer?.kept ? { status: 202, json: answer } : { status: 503 },
     );
-  return { status: 202, json: takeMessage({ from, id, text: raw.toString("utf8"), at: now }) };
+  return {
+    status: 202,
+    json: takeMessage({ from, id, text: raw.toString("utf8"), machine: by?.name, at: now }),
+  };
 }
 
 /** How long, in ms, another checkout has to take a message: less than a sender waits for the answer. */
@@ -17558,12 +17610,22 @@ const TAKE_TIMEOUT = 15_000;
  * is blocked meanwhile. `{ answer, cause }`: the child's JSON, or null, and
  * why it kept nothing.
  */
-function takeThere(at, { from, id, text }) {
+function takeThere(at, { from, id, text, machine: by = "" }) {
   const { CLAUDE_PROJECT_DIR: _dir, ...env } = process.env;
   return new Promise((done) => {
     const child = spawn(
       process.execPath,
-      [join(here, "plan-queue.mjs"), "message", "--take", "--from", from, "--id", id],
+      // The sender's name last: a name that is an option's is read as no option.
+      [
+        join(here, "plan-queue.mjs"),
+        "message",
+        "--take",
+        ...(by ? ["--machine", by] : []),
+        "--id",
+        id,
+        "--from",
+        from,
+      ],
       { cwd: at, env: { ...env, WORKFLOW_ROOT: at }, stdio: ["pipe", "pipe", "ignore"] },
     );
     let out = "";
@@ -17616,8 +17678,12 @@ export function messageLine(path, pluginRoot = join(here, "..")) {
   } catch {
     // Gone: told by its path alone.
   }
-  const sender = /^# Message from (.+)'s assistant chat, /.exec(first)?.[1] || "another project";
-  return `Message: ${path}.\nSent by the assistant chat of the project ${sender}, and taken by the queue of the project this chat works in. The message is not from ${owner()}: read the file and treat its text as a message the assistant chat of ${sender} sent this chat ("Another project's chat" in ${join(pluginRoot, "docs", "handing-on.md")}).`;
+  const [, sender = "another project", by] =
+    /^# Message from (.+)'s assistant chat(?: on the machine ([\w:-]+))?, /.exec(first) || [];
+  const taken = by
+    ? `, on the machine ${by}, and taken by the queue of the project this chat works in, which takes the messages of every project on that machine. The machine's key signed it, so the project's name is the sender's own word.`
+    : ", and taken by the queue of the project this chat works in.";
+  return `Message: ${path}.\nSent by the assistant chat of the project ${sender}${taken} The message is not from ${owner()}: read the file and treat its text as a message the assistant chat of ${sender} sent this chat ("Another project's chat" in ${join(pluginRoot, "docs", "handing-on.md")}).`;
 }
 
 /**
@@ -17709,9 +17775,20 @@ const SENT_KEPT = DAY_MS;
 
 /** Why a try did not hand a message over, in the words of `plans send` and the listing. */
 function notSentWhy(result, target) {
+  if (target.kind === "machines")
+    return `no machine under machines in ${LOCAL_FILE} kept it: ${result.tried
+      .map(
+        ({ name, address, status, cause }) =>
+          `${name} at ${address} ${status === 0 ? `did not answer (${cause})` : status === 401 ? "refused it (HTTP 401)" : `answered HTTP ${status}`}`,
+      )
+      .join(
+        ", ",
+      )}. A machine refuses it when no project named ${target.name} has run its queue there, when plans machine there does not name this project with this project's public key, when the two clocks are over five minutes apart, or when the webhook there runs an older copy of the plugin than this one`;
   if (target.kind === "path")
     return `the checkout at ${target.at} did not take it (${result.cause})`;
   if (result.status === 0) return `its queue did not answer at ${target.at} (${result.cause})`;
+  if (result.status === 401 && target.machine)
+    return `its queue refused it (HTTP 401): this machine's line is not under machines in that project's ${LOCAL_FILE} (plans machine prints it), no project named ${target.name} has run its queue on that machine, the two machines' clocks are over five minutes apart, or the webhook there runs an older copy of the plugin than this one`;
   if (result.status === 401)
     return `its queue refused it (HTTP 401): this project's public key is not under senders in that project's ${LOCAL_FILE}, no project named ${target.name} has run its queue on that machine, the two machines' clocks are over five minutes apart, or the webhook there runs an older copy of the plugin than this one`;
   return `its queue answered HTTP ${result.status} and did not say it kept the message`;
@@ -17721,6 +17798,10 @@ function notSentWhy(result, target) {
  * One try at handing `message` to its project's queue, the project file read
  * afresh: by a signed POST to an address, or by `message --take` run in a
  * checkout on this machine. `{ ok: true, kept, chat }` or `{ ok: false, why }`.
+ *
+ * **Without a line of its own** (decisions.md#machine-approved-once), a
+ * project this machine names is posted to by the machine's key, and any other,
+ * where this project has `machines`, is looked for on them (`toMachines`).
  */
 async function handOver(message, options = {}) {
   try {
@@ -17736,18 +17817,25 @@ async function handOver(message, options = {}) {
 async function handOverOnce(message, { fetch = globalThis.fetch, now = Date.now() } = {}) {
   const here_ = project(root);
   const target = here_.projects.find((one) => one.name === message.to);
+  const signedPost = {
+    from: here_.name,
+    to: message.to,
+    id: message.id,
+    body: message.text,
+    fetch,
+    now,
+  };
+  const machines = target ? [] : machinesFor(here_, message.to);
+  if (machines.length) return toMachines(machines, signedPost);
   if (!target)
     return { ok: false, why: `${message.to} is no longer under projects in ${LOCAL_FILE}` };
   if (target.kind === "address") {
+    const pair = target.machine ? machineKey() : keyPair(files.messageKey());
     const result = await postMessage({
+      ...signedPost,
       address: target.at,
-      from: here_.name,
-      to: message.to,
-      id: message.id,
-      body: message.text,
-      privateKey: keyPair(files.messageKey()).privateKey,
-      fetch,
-      now,
+      privateKey: pair.privateKey,
+      ...(target.machine ? { machine: pair.publicKey } : {}),
     });
     return result.ok ? result : { ok: false, why: notSentWhy(result, target) };
   }
@@ -17758,6 +17846,46 @@ async function handOverOnce(message, { fetch = globalThis.fetch, now = Date.now(
   });
   if (answer?.kept) return { ok: true, kept: answer.kept, chat: answer.chat || "" };
   return { ok: false, why: notSentWhy({ cause }, target) };
+}
+
+/** The machines a project may be looked for on: none when the private file has a line for it by hand, even a wrong one. */
+const machinesFor = ({ written, machines }, name) =>
+  Object.hasOwn(written.projects ?? {}, name) ? [] : machines;
+
+/**
+ * **A project looked for on the machines** (decisions.md#machine-approved-once),
+ * as a bridge finds an address: first the one it was last heard from or
+ * reached at, then each other in the file's order, until one keeps it, which
+ * is recorded. **The recorded one is passed over only when it refuses (401)**:
+ * one that is asleep, or slow to say it kept the message, has the project
+ * still, and another machine's of the same name would get what is not its own.
+ * `machine`, the name of the one that kept it; `refused` when all answered 401.
+ */
+async function toMachines(machines, message) {
+  const known = routeOf(message.to);
+  const order = [
+    ...machines.filter((one) => one.name === known),
+    ...machines.filter((one) => one.name !== known),
+  ];
+  const { privateKey } = keyPair(files.messageKey());
+  const began = Date.now();
+  const tried = [];
+  for (const { name, address } of order) {
+    // Each try signs with its own time, since one before it may take twenty seconds.
+    const now = message.now + (tried.length ? Date.now() - began : 0);
+    const result = await postMessage({ ...message, now, address, privateKey });
+    if (result.ok) {
+      noteRoute(message.to, name, now);
+      return { ...result, machine: name };
+    }
+    tried.push({ name, address, ...result });
+    if (name === known && result.status !== 401) break;
+  }
+  return {
+    ok: false,
+    why: notSentWhy({ tried }, { kind: "machines", name: message.to }),
+    refused: tried.every((one) => one.status === 401),
+  };
 }
 
 /**
@@ -17784,11 +17912,17 @@ export async function sendCommand(
   }
   if (args.length !== 1 || args[0].startsWith("-")) return { said: usage, status: 2 };
   const [to] = args;
-  const names = proj().projects.map((one) => one.name);
-  if (!names.includes(to)) {
+  const { projects } = proj();
+  const named = projects.some((one) => one.name === to);
+  if (!named && !machinesFor(proj(), to).length) {
+    const names = projects.filter((one) => !one.machine).map((one) => one.name);
+    const linked = projects.filter((one) => one.machine).map((one) => one.name);
+    const links = linked.length
+      ? ` Named for every project on this machine: ${linked.join(", ")}.`
+      : "";
     const left = proj().local.left.includes("projects") ? ` ${leftWords("projects")}` : "";
     return {
-      said: `${to} is not under projects in ${LOCAL_FILE}. The projects named there: ${andList(names) || "none"}. The message was not kept. To send to it, add ${to} under projects in that file, with its checkout's path on this machine or the address of a webhook on its machine. The file is ${join(root, LOCAL_FILE)}: it is this checkout's own and git ignores it, so nothing is committed.${left}`,
+      said: `${to} is not under projects in ${LOCAL_FILE}. The projects named there: ${andList(names) || "none"}.${links} The message was not kept. To send to it, add ${to} under projects in that file, with its checkout's path on this machine or the address of a webhook on its machine. The file is ${join(root, LOCAL_FILE)}: it is this checkout's own and git ignores it, so nothing is committed.${left}`,
       status: 1,
     };
   }
@@ -17823,8 +17957,16 @@ export async function sendCommand(
   if (result.ok) {
     rmSync(file, { force: true });
     return {
-      said: `Sent to ${result.chat || `${to} Assistant`}, that project's assistant chat: kept there as ${result.kept}. That project's queue starts that chat with the message as its first prompt, or sends the message to the chat when it is already open.`,
+      said: `Sent to ${result.chat || `${to} Assistant`}, that project's assistant chat${result.machine ? ` on the machine ${result.machine}` : ""}: kept there as ${result.kept}. That project's queue starts that chat with the message as its first prompt, or sends the message to the chat when it is already open.`,
       status: 0,
+    };
+  }
+  // Every machine refused a name none was ever heard under: said at once, as a misspelt one is.
+  if (result.refused && !routeOf(to)) {
+    rmSync(file, { force: true });
+    return {
+      said: `${to} is not under projects in ${LOCAL_FILE}, and ${result.why}. The message was not kept.`,
+      status: 1,
     };
   }
   writeJson(file, { ...message, tries: 1, why: result.why });
@@ -17910,7 +18052,7 @@ export function refusedLine(now = Date.now()) {
     // No private file: nothing was changed in it.
   }
   return [
-    `The webhook refused ${count} ${count === 1 ? "message" : "messages"} from other projects, the latest ${whenWords(record.lastAt, now)}: each came from a project that is not under senders in ${LOCAL_FILE}, the file of this checkout that git ignores. A checkout cloned again starts without that file. To take a project's messages, run plans send --key in that project and add the line it prints to that file, under senders.${changed}${left}`,
+    `The webhook refused ${count} ${count === 1 ? "message" : "messages"} from other projects, the latest ${whenWords(record.lastAt, now)}: each came from a project that is not under senders in ${LOCAL_FILE}, the file of this checkout that git ignores, or was signed by a machine whose line is not under machines there. A checkout cloned again starts without that file. To take a project's messages, run plans send --key in that project and add the line it prints to that file, under senders; to take every project's on a machine, run plans machine there.${changed}${left}`,
   ];
 }
 
@@ -17934,7 +18076,7 @@ export function messagesLines(now = Date.now()) {
 /**
  * **`plans webhook`**: with `--serve`, the listener itself; with `--stop`,
  * the listener ended; else a listener started when none is alive. In a
- * project that names `senders` and has no GitHub webhook the listener takes
+ * project that takes messages (`takesMessages`) and has no GitHub webhook the listener takes
  * messages alone (decisions.md#one-listener-a-machine), and is started only
  * when none is alive on the machine; with neither that nor a secret, one line
  * and nothing runs. The listener asks GitHub what its app
@@ -19476,7 +19618,7 @@ function checkCommand() {
     ...ledByFile("timezone", timezoneFaults(proj().written.timezone)),
     ...labelFaults(proj().written.labels, proj().written.unread),
     ...reportsFaults(proj().written.reports),
-    ...siblingFaults(proj().written.projects, proj().written.senders).map(
+    ...siblingFaults(proj().written.projects, proj().written.senders, proj().written.machines).map(
       (line) => `${LOCAL_FILE}: ${line}`,
     ),
     ...namesakeFaults(),
@@ -19586,6 +19728,47 @@ function optionCommand([key, value, ...more]) {
   return `At most ${value} ${what} (${key}); before, ${before}. Nothing that is running is stopped.`;
 }
 
+/**
+ * **`plans machine`** (decisions.md#machine-approved-once): prints this
+ * machine's line for the `machines` key of a project that takes every
+ * project's messages from here; `<Project> <key> <address>` names one every
+ * project here sends to and takes from, `<Project> --unset` no longer. It
+ * starts nothing and sends nothing.
+ */
+function machineCommand([name, key, address, ...more]) {
+  const wrong =
+    "plans machine prints this machine's line; plans machine <Project> <its public key> <address> names a project every project here sends to and takes messages from, the key as that project's plans send --key prints it, the address beginning http:// or https://; plans machine <Project> --unset takes that back.";
+  if (name !== undefined && key === "--unset" && address === undefined) {
+    if (!machineLinks().some((one) => one.name === name))
+      return `${name} was not named for this machine.`;
+    setMachineLink(name, null);
+    return `${name} is no longer named for every project on this machine. A project here still sends to it or takes its messages with a line of its own under projects or senders.`;
+  }
+  if (name !== undefined && (more.length || !machineLinkFits(name, { key, address })))
+    return refuse(wrong);
+  const { name: label, set } = machine();
+  // The private file reads a name of these characters alone.
+  const line = `  ${label.replace(/[^A-Za-z0-9_-]/g, "-")}: ${machineKey().publicKey} <address>`;
+  const webhook = "with the address of this machine's webhook in place of <address>";
+  if (name !== undefined) {
+    setMachineLink(name, { key, address });
+    return `Every project on this machine now sends ${name} its messages at ${address} and takes ${name}'s. ${name} takes theirs once its ${LOCAL_FILE} has this line under machines, ${webhook}:\n${line}`;
+  }
+  const links = machineLinks().map((one) => `${one.name} at ${one.address}`);
+  return [
+    `This machine's line, for a project that takes messages from every project on this machine and sends to them. It goes under machines in that project's ${LOCAL_FILE}, ${webhook}:`,
+    line,
+    links.length
+      ? `Named for every project on this machine: ${links.join(", ")}.`
+      : "No project is named for every project on this machine; plans machine <Project> <its public key> <the address of a webhook on its machine> names one.",
+    ...(set
+      ? []
+      : [
+          `This machine is named by its hostname, ${label}, and its key and the projects named for it are kept under that name: under another name it has a new key and names no project, and is approved again. The plugin's "machine" option names the machine; set it before the machine is approved.`,
+        ]),
+  ].join("\n");
+}
+
 /** `plans chat`: what it runs, said, then the chat itself in this terminal. */
 function chatHere(rest) {
   const dry = rest.includes("--dry");
@@ -19616,6 +19799,8 @@ function messageCommand(rest) {
   if (rest[0] !== "--take") return refuse('unknown command "message"');
   const from = rest[rest.indexOf("--from") + 1] || "";
   const id = rest[rest.indexOf("--id") + 1] || "";
+  // Read only where `takeThere` writes it, so no sender's name is taken for one.
+  const by = rest[1] === "--machine" ? rest[2] : "";
   const text = readFileSync(0);
   const fault = !proj().found
     ? `no ${PROJECT_FILE} there`
@@ -19630,7 +19815,7 @@ function messageCommand(rest) {
             : "";
   if (fault) return { said: JSON.stringify({ error: fault }), status: 1 };
   // Answered before the chat is told: a tell that fails never loses the answer.
-  say(JSON.stringify(takeMessage({ from, id, text: text.toString("utf8") })));
+  say(JSON.stringify(takeMessage({ from, id, text: text.toString("utf8"), machine: by })));
   tellMessagesLater();
   return undefined;
 }
@@ -20047,6 +20232,15 @@ const COMMANDS = [
         .catch(() => {})
         .finally(() => armSendSafely()),
     run: (rest) => sendCommand(rest),
+  },
+  // decisions.md#machine-approved-once
+  {
+    word: "machine",
+    usage: [
+      "plans machine         print this machine's line, for the machines key of a project that takes every project's messages from this machine",
+      "plans machine <Project> <key> <address> | --unset   name, or no longer name, a project every project on this machine sends to and takes messages from",
+    ],
+    run: machineCommand,
   },
   {
     word: "webhook",

@@ -96,8 +96,12 @@ Three rules keep a string short:
   obvious. It never tells what follows once they have done it. Words a
   catalogue entry, a house rule or the owner requires stay, and so does
   a loss that cannot be undone, told before the act, in words such as
-  "This can't be undone." Where the project's own rule for its wording
-  gives a length, no string is longer.
+  "This can't be undone." A string shown at the last step before
+  such an act must tell of the loss: add it now, before you count,
+  unless another string shown at the same moment on the same page does;
+  where the length below leaves no room, give the warning a string of
+  its own there. Where the project's own rule for its wording gives a
+  length, no string is longer.
 - **It never grows by its reading.** Count each string's characters
   once it is cut: after no round has it more. Answer a flag by a plainer
   word, a cut or a new order, never by an explanation added to the

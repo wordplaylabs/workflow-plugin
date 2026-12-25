@@ -11,7 +11,7 @@ import {
   noSecretWords,
 } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import { withAddresses } from "../../plugins/workflow/scripts/github-attach.mjs";
-import { here, repo } from "./helpers";
+import { bareEnv, here, repo } from "./helpers";
 
 describe("plans gh", () => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -513,14 +513,10 @@ describe("plans gh", () => {
     chmodSync(fake, 0o755);
     const done = spawnSync("node", [join(here, "plan-queue.mjs"), "gh", "issue", "list"], {
       encoding: "utf8",
-      env: {
-        PATH: process.env.PATH || "",
-        WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
-        WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
-        WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
+      env: bareEnv({
         WORKFLOW_ROOT: repo,
         WORKFLOW_GH: fake,
-      },
+      }),
     });
     expect(done.status).toBe(1);
     expect(done.stderr).toMatch(/^The project's Claude has no GitHub App here: /);

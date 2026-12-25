@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ghCommand, secret } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import { appJwt } from "../../plugins/workflow/scripts/github-app.mjs";
-import { here } from "./helpers";
+import { bareEnv, here } from "./helpers";
 
 // The app's key and the webhook's secret from a private file.
 describe("secrets from a file", () => {
@@ -40,14 +40,10 @@ describe("secrets from a file", () => {
     const done = spawnSync("node", ["--input-type=module", "-e", source], {
       cwd: tmpdir(),
       encoding: "utf8",
-      env: {
-        PATH: process.env.PATH || "",
-        WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
-        WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
-        WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
+      env: bareEnv({
         WORKFLOW_ROOT: checkout,
         WORKFLOW_SECRETS_FILE: ".devcontainer/workflow.env",
-      },
+      }),
     });
     rmSync(checkout, { recursive: true, force: true });
     expect(done.stdout).toBe("123");

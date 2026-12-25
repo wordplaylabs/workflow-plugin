@@ -18,6 +18,8 @@
 // stand-in that prints nothing and exits 1, made once in the run's folder for
 // every file. WORKFLOW_ROOT and WORKFLOW_CLAUDE stay unset: each would win over
 // the CLAUDE_PROJECT_DIR or the fake `claude` on PATH a test gives.
+// A variable set here is named in test/setup-variables.ts too, which a case of
+// test/hooks/a-bare-environment.test.ts checks.
 import {
   accessSync,
   constants,

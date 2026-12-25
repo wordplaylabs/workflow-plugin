@@ -41,7 +41,17 @@ import {
   offerBox,
   verifyDelivery,
 } from "../../plugins/workflow/scripts/github-webhook.mjs";
-import { here, temp, g, freePort, stateFile, header, fixture, fakeClaude } from "./helpers";
+import {
+  bareEnv,
+  here,
+  temp,
+  g,
+  freePort,
+  stateFile,
+  header,
+  fixture,
+  fakeClaude,
+} from "./helpers";
 
 // What people write on GitHub reaches the queue on its own.
 describe("github webhook", () => {
@@ -1315,11 +1325,7 @@ describe("github webhook", () => {
       const run = (dir: string, args: string[], extra: Record<string, string> = {}) =>
         spawnSync("node", [join(here, "plan-queue.mjs"), ...args], {
           encoding: "utf8",
-          env: {
-            PATH: process.env.PATH || "",
-            WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
-            WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
-            WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
+          env: bareEnv({
             WORKFLOW_ROOT: dir,
             CLAUDE_PROJECT_DIR: dir,
             WORKFLOW_GH: join(stub, "gh"),
@@ -1339,7 +1345,7 @@ describe("github webhook", () => {
             // No fetch reaches the network: an origin on github.com fails at once.
             GIT_ALLOW_PROTOCOL: "file",
             ...extra,
-          },
+          }),
         }).stdout;
       const deliver = (dir: string, id: string, body: object) =>
         writeFileSync(
@@ -2543,23 +2549,20 @@ else say([]);
       const stubDir = mkdtempSync(join(tmpdir(), "failed-claude-"));
       const rows = join(stubDir, "rows.json");
       const script = join(stubDir, "claude");
-      const env = () => ({
-        PATH: process.env.PATH || "",
-        WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
-        WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
-        WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
-        WORKFLOW_ROOT: dir,
-        CLAUDE_PROJECT_DIR: dir,
-        WORKFLOW_WEBHOOK_SECRET: "s3cret",
-        WORKFLOW_WEBHOOK_PORT: String(port),
-        WORKFLOW_GH: "/bin/false",
-        WORKFLOW_CLAUDE: script,
-        STUB_ROWS: rows,
-        WORKFLOW_STARTS_LOG: join(stubDir, "starts.log"),
-        WORKFLOW_USAGE_FILE: join(stubDir, "usage.json"),
-        CLAUDE_PLUGIN_OPTION_OWNER: "Javi",
-        CLAUDE_PLUGIN_OPTION_MACHINE: "lab",
-      });
+      const env = () =>
+        bareEnv({
+          WORKFLOW_ROOT: dir,
+          CLAUDE_PROJECT_DIR: dir,
+          WORKFLOW_WEBHOOK_SECRET: "s3cret",
+          WORKFLOW_WEBHOOK_PORT: String(port),
+          WORKFLOW_GH: "/bin/false",
+          WORKFLOW_CLAUDE: script,
+          STUB_ROWS: rows,
+          WORKFLOW_STARTS_LOG: join(stubDir, "starts.log"),
+          WORKFLOW_USAGE_FILE: join(stubDir, "usage.json"),
+          CLAUDE_PLUGIN_OPTION_OWNER: "Javi",
+          CLAUDE_PLUGIN_OPTION_MACHINE: "lab",
+        });
       const plans = (...args: string[]) =>
         spawnSync("node", [join(here, "plan-queue.mjs"), ...args], {
           encoding: "utf8",
@@ -3751,12 +3754,7 @@ else if (args[0] === "pr" && args[1] === "list") {
       const plansPathWith = (extra: Record<string, string>, dir: string, ...args: string[]) =>
         spawnSync("node", [join(here, "plan-queue.mjs"), ...args], {
           encoding: "utf8",
-          env: {
-            PATH: process.env.PATH || "",
-            WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
-            WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
-            WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
-            TMPDIR: tmpdir(),
+          env: bareEnv({
             WORKFLOW_ROOT: dir,
             CLAUDE_PROJECT_DIR: dir,
             WORKFLOW_GH: "/bin/false",
@@ -3774,7 +3772,7 @@ else if (args[0] === "pr" && args[1] === "list") {
             CLAUDE_PLUGIN_OPTION_OWNER: "Javi",
             CLAUDE_PLUGIN_OPTION_MACHINE: "lab",
             ...extra,
-          },
+          }),
         }).stdout;
       const plansPath = (dir: string, ...args: string[]) => plansPathWith({}, dir, ...args);
       // A chat named Runs Assistant, listed with a process.
@@ -4008,12 +4006,7 @@ else if (args[0] === "-p") {
         vi.resetModules();
         const queue = await import("../../plugins/workflow/scripts/plan-queue.mjs");
         const port = await freePort();
-        const env = {
-          PATH: process.env.PATH || "",
-          WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
-          WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
-          WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
-          TMPDIR: tmpdir(),
+        const env = bareEnv({
           ...set,
           CLAUDE_PROJECT_DIR: dir,
           WORKFLOW_GH: "/bin/false",
@@ -4029,7 +4022,7 @@ else if (args[0] === "-p") {
           WORKFLOW_APP_KEY: "",
           CLAUDE_PLUGIN_OPTION_OWNER: "Javi",
           CLAUDE_PLUGIN_OPTION_MACHINE: "lab",
-        };
+        });
         const { server } = await queue.webhookCommand(["--serve"], env, { tell: 200 });
         try {
           // The start's read sends once; the minute alone sends the rest, five in all.
@@ -4102,17 +4095,13 @@ else if (args[0] === "-p") {
         const list = () =>
           spawnSync("node", [join(here, "plan-queue.mjs"), "list"], {
             encoding: "utf8",
-            env: {
-              PATH: process.env.PATH || "",
-              WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
-              WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
-              WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
+            env: bareEnv({
               WORKFLOW_ROOT: dir,
               WORKFLOW_GH: "/bin/false",
               WORKFLOW_LIVE: "[]",
               CLAUDE_PLUGIN_OPTION_OWNER: "Javi",
               CLAUDE_PLUGIN_OPTION_MACHINE: "lab",
-            },
+            }),
           }).stdout;
         file("land: pull-request\n");
         expect(list()).toContain("The webhook: none; plans webhook starts it.");
@@ -4131,14 +4120,10 @@ else if (args[0] === "-p") {
         const inbox = () =>
           spawnSync("node", [join(here, "plan-queue.mjs"), "github", "--inbox"], {
             encoding: "utf8",
-            env: {
-              PATH: process.env.PATH || "",
-              WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
-              WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
-              WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
+            env: bareEnv({
               WORKFLOW_ROOT: dir,
               WORKFLOW_GH: "/bin/false",
-            },
+            }),
           }).stdout;
         expect(inbox()).toBe("GitHub: nothing new.\n");
         expect(existsSync(join(dir, ".claude", "github-seen.json"))).toBe(false);
@@ -4154,19 +4139,16 @@ else if (args[0] === "-p") {
   describe("plans webhook", () => {
     let dir: string;
     let port: number;
-    const env = () => ({
-      PATH: process.env.PATH || "",
-      WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
-      WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
-      WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
-      WORKFLOW_ROOT: dir,
-      WORKFLOW_WEBHOOK_SECRET: "s3cret",
-      WORKFLOW_WEBHOOK_PORT: String(port),
-      WORKFLOW_GH: "/bin/false",
-      WORKFLOW_LIVE: "[]",
-      CLAUDE_PLUGIN_OPTION_OWNER: "Javi",
-      CLAUDE_PLUGIN_OPTION_MACHINE: "lab",
-    });
+    const env = () =>
+      bareEnv({
+        WORKFLOW_ROOT: dir,
+        WORKFLOW_WEBHOOK_SECRET: "s3cret",
+        WORKFLOW_WEBHOOK_PORT: String(port),
+        WORKFLOW_GH: "/bin/false",
+        WORKFLOW_LIVE: "[]",
+        CLAUDE_PLUGIN_OPTION_OWNER: "Javi",
+        CLAUDE_PLUGIN_OPTION_MACHINE: "lab",
+      });
     const plans = (...args: string[]) =>
       spawnSync("node", [join(here, "plan-queue.mjs"), ...args], { encoding: "utf8", env: env() });
     beforeAll(async () => {

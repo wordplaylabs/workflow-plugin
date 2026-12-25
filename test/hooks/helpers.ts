@@ -17,6 +17,7 @@ import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterAll, beforeAll } from "vitest";
+import { SETUP_VARIABLES } from "../setup-variables";
 
 export const here = new URL("../../plugins/workflow/scripts/", import.meta.url).pathname;
 
@@ -47,6 +48,20 @@ export const g = (cwd: string, ...args: string[]) =>
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
+/**
+ * An environment for a script that is to have none of this process's own
+ * variables but those test/setup.ts sets, which keep it off this machine's
+ * real folders and settings, and `own`, which win over them.
+ */
+export const bareEnv = (own: Record<string, string> = {}): Record<string, string> => ({
+  ...Object.fromEntries(
+    SETUP_VARIABLES.flatMap((name) => {
+      const value = process.env[name];
+      return value === undefined ? [] : [[name, value]];
+    }),
+  ),
+  ...own,
+});
 /** A port the system says is free: listened on as port 0, read, closed. */
 export const freePort = () =>
   new Promise<number>((resolve, reject) => {

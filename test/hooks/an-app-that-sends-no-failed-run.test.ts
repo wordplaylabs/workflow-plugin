@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { appLine, webhookLine, unreadLines } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import { WEBHOOK_EVENTS } from "../../plugins/workflow/scripts/github-webhook.mjs";
-import { freePort, fakeClaude } from "./helpers";
+import { bareEnv, freePort, fakeClaude } from "./helpers";
 
 // An app that cannot send a failed run is said once, and its listener reads
 // them itself until it can; so it does for any event the queue reads.
@@ -133,26 +133,23 @@ describe("an app that sends no failed run", () => {
         else process.env.WORKFLOW_ROOT = saved;
       }
     };
-    const env = (port: number, extra: Record<string, string> = {}) => ({
-      PATH: process.env.PATH || "",
-      WORKFLOW_NUMBERS: process.env.WORKFLOW_NUMBERS as string,
-      WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
-      WORKFLOW_LIVE_KEEP: process.env.WORKFLOW_LIVE_KEEP as string,
-      WORKFLOW_ROOT: dir,
-      CLAUDE_PROJECT_DIR: dir,
-      WORKFLOW_WEBHOOK_SECRET: "s3cret",
-      WORKFLOW_WEBHOOK_PORT: String(port),
-      WORKFLOW_GH: join(stub, "gh"),
-      WORKFLOW_CLAUDE: join(stub, "claude"),
-      STUB_ROWS: join(stub, "rows.json"),
-      WORKFLOW_STARTS_LOG: join(stub, "starts.log"),
-      WORKFLOW_USAGE_FILE: join(stub, "usage.json"),
-      CLAUDE_PLUGIN_OPTION_OWNER: "Javi",
-      CLAUDE_PLUGIN_OPTION_MACHINE: "lab",
-      WORKFLOW_APP_ID: "1",
-      WORKFLOW_APP_KEY: pem,
-      ...extra,
-    });
+    const env = (port: number, extra: Record<string, string> = {}) =>
+      bareEnv({
+        WORKFLOW_ROOT: dir,
+        CLAUDE_PROJECT_DIR: dir,
+        WORKFLOW_WEBHOOK_SECRET: "s3cret",
+        WORKFLOW_WEBHOOK_PORT: String(port),
+        WORKFLOW_GH: join(stub, "gh"),
+        WORKFLOW_CLAUDE: join(stub, "claude"),
+        STUB_ROWS: join(stub, "rows.json"),
+        WORKFLOW_STARTS_LOG: join(stub, "starts.log"),
+        WORKFLOW_USAGE_FILE: join(stub, "usage.json"),
+        CLAUDE_PLUGIN_OPTION_OWNER: "Javi",
+        CLAUDE_PLUGIN_OPTION_MACHINE: "lab",
+        WORKFLOW_APP_ID: "1",
+        WORKFLOW_APP_KEY: pem,
+        ...extra,
+      });
     // The block's folders, made anew for a retry.
     const setUp = () => {
       stub = mkdtempSync(join(tmpdir(), "app-lacks-stub-"));

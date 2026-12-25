@@ -361,7 +361,9 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   only when it would open as `workflow:assistant`, and reads that agent
   from the checkout's local settings, the project's shared ones and the
   person's own, the first that names one, as Claude Code does
-  (plans/paseo-reads-every-settings-file.md). What Paseo does not do yet: it
+  (plans/paseo-reads-every-settings-file.md). Claude Code holds a message
+  between chats in two permission modes, so a chat he runs in another
+  mode than the queue's tells him to switch it. What Paseo does not do yet: it
   shows no file, so the assistant names its path; it passes on no alert
   of the assistant's own; it may show an answer without the message that
   caused it; its command takes no compaction window, no MCP

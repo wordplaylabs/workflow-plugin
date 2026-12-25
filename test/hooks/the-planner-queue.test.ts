@@ -1603,8 +1603,12 @@ if (args[0] === "run") {
         stateOf,
         opened,
         quiet,
-        prompt: (id: string, prompt: string, extra: Record<string, string> = {}) =>
-          contextOf(hook("prompt", id, { prompt }, { ...env, ...extra })),
+        prompt: (
+          id: string,
+          prompt: string,
+          extra: Record<string, string> = {},
+          input: Record<string, string> = {},
+        ) => contextOf(hook("prompt", id, { prompt, ...input }, { ...env, ...extra })),
         start: (args: string[] = [], extra: Record<string, string> = {}) =>
           made.queue(["start", "--agent", "assistant", ...args], { ...env, ...extra }),
         paseoCalls: (): string[][] =>
@@ -1857,6 +1861,98 @@ if (args[0] === "run") {
       } finally {
         p.clean();
       }
+    });
+
+    describe("a Paseo chat in another mode than the queue's", () => {
+      const line = `Messages from other chats are held: this chat runs in auto, theirs in bypassPermissions. Do as "A chat in Paseo" in ${join(here, "..", "docs", "handing-on.md")} says of it.`;
+      /** A Paseo project whose person's settings give `bypassPermissions`, and a prompt in a mode. */
+      const inMode = (first: string, key?: string) => {
+        const p = paseoProject(first, key);
+        const local = join(p.dir, ".claude", "settings.local.json");
+        writeFileSync(local, JSON.stringify({ agent: "workflow:assistant" }));
+        mkdirSync(join(p.env.HOME, ".claude"), { recursive: true });
+        writeFileSync(
+          join(p.env.HOME, ".claude", "settings.json"),
+          JSON.stringify({ permissions: { defaultMode: "bypassPermissions" } }),
+        );
+        writeFileSync(p.rows, JSON.stringify([p.mine]));
+        const say = (mode = "", prompt = "Hi") =>
+          p.prompt(
+            p.mine.sessionId,
+            prompt,
+            { PASEO_AGENT_ID: "" },
+            mode ? { permission_mode: mode } : {},
+          );
+        return { ...p, say };
+      };
+
+      it("is told once that messages to it are held", { timeout: 60_000 }, () => {
+        const p = inMode("98100000");
+        try {
+          p.paseoRecord("agent-mine", p.mine.sessionId);
+          const first = p.say("auto");
+          expect(first).toMatch(/^This chat runs in Paseo\./);
+          expect(first.endsWith(`\n\n${line}`)).toBe(true);
+          expect(p.say("auto")).toBe("");
+        } finally {
+          p.clean();
+        }
+      });
+
+      it("is told again after a prompt in the queue's mode", { timeout: 60_000 }, () => {
+        const p = inMode("98200000");
+        try {
+          p.paseoRecord("agent-mine", p.mine.sessionId);
+          expect(p.say("auto")).toContain(line);
+          expect(p.say("bypassPermissions")).toBe("");
+          expect(p.say("auto")).toBe(line);
+        } finally {
+          p.clean();
+        }
+      });
+
+      it(
+        "is told with his own prompt, and again when the queue's mode changes",
+        {
+          timeout: 60_000,
+        },
+        () => {
+          const p = inMode("98600000");
+          try {
+            p.paseoRecord("agent-mine", p.mine.sessionId);
+            expect(p.say("auto", "<task-notification>done</task-notification>")).not.toContain(
+              "Messages from other chats",
+            );
+            expect(p.say("auto")).toBe(line);
+            writeFileSync(
+              join(p.env.HOME, ".claude", "settings.json"),
+              JSON.stringify({ permissions: { defaultMode: "acceptEdits" } }),
+            );
+            expect(p.say("auto")).toBe(line.replace("bypassPermissions", "acceptEdits"));
+          } finally {
+            p.clean();
+          }
+        },
+      );
+
+      it(
+        "is not told without a mode, outside Paseo or without the key",
+        { timeout: 60_000 },
+        () => {
+          const none = inMode("98300000");
+          const outside = inMode("98400000");
+          const keyless = inMode("98500000", "");
+          try {
+            none.paseoRecord("agent-mine", none.mine.sessionId);
+            expect(none.say()).toMatch(/^This chat runs in Paseo\. .*says\.$/);
+            expect(outside.say("auto")).not.toContain("Messages from other chats");
+            keyless.paseoRecord("agent-mine", keyless.mine.sessionId);
+            expect(keyless.say("auto")).not.toContain("Messages from other chats");
+          } finally {
+            for (const p of [none, outside, keyless]) p.clean();
+          }
+        },
+      );
     });
   });
 

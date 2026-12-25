@@ -12570,12 +12570,37 @@ function afterLine(sessionId) {
   }
 }
 
+/** Where the assistant's rules for a chat in Paseo are, as its two lines below name them. */
+const PASEO_RULES = `"A chat in Paseo" in ${join(here, "..", "docs", "handing-on.md")}`;
+
 /** Where a chat Paseo runs finds its rules, given once (decisions.md#assistant-in-paseo); else "". */
 function paseoLine(sessionId) {
   const state = readState(sessionId);
   if (!inPaseo() || !state.paseo?.agentId || state.paseoSaid) return "";
   writeJson(files.state(sessionId), { ...state, paseoSaid: Date.now() });
-  return `This chat runs in Paseo. Read "A chat in Paseo" in ${join(here, "..", "docs", "handing-on.md")} and do as it says.`;
+  return `This chat runs in Paseo. Read ${PASEO_RULES} and do as it says.`;
+}
+
+/**
+ * **That a Paseo chat runs in another permission mode than the queue would
+ * start it in** (decisions.md#assistant-in-paseo), so Claude Code holds the
+ * other chats' messages to it; else "". Given with a prompt of the owner's,
+ * once for the two modes, which the chat's state keeps until a prompt comes
+ * in the queue's own.
+ */
+function paseoModeLine(sessionId, { permission_mode: mode, prompt }) {
+  const state = readState(sessionId);
+  if (!inPaseo() || !state.paseo?.agentId || !mode) return "";
+  const theirs = paseoStart(root).mode;
+  const { paseoModeSaid: said, ...rest } = state;
+  if (mode === theirs) {
+    if (said) writeJson(files.state(sessionId), rest);
+    return "";
+  }
+  const both = `${mode}, theirs in ${theirs}`;
+  if (both === said || !ownPrompt(prompt)) return "";
+  writeJson(files.state(sessionId), { ...rest, paseoModeSaid: both });
+  return `Messages from other chats are held: this chat runs in ${both}. Do as ${PASEO_RULES} says of it.`;
 }
 
 /** The start of the message the queue check sends the open assistant chat. */
@@ -13423,7 +13448,9 @@ function hook(mode, input) {
     }
     // **A chat opened in place of a cold one is told so once**
     // (decisions.md#cold-takes-fresh), whatever its first prompt.
-    const after = [afterLine(sessionId), paseoLine(sessionId)].filter(Boolean).join("\n\n");
+    const after = [afterLine(sessionId), paseoLine(sessionId), paseoModeLine(sessionId, input)]
+      .filter(Boolean)
+      .join("\n\n");
     // The queue check's message, reaching an earlier chat, was passed on above.
     if (isQueueCheck(prompt)) {
       if (after) hookOutput("UserPromptSubmit", after);

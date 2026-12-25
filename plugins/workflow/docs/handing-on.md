@@ -408,6 +408,14 @@ and writes here through it, not through the Claude app.
 - When another chat's message started the turn, open the final message
   with what came in, in a clause: Paseo may show him your answer
   without the message.
+- When a prompt carries a line that begins `Messages from other chats
+  are held`, end that turn's final message, after any line another
+  section here puts last, with `This chat is in <mode>, which blocks
+  other chats' messages to it. Switch it to <mode>.`, and say nothing
+  else about it. The first `<mode>` is this chat's permission mode, the
+  second the other chats', as that line gives them, each by Paseo's
+  name: `Auto mode` for `auto`, `Bypass` for `bypassPermissions`, and
+  for any other the name in the line.
 - `plans` lists this chat under a name Claude Code made up, not
   `<Project> Assistant`. Nothing follows from it.
 

@@ -1,6 +1,9 @@
 // Each variable test/setup.ts sets. `bareEnv` (test/hooks/helpers.ts) passes
 // these on to a script started with an environment of its own, which would
-// else reach this machine's real folders and settings.
+// else reach this machine's real folders and settings. One,
+// WORKFLOW_TESTS_TMPDIR, is set by test/global-setup.ts instead: at the end of
+// the run its `endLeftovers` finds by it each script a test left running, and
+// passes by one started without it.
 export const SETUP_VARIABLES = [
   "PATH",
   "TMPDIR",
@@ -21,4 +24,5 @@ export const SETUP_VARIABLES = [
   "WORKFLOW_NUMBERS",
   "CLAUDE_PROJECT_DIR",
   "WORKFLOW_SOCKS",
+  "WORKFLOW_TESTS_TMPDIR",
 ];

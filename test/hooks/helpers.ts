@@ -50,8 +50,9 @@ export const g = (cwd: string, ...args: string[]) =>
   }).trim();
 /**
  * An environment for a script that is to have none of this process's own
- * variables but those test/setup.ts sets, which keep it off this machine's
- * real folders and settings, and `own`, which win over them.
+ * variables but those SETUP_VARIABLES lists, which keep it off this machine's
+ * real folders and settings and let the run's end find it, and `own`, which
+ * win over them.
  */
 export const bareEnv = (own: Record<string, string> = {}): Record<string, string> => ({
   ...Object.fromEntries(

@@ -705,9 +705,12 @@ plugin option `executors` (a setting of the plugin on that machine, set
 with `claude plugin configure`) is lower runs only that many in each
 project's queue, never more than the file's; `plans`, on the line that
 lists the executors, says the option lowered the file's number
-(decisions.md#executors-per-machine). Each builds one plan at a time,
-and the lowest-numbered free one takes the next plan it may build. A
-plan whose executor is cut off, ended or retired is handed over, and
+(decisions.md#executors-per-machine). A queue's first executor starts
+whatever the machine's load; another starts only while the machine is
+not busy, as "A heavy step takes a slot" says it, and the queue tries
+again every two minutes. Each builds one plan at a time, and the
+lowest-numbered free one takes the next plan it may build. A plan whose
+executor is cut off, ended or retired is handed over, and
 resumed in the worktree it was built in. Its steps are in
 `agents/executor.md`, "Going on". (decisions.md#executor-pool,
 decisions.md#model-limit-falls-back)
@@ -727,7 +730,11 @@ named `machine` is the machine's own, there without a line in the
 project file and shared by every project's queue that one
 operating-system user runs there: one slot, or as many as the machine's
 plugin option `machine_slots` gives (see Installing); a number a project
-file gives it changes nothing. On a machine given more than one slot,
+file gives it changes nothing. While a command holds one of the
+machine's slots, another takes one only while the machine is not busy:
+its load, the one-minute load average with a share added for each such
+command just started and taken off for each just ended, is under its
+cores. With none held, a command runs whatever the load. On a machine given more than one slot,
 each such command is written to start fewer parallel processes than the
 machine has cores. `plans times` says how long builds took from their
 Building line to their push. Its steps are in `docs/push.md`, "Before
@@ -1197,10 +1204,14 @@ queue runs at once on the machine is `executors`, which lowers a
 project file's number and never raises it; unset, the project file's
 number; how many commands that take the resource `machine`, written
 `plans hold machine -- <command>`, run at once on the machine, across
-every project's queue, is `machine_slots`; unset, one. An option is one
-machine's, for all its projects, and `.claude/workflow.local.md` is one
-checkout's: `executors` there replaces the project file's number, and
-the option still lowers it; `machine_slots` is the option's alone.
+every project's queue, is `machine_slots`; unset, one. `plans option
+executors <n>` or `plans option machine_slots <n>` changes that number
+on the machine with no restart, and wins over the environment's and the
+settings'; `--unset` in place of `<n>` takes it back.
+An option is one machine's, for all its projects, and
+`.claude/workflow.local.md` is one checkout's: `executors` there
+replaces the project file's number, and the option still lowers it;
+`machine_slots` is the option's alone.
 
 **The plugin checks its own install at every session's start.** A copy
 missing any of its files is said in the session's first context and

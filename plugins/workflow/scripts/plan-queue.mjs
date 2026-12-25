@@ -137,6 +137,8 @@ import {
   kindOf,
   machine,
   machineSlots,
+  NUMBER_OPTIONS,
+  optionCounts,
   owner,
   ownerReads,
   pluginAgents,
@@ -145,6 +147,7 @@ import {
   REUSE_DEFAULT,
   RESOURCE_NAME,
   sessionAgent,
+  setOption,
   siblingFaults,
   slotsWritten,
   timezoneOf,
@@ -3677,6 +3680,13 @@ function windowOver(usage, now = Date.now()) {
   return over;
 }
 
+/** How long a start the machine's load holds waits before it is tried again. */
+const LOAD_LOOK = 2 * MINUTE;
+
+/** Why the load holds an executor's start until `until`. */
+const loadWhy = ({ settled, cores }, until) =>
+  `the load average is ${Math.round(settled)}, over this machine's ${cores} cores. At ${hhmm(until)} the executor starts if the load average is under ${cores} by then, and is held again if not`;
+
 /**
  * Whether an executor, or with `kind: "planner"` a planner, may start now:
  * `{start, name, note}`, `{defer, until, why}` or `{refuse, why}`. `log` is
@@ -3691,7 +3701,9 @@ function windowOver(usage, now = Date.now()) {
  * the five-hour window is over `FIVE_HOUR_MAX`, 80 percent, or the seven-day
  * one over `SEVEN_DAY_MAX`, 95; refused after a quick death, or once the last
  * `LOOP_RUN` executors or planners of a day ended with nothing done, unless
- * `said` holds the owner's word. A planner alive with room for the brief
+ * `said` holds the owner's word; an executor deferred two minutes while
+ * another of the queue is at work (`elsewhere`) and the machine is busy
+ * (`load`, `machineLoad`'s, null where the load is not asked). A planner alive with room for the brief
  * refuses the start, since the brief is handed to it; one over its ceiling for
  * the brief, or with a question open, does not: an idle one with nothing in
  * hand is replaced, any other is started beside.
@@ -3720,6 +3732,7 @@ export function canStart({
   apart = false,
   limited = false,
   limitHeld = null,
+  load = null,
 }) {
   // **Session names carry the project and the machine** (`Docs Executor 2
   // (lab)`), and the count is per project and per machine (the log is this
@@ -3927,6 +3940,12 @@ export function canStart({
   // No model free for the agent: the start waits for the first reset
   // (decisions.md#model-limit-falls-back).
   if (limitHeld) return { defer: true, until: limitHeld.until, why: limitHeld.why };
+  // **An executor past the queue's first waits while the machine is busy**
+  // (decisions.md#machine-slot), the owner's word or not.
+  if (kind === "executor" && elsewhere.length && load && load.settled >= load.cores) {
+    const until = now + LOAD_LOOK;
+    return { defer: true, until, why: loadWhy(load, until), load };
+  }
   // **The two refusals the owner decides** (decisions.md#starts-bounded): a
   // quick death, and the last five starts of the kind in a day all made
   // since the newest progress, a circuit breaker's failures in a row. A
@@ -5948,7 +5967,8 @@ function dropDeferred(file, paths) {
  * Defers a start to `until` (ms): one timer per deferral file (`file`, the
  * agent's by default, or `asking` for the window's), the deferral written
  * where `plans` shows it. **Paused, the deferral is held**: the file is
- * written with no timer (`pid: null`), and `resume` re-arms it.
+ * written with no timer (`pid: null`), and `resume` re-arms it. `load`, the
+ * machine's load when that is what holds the start.
  */
 function defer(
   until,
@@ -5959,6 +5979,7 @@ function defer(
   file = agent,
   retired = "",
   said = "",
+  { load = null } = {},
 ) {
   const old = readJson(files.deferred(file));
   stopTimer("start", old?.pid);
@@ -5972,6 +5993,13 @@ function defer(
     file === "asking"
       ? Math.max(Math.min(until, old?.until || Infinity), Date.now() + MINUTE)
       : Math.max(until, old?.until || 0, Date.now() + MINUTE);
+  // A later deferral of another cause keeps its reason with its time; the
+  // load's words name the time the timer has.
+  if (load && old && !old.load && old.until > until) {
+    load = null;
+    why = old.why;
+  }
+  if (load) why = loadWhy(load, when);
   const stop = replace || old?.replace || "";
   // **A deferred start keeps the owner's word**
   // (decisions.md#starts-bounded): the timer removes this file before it
@@ -5997,6 +6025,7 @@ function defer(
     replace: stop,
     ...(because ? { retired: because } : {}),
     ...(word ? { said: word } : {}),
+    ...(load ? { load } : {}),
   });
   const time = hhmm(when);
   return held
@@ -6928,17 +6957,15 @@ function startOnReady({ now = Date.now(), alive = pidAlive } = {}) {
   if (!proj().found || proj().form === "compact" || pausedSince()) return "";
   // A start already deferred to the window's reset has its timer: none again.
   const deferred = readJson(files.deferred("executor"));
-  if (deferred?.pid && deferred.until > now) return "";
+  // One the load holds leaves a hand-over free, which no load holds.
+  const pending = Boolean(deferred?.pid && deferred.until > now);
+  if (pending && !deferred.load) return "";
+  const states = pending ? ["handed", "building"] : ["ready", "handed", "building"];
   // A plan its planner is still asking about is that chat's for its window ("Asked once").
   const asking = readJson(files.deferred("asking"));
   const held = asking?.until > now ? asking.paths || [] : [];
   const plans = readPlans(join(root, "plans"));
-  if (
-    !plans.some(
-      (p) =>
-        ["ready", "handed", "building"].includes(p.state) && !held.includes(p.path) && !onHold(p),
-    )
-  )
+  if (!plans.some((p) => states.includes(p.state) && !held.includes(p.path) && !onHold(p)))
     return "";
   // One executor holding its lock is not free; with several, an idle one
   // holding its lock may be, so `start` reads the sessions.
@@ -6993,7 +7020,11 @@ function startOnReady({ now = Date.now(), alive = pidAlive } = {}) {
   }
   try {
     // The net messages nobody: an idle chat in the taker's number is retired for a fresh one.
-    const said = start([], { why: "plans were ready and no executor was alive", net: true });
+    const said = start([], {
+      why: "plans were ready and no executor was alive",
+      net: true,
+      resuming: pending,
+    });
     // Only a start is said at a stop: nothing waiting after all, a refusal or
     // a deferral would repeat at every turn, and `plans` says on its first
     // line why none starts.
@@ -7010,6 +7041,22 @@ function startOnReady({ now = Date.now(), alive = pidAlive } = {}) {
   }
 }
 
+/** Whether an executor's session is at work: alive, and with a plan under way or in a turn. */
+const executorBuilds = (one) =>
+  one.status !== "not running" && (Boolean(one.on) || !/^idle\b/.test(one.status || ""));
+
+/**
+ * Whether as many executors are at work as may be, one in a number above the
+ * most counted too: it goes on when the most is lowered (`plans option
+ * executors`), and a free lower number is not started beside it.
+ */
+const capFull = (sessions, executors) =>
+  new Set(
+    sessions
+      .filter((one) => one.number && !one.retired && executorBuilds(one))
+      .map((one) => one.number),
+  ).size >= executors;
+
 /**
  * The first line's words for no executor alive: with plans ready,
  * that the next hook or timer starts one, or why none does, from `canStart`
@@ -7023,8 +7070,27 @@ function noneAliveWords(plans, live, { many = false } = {}) {
     ? `${free.length} ${free.length === 1 ? "plan" : "plans"} free`
     : `The executor: none alive; ${free.length} ${free.length === 1 ? "plan" : "plans"} ready`;
   const lock = readJson(files.lock(1));
+  // With several, none starts while no number is free, and one past the
+  // queue's first only while the machine is not busy, as `startHere` judges it.
+  let elsewhere = [];
+  let load = null;
+  if (many) {
+    const sessions = live ? sessionsOf("executor", live, readLocks(), { plans }) : [];
+    const claims = readClaims(plans, live);
+    const { executors } = proj();
+    const next = capFull(sessions, executors)
+      ? null
+      : free.find((plan) => takerFor(plan, { executors, sessions, claims }));
+    if (!next) return `${count}, but none starts: every executor is at work.`;
+    elsewhere = sessions
+      .filter((one) => one.number && !one.retired && executorBuilds(one))
+      .map((one) => one.name);
+    if (elsewhere.length && next.state !== "handed") load = machineLoad();
+  }
   const decision = canStart({
     kind: "executor",
+    elsewhere,
+    load,
     lock: many ? null : lock,
     alive: () => holderAlive(lock, live),
     log: readLog(),
@@ -7039,14 +7105,10 @@ function noneAliveWords(plans, live, { many = false } = {}) {
     taken: [],
     machine: machine().name,
   });
-  // With several, none starts while no number is free.
-  if (many) {
-    const sessions = live ? sessionsOf("executor", live, readLocks(), { plans }) : [];
-    const claims = readClaims(plans, live);
-    if (!free.some((plan) => takerFor(plan, { executors: proj().executors, sessions, claims })))
-      return `${count}, but none starts: every executor is at work.`;
-  }
   if (decision.refuse) return `${count}, but none starts: ${decision.why.replace(/\.$/, "")}.`;
+  // Once a start was tried and held, its timer's time, not one two minutes from now.
+  const held = decision.load ? readJson(files.deferred("executor")) : null;
+  if (held?.load && held.until > Date.now()) Object.assign(decision, held);
   if (decision.defer)
     return `${count}, but none starts: until ${hhmm(decision.until)}, ${decision.why}.`;
   return many
@@ -7724,6 +7786,7 @@ function startHere(
     message = "",
     model = "",
     stuck = false,
+    resuming = false,
   } = {},
 ) {
   if (!proj().found) return NO_PROJECT;
@@ -7790,7 +7853,10 @@ function startHere(
         ? freeBriefs(plans, { live, replace })
             .slice(0, 1)
             .map((p) => p.path)
-        : readyForExecutor(plans).map((p) => p.path);
+        : readyForExecutor(plans)
+            // Only a hand-over, while the load holds the rest (`startOnReady`).
+            .filter((p) => !resuming || p.state === "handed")
+            .map((p) => p.path);
   if (!paths.length && kind !== "assistant") return "Nothing is waiting in the queue.";
   // **Nor an executor on a list that cannot be read**: refused before a plan is
   // picked or claimed, as `canStart` refuses it, so no plan or worktree is
@@ -7888,12 +7954,16 @@ function startHere(
   // The claims a start made that name their number: their sessions are at
   // work there, listed or not, for the start's span (`heldNumber`).
   let numbered = [];
+  let slotted = [];
   if (kind === "executor" && agent === "executor") {
     // The replaced session's claims order two handed plans as its own hooks
     // do, and hold none from this start.
     const replaced = claimsFor(plans, live, replace);
     const claims = holding(replaced.others);
     numbered = Object.values(claims).filter((one) => heldNumber(one) && one.name);
+    slotted = Object.entries(claims)
+      .map(([key, one]) => ({ number: Number(/^slot:(\d+)$/.exec(key)?.[1]), name: one.name }))
+      .filter((one) => one.number && one.name);
     const free = freePlans(plans, { claims, own: replaced.own });
     const sessions = sessionsOf("executor", live, readLocks(), { plans })
       // A chat in the checkout is no number's: it builds nothing there.
@@ -7928,7 +7998,7 @@ function startHere(
         plan.state !== "handed" &&
         takerFor(plan, { executors: own, from: own, sessions, claims, trees })) ||
       takerFor(plan, { executors, sessions, claims, trees });
-    const pick = open.find(takeOf);
+    const pick = capFull(sessions, executors) ? null : open.find(takeOf);
     if (!pick) {
       // A handed plan waits for its own worktree's executor.
       const own = ownTree(open[0], executors, trees);
@@ -7936,7 +8006,9 @@ function startHere(
         const there = sessions.find((one) => one.number === own && !one.retired);
         return `${open[0].path} waits on executor-${own}, where it was built${there?.on ? ` and ${there.name} is building ${there.on}` : ""}: it is resumed there once that executor is free.`;
       }
-      const listed = sessions.filter((one) => one.number <= executors).map((one) => one.name);
+      const listed = sessions
+        .filter((one) => one.number <= executors || executorBuilds(one))
+        .map((one) => one.name);
       const busy = [
         ...new Set([
           ...listed,
@@ -8113,6 +8185,23 @@ function startHere(
   const held = heldLimits();
   const onModel = model || fallbackModel(ownModel, held);
   const limitHeld = model ? null : limitWait(ownModel, held);
+  // The queue's executors in the other numbers, and the starts under way there.
+  const others =
+    kind === "executor"
+      ? sessionsOf("executor", live, readLocks(), { plans, usageFor: () => null }).filter(
+          (one) => one.number && one.number !== number && !one.retired,
+        )
+      : [];
+  const starting = [
+    ...going,
+    ...numbered.filter((one) => one.number !== number).map((one) => one.name),
+    // One that has only its number's slot yet, its launch still under way.
+    ...slotted.filter((one) => one.number !== number).map((one) => one.name),
+  ];
+  // **The load holds no hand-over and no queue's first executor**
+  // (decisions.md#machine-slot): one idle or with no process is not at work.
+  const resumed = plans.find((p) => p.path === paths[0])?.state === "handed";
+  const load = !resumed && (starting.length || others.some(executorBuilds)) ? machineLoad() : null;
   const decision = canStart({
     kind,
     lock: readJson(files.lock(number)),
@@ -8153,14 +8242,8 @@ function startHere(
                 : {}),
             })),
     brief: kind === "executor" ? "" : paths[0] || "",
-    elsewhere:
-      kind === "executor"
-        ? sessionsOf("executor", live, readLocks(), { plans, usageFor: () => null })
-            .filter((one) => one.number && one.number !== number && !one.retired)
-            .map((one) => one.name)
-            .concat(going)
-            .concat(numbered.filter((one) => one.number !== number).map((one) => one.name))
-        : [],
+    elsewhere: [...others.map((one) => one.name), ...starting],
+    load,
     // This checkout's chats only: one in another checkout reads another queue.
     // The chat a copy replaces is stopped once the copy is confirmed, so it
     // is not counted, nor, for a copy, another to be copied.
@@ -8246,6 +8329,9 @@ function startHere(
     }
     return `Deferred until ${hhmm(decision.until)}: ${decision.why}; ${due.join(", ")}.`;
   }
+  // A dry run says it and arms nothing.
+  if (decision.defer && dry)
+    return `Deferred until ${hhmm(decision.until)}: ${decision.why}; ${paths.join(", ")}.`;
   // The window's start, deferred by usage, stays the window's, so at the reset
   // it still replaces an idle executor.
   if (decision.defer)
@@ -8258,6 +8344,7 @@ function startHere(
       deferral === "asking" ? deferral : kind,
       why,
       said,
+      { load: decision.load },
     );
   // The sentence a start past a refusal on the owner's word adds, in its
   // output and in its log line's why.
@@ -8705,6 +8792,8 @@ function startHere(
         agentOfDeferral(file),
         file,
         rest.retired || "",
+        "",
+        rest,
       );
     }
   // **The brief started on is leased to the planner started on it**, so no
@@ -12123,7 +12212,8 @@ function workState({ plans = null, live = liveSessions(), deferred = null } = {}
       ].map((p) => `${p.path}'s executor is not running`)
     : [];
   const later = deferred === null ? readJson(files.deferred("executor")) : deferred;
-  if (later?.until > Date.now())
+  // One the load holds is no fault: its timer tries again every two minutes.
+  if (later?.until > Date.now() && !later.load)
     faults.push(`a start waits until ${hhmm(later.until)}: ${later.why || "deferred"}`);
   faults.push(
     ...notes
@@ -17249,8 +17339,9 @@ export async function ghCommand(
  * a slot `executor.hold.<name>.<k>.json`, both in the checkout's `.claude/`,
  * so every worktree's executor shares them. `machine` is every project's
  * (decisions.md#machine-slot): one slot, or as many as the machine's plugin
- * option `machine_slots` gives, its files in the plugin's data folder, so
- * every queue of the person on the machine shares them.
+ * option `machine_slots` gives while the machine is not busy (`heldByLoad`),
+ * its files in the plugin's data folder, so every queue of the person on the
+ * machine shares them.
  */
 const HOLD_POLL = 5000;
 /** The default wait for a slot, in minutes, and the exit when none came (EX_TEMPFAIL). */
@@ -17372,41 +17463,127 @@ function inBrackets(holders, name = "") {
   return holders.length ? ` (${holdersWords(holders, name)})` : "";
 }
 
+/** "22: this command starts once it is under 16 (this machine has 16 cores)": what the load holds, and until when. */
+const busyWords = ({ settled, cores }, what) =>
+  `${Math.round(settled)}: ${what} starts once it is under ${cores} (this machine has ${cores} cores)`;
+
 /**
  * `plans`'s line per resource in use or waited for, and the machine's with
  * none taken where its option gives it more than one slot, as Jenkins lists a
- * node's idle executors: the person who set the option sees it read.
+ * node's idle executors: the person who set the option sees it read. It says
+ * when the load alone holds the oldest command waiting.
  */
 function resourceLines(holds = holdsNow()) {
   const idle =
     !holds.has(MACHINE) && machineSlots() > 1 ? [[MACHINE, { slots: [], waiting: [] }]] : [];
   return [...holds, ...idle]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(
-      ([name, { slots, waiting }]) =>
-        `${name}: ${slots.length} of ${slotsOf(name)} taken${inBrackets(slots, name)}, ${waiting.length} waiting${inBrackets(waiting, name)}`,
-    );
+    .map(([name, { slots, waiting }]) => {
+      const busy = waiting.length ? heldByLoad(name, { slots }) : null;
+      return `${name}: ${slots.length} of ${slotsOf(name)} taken${inBrackets(slots, name)}, ${waiting.length} waiting${inBrackets(waiting, name)}${busy ? `; a slot is free, but the load average is ${busyWords(busy, "the waiting command")}` : ""}`;
+    });
+}
+
+/**
+ * The system's load averages, over one, five and fifteen minutes; in the tests
+ * (test/setup.ts) all three `WORKFLOW_LOAD`, a number or the path of a file
+ * holding one, read at each look, so nothing of theirs follows the machine's.
+ */
+function loads() {
+  const given = process.env.WORKFLOW_LOAD;
+  if (!given) return loadavg();
+  const load = Number(isAbsolute(given) ? readFileSync(given, "utf8") : given);
+  return [load, load, load];
 }
 
 /**
  * **`plans` says the load** (decisions.md#machine-slot): the line when the
  * five-minute load average is over twice the machine's cores, where tests
- * start to time out; else "". It says, and gates nothing, as GNU make's `-l`
- * would: a process left running would then stop every build.
+ * start to time out; else "". It warns of commands nobody holds; what is held
+ * waits by `settledLoad`.
  */
-export function loadLine({
-  // The tests' own load (test/setup.ts), so no line of theirs follows the machine's.
-  load = process.env.WORKFLOW_LOAD ? Number(process.env.WORKFLOW_LOAD) : loadavg()[1],
-  cores = availableParallelism(),
-} = {}) {
+export function loadLine({ load = loads()[1], cores = availableParallelism() } = {}) {
   if (!(load > 2 * cores)) return "";
   return `The load average is ${Math.round(load)} on ${cores} cores over the last five minutes. Above twice the cores (${2 * cores} here), tests time out. A heavy command (a test run, a browser run) waits its turn when it is run as: plans hold machine -- <command>`;
 }
 
 /**
+ * **The load once what just started or ended shows in it**
+ * (decisions.md#machine-slot): the one-minute average, which follows a change
+ * by `1 - e^-t` over t minutes, with a share of the cores for the part of each
+ * command in `running` (when it started) it does not show yet, less the part
+ * of each in `ended` (`{ start, end }`) it still shows; never under 0. A share
+ * is the cores over `most`, the machine's slots.
+ */
+export function settledLoad({ load, cores, most, running = [], ended = [], now = Date.now() }) {
+  const share = cores / most;
+  // No later than now: a clock set back would count one command as many.
+  const left = (at) => Math.exp(-Math.max(0, now - at) / MINUTE);
+  const sum = (parts) => parts.reduce((a, b) => a + b, 0);
+  const unseen = sum(running.map(left));
+  const lingering = sum(ended.map(({ start, end }) => left(end) - left(start)));
+  return Math.max(0, load + share * (unseen - lingering));
+}
+
+/** The record of a heavy command that ended, in the data folder, for `settledLoad`. */
+const DONE_FILE = /^executor\.done\.[0-9]+\.json$/;
+/** An ended command older than this no longer shows in the one-minute average. */
+const DONE_KEPT = 5 * MINUTE;
+
+/** The heavy commands ended within `DONE_KEPT`; with `drop`, the older records are removed. */
+function endedLately({ drop = false } = {}) {
+  let names = [];
+  try {
+    names = readdirSync(data()).filter((file) => DONE_FILE.test(file));
+  } catch {
+    // No such folder yet: nothing has run.
+  }
+  return names.flatMap((file) => {
+    const one = readJson(join(data(), file));
+    if (one?.end > Date.now() - DONE_KEPT) return [one];
+    if (drop) rmSync(join(data(), file), { force: true });
+    return [];
+  });
+}
+
+/**
+ * How busy the machine is, `{ settled, cores }`: busy at `settled >= cores`.
+ * `slots`, the machine's slots taken; `ahead`, how many commands waiting are
+ * counted as started now.
+ */
+function machineLoad({ slots = holdsNow().get(MACHINE)?.slots || [], ahead = 0 } = {}) {
+  const cores = availableParallelism();
+  const now = Date.now();
+  const settled = settledLoad({
+    load: loads()[0],
+    cores,
+    most: machineSlots(),
+    running: [...slots.map((one) => one.at), ...Array(ahead).fill(now)],
+    ended: endedLately(),
+    now,
+  });
+  return { settled, cores };
+}
+
+/**
+ * **A heavy command past the first waits while the machine is busy**
+ * (decisions.md#machine-slot): the load that holds the ticket at `place` in
+ * line back from a free slot of `name`, else null. The first command goes
+ * whatever the load, and a ticket is judged as if those before it had started,
+ * so a later one never goes in their place. A project's own resources are not
+ * held by the load.
+ */
+function heldByLoad(name, { slots = [], place = 0 } = {}) {
+  if (name !== MACHINE || slots.length + place === 0) return null;
+  if (place < 0 || slots.length + place >= slotsOf(name)) return null;
+  const load = machineLoad({ slots, ahead: place });
+  return load.settled >= load.cores ? load : null;
+}
+
+/**
  * Takes a free slot of `name` for this process's ticket when as many slots
- * are free as there are tickets up to its own, oldest first, under the
- * resource's guard: the slot's number, or 0. A ticket dropped while this
+ * are free as there are tickets up to its own, oldest first, and the load does
+ * not hold it (`heldByLoad`), under the resource's guard: the slot's number, or 0. A ticket dropped while this
  * process could not touch it (stopped, say) is written again with its time.
  */
 function takeSlot(name, me) {
@@ -17421,6 +17598,8 @@ function takeSlot(name, me) {
     const free = slotsOf(name, project(root).resources) - slots.length;
     const place = waiting.findIndex((one) => one.pid === me.pid);
     if (place < 0 || place >= free) return 0;
+    if (name === MACHINE) endedLately({ drop: true });
+    if (heldByLoad(name, { slots, place })) return 0;
     const taken = new Set(slots.map((one) => one.k));
     let k = 1;
     while (taken.has(k)) k++;
@@ -17487,9 +17666,23 @@ async function holdCommand(args) {
   };
   const ticket = holdFiles.ticket(name, me.pid);
   let k = 0;
+  let child = null;
   const cleanup = () => {
     dropOwn(ticket);
-    if (k) dropOwn(holdFiles.slot(name, k));
+    if (!k) return;
+    const slot = readJson(holdFiles.slot(name, k));
+    // **What just ended is still in the load** (`settledLoad`): written before
+    // the slot goes, once, by the process that held it and started its command.
+    if (name === MACHINE && child?.pid && slot?.pid === process.pid)
+      try {
+        writeJson(join(data(), `executor.done.${process.pid}.json`), {
+          start: slot.at,
+          end: Date.now(),
+        });
+      } catch {
+        // Unwritten, the next command waits for the average to fall.
+      }
+    dropOwn(holdFiles.slot(name, k));
   };
   process.on("exit", cleanup);
   // **Alive is touched**: the ticket, then the slot, every third of the
@@ -17503,7 +17696,6 @@ async function holdCommand(args) {
     }
   }, HOLD_STALE / 3);
   touch.unref();
-  let child = null;
   const numbered = (signal) => 128 + (constants.signals[signal] || 0);
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
     process.on(signal, () => {
@@ -17526,17 +17718,29 @@ async function holdCommand(args) {
   if (!k) {
     const { slots = [], waiting = [] } = holdsNow().get(name) || {};
     const ahead = waiting.findIndex((one) => one.pid === me.pid);
+    const busy = heldByLoad(name, { slots, place: ahead });
     say(
-      `Waiting for ${name}: ${slots.length} of ${slotsOf(name)} taken${inBrackets(slots, name)}, ${Math.max(0, ahead)} ahead.`,
+      `Waiting for ${name}: ${slots.length} of ${slotsOf(name)} taken${inBrackets(slots, name)}, ${Math.max(0, ahead)} ahead.${busy ? ` A slot is free, but the load average is ${busyWords(busy, "this command")}.` : ""}`,
     );
     const poll = Number(process.env.WORKFLOW_HOLD_POLL) || HOLD_POLL;
     const deadline = me.at + minutes * MINUTE;
     while (!k) {
       const left = deadline - Date.now();
       if (left <= 0) {
+        const { slots = [], waiting = [] } = holdsNow().get(name) || {};
+        const busy = heldByLoad(name, {
+          slots,
+          place: waiting.findIndex((one) => one.pid === me.pid),
+        });
         cleanup();
+        if (busy) {
+          say(
+            `After ${minutes} minutes a slot of ${name} is free, but the load average is ${busyWords(busy, "this command")}. Nothing was run.`,
+          );
+          return HOLD_GAVE_UP;
+        }
         say(
-          `No slot of ${name} came free in ${minutes} minutes${inBrackets(holdsNow().get(name)?.slots || [], name)}: nothing was run.`,
+          `No slot of ${name} came free in ${minutes} minutes${inBrackets(slots, name)}: nothing was run.`,
         );
         return HOLD_GAVE_UP;
       }
@@ -17697,7 +17901,7 @@ function checkCommand() {
   const machineLine =
     slots && typeof slots === "object" && !Array.isArray(slots) && Object.hasOwn(slots, MACHINE)
       ? [
-          `The line "${MACHINE}: ${slotsWritten(slots[MACHINE])}" under "resources" in .claude/workflow.md has no effect. The number of commands with "plans hold ${MACHINE} --" in front that run at once is set on each computer separately, for all its projects together, and never in a project's file. On this computer that number is ${machineSlots()}. To change it, type /plugin configure workflow in a chat on this computer and set "How many test runs and builds run at once on this machine" (machine_slots in the settings file).`,
+          `The line "${MACHINE}: ${slotsWritten(slots[MACHINE])}" under "resources" in .claude/workflow.md has no effect. The number of commands with "plans hold ${MACHINE} --" in front that run at once is set on each computer separately, for all its projects together, and never in a project's file. On this computer that number is ${machineSlots()}. To change it, run: plans option ${NUMBER_OPTIONS[0]} <n>`,
         ]
       : [];
   // Said, and no fault: without issues no issue's event reaches the queue
@@ -17713,6 +17917,57 @@ function checkCommand() {
     said: [...denied, ...machineLine, ...labelsLine, text].join("\n"),
     status: faults || denied.length ? 1 : 0,
   };
+}
+
+/**
+ * **`plans option`** (decisions.md#executors-per-machine): reads or changes
+ * the machine's two numbers with no chat ended, since every look reads them
+ * anew. Its words are typed ones, so a number is a whole number and no more.
+ */
+function optionCommand([key, value, ...more]) {
+  const unset = (one) =>
+    one === "machine_slots"
+      ? "since nothing sets it"
+      : "each project's .claude/workflow.md decides";
+  const number = (one) => optionCounts(one)[0]?.n || (one === "machine_slots" ? 1 : 0);
+  if (key === undefined)
+    return NUMBER_OPTIONS.map((one) => {
+      const [first, second] = optionCounts(one);
+      const slots = one === "machine_slots";
+      if (!first) return slots ? `${one}: 1, ${unset(one)}` : `${one}: not set, so ${unset(one)}`;
+      // Under a number of the command's own, what `--unset` gives back.
+      const under = second ? `${second.n}, ${second.from}` : `${slots ? "1, " : ""}${unset(one)}`;
+      const own = first.from.startsWith("set by");
+      return `${one}: ${first.n}, ${first.from}${own ? ` (otherwise ${under})` : ""}`;
+    }).join("\n");
+  const set = /^[1-9]\d{0,5}$/.test(value ?? "");
+  if (
+    !NUMBER_OPTIONS.includes(key) ||
+    more.length ||
+    !(value === undefined || value === "--unset" || set)
+  )
+    return refuse(
+      "plans option takes machine_slots or executors, then a whole number of 1 or more or --unset; alone, it prints both.",
+    );
+  if (value === undefined) return String(number(key));
+  if (value === "--unset") {
+    setOption(key);
+    const [first] = optionCounts(key);
+    const now = first
+      ? `It is now ${first.n}, ${first.from}.`
+      : key === "machine_slots"
+        ? `It is now 1, ${unset(key)}.`
+        : "Each project's .claude/workflow.md now decides how many executors its queue runs.";
+    return `${key} is no longer set by the plans option command on this machine. ${now}`;
+  }
+  const before = number(key) || "each project's .claude/workflow.md decided";
+  setOption(key, Number(value));
+  const one = value === "1";
+  const what =
+    key === "machine_slots"
+      ? `heavy command${one ? "" : "s"} (test runs, builds) now run${one ? "s" : ""} at once on this machine, all its projects counted together`
+      : `executor${one ? "" : "s"} now run${one ? "s" : ""} at once in each project's queue on this machine`;
+  return `At most ${value} ${what} (${key}); before, ${before}. Nothing that is running is stopped.`;
 }
 
 /** `plans chat`: what it runs, said, then the chat itself in this terminal. */
@@ -17862,6 +18117,7 @@ function resumeCommand() {
       kind,
       deferred.retired || "",
       deferred.said || "",
+      deferred,
     );
     armed.push(deferredWords(readJson(files.deferred(kind)) || deferred));
   }
@@ -17933,6 +18189,10 @@ function fireStart(args) {
   const file = files.deferred(
     options.deferral || (options.agent === "planner" ? "planner" : "executor"),
   );
+  // **A start the load held is tried again as the net's** (`startOnReady`): an
+  // executor gone idle since, which nobody messages now, is replaced.
+  const held = readJson(file);
+  if (held?.pid === process.pid && held.load) options.net = true;
   // A lease timer that fires takes its pid out of the table, so a
   // lease written while it starts a planner never kills it.
   if (options.deferral === "handed" && readJson(file)?.pid === process.pid)
@@ -18066,6 +18326,13 @@ const COMMANDS = [
     usage:
       "plans hold <name> [--wait <minutes>] -- <command>   run a heavy step when a slot of <name> is free",
     run: (rest) => holdCommand(rest).then((status) => ({ status })),
+  },
+  // decisions.md#executors-per-machine
+  {
+    word: "option",
+    usage:
+      "plans option [machine_slots|executors [<n> | --unset]]   read or change how many test runs and builds, and how many executors, run at once on this machine; a change takes effect at once",
+    run: optionCommand,
   },
   {
     word: "cost",

@@ -1602,6 +1602,12 @@ if (args[0] === "-p") {
     it("the queue check sends nothing with work under way and no fault, and arms the next", () => {
       const { check, armed, sent, plan, note, dir } = project("Quiet");
       plan("ready.md");
+      // A start the machine's load holds is none: its timer tries again.
+      const load = { settled: 22, cores: 16 };
+      writeFileSync(
+        join(dir, ".claude", "executor.deferred"),
+        JSON.stringify({ until: Date.now() + 120_000, why: "the load average is 22", load }),
+      );
       const before = Date.now();
       check();
       expect(sent()).toEqual([]);

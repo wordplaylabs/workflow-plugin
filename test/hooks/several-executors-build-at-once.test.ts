@@ -11,6 +11,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { availableParallelism } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { executorsOf } from "../../plugins/workflow/scripts/project.mjs";
@@ -37,7 +38,9 @@ import {
 } from "../../plugins/workflow/scripts/tokens.mjs";
 import { timesOf } from "../../plugins/workflow/scripts/times.mjs";
 import {
+  canStart,
   loadLine,
+  settledLoad,
   freePlans,
   takerFor,
   endedEdit,
@@ -2706,6 +2709,371 @@ describe("several executors build at once", () => {
     expect(readdirSync(shared.WORKFLOW_DATA).filter((f) => f.includes(".machine."))).toEqual([]);
   });
 
+  /** A machine of three slots with a load a test sets as it goes. */
+  const loaded = (name: string, load: string) => {
+    const data = temp(`${name}-`);
+    const file = join(data, "load");
+    const set = (value: string) => writeFileSync(file, value);
+    set(load);
+    const extra = {
+      WORKFLOW_DATA: data,
+      WORKFLOW_LOAD: file,
+      CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "3",
+    };
+    const waits = (pid: number | undefined) =>
+      existsSync(join(data, `executor.wait.machine.${pid}.json`));
+    return { extra, set, waits, data };
+  };
+  const cores = availableParallelism();
+
+  it("a second heavy step waits while the machine is busy, and runs once the load falls", async () => {
+    const one = holding("", "Acme");
+    const { extra, set, waits } = loaded("load-falls", "10000");
+    const a = one.hold("a", ["machine"], {
+      seconds: 10,
+      extra: { ...extra, WORKFLOW_EXECUTOR: "2" },
+    });
+    await one.until(() => one.lines().includes("start a"));
+    const b = one.hold("b", ["machine"], { extra: { ...extra, WORKFLOW_EXECUTOR: "1" } });
+    await one.until(() => waits(b.child.pid));
+    const listed = one.queue(["list"], {}, extra);
+    const late = await one.hold("late", ["machine", "--wait", "0"], { extra }).done;
+    expect(late.code).toBe(75);
+    expect(late.err).toMatch(
+      /\nAfter 0 minutes a slot of machine is free, but the load average is \d+: this command starts once it is under \d+ \(this machine has \d+ cores\)\. Nothing was run\.\n$/,
+    );
+    expect(one.lines()).toEqual(["start a"]);
+    const number = String.raw`1000\d|100[1-9]\d`;
+    expect(listed).toMatch(
+      new RegExp(
+        String.raw`\nmachine: 1 of 3 taken \(executor 2 in Acme, since \d\d:\d\d\), 1 waiting \(executor 1 in Acme, since \d\d:\d\d\); a slot is free, but the load average is (${number}): the waiting command starts once it is under ${cores} \(this machine has ${cores} cores\)\n`,
+      ),
+    );
+    set("0");
+    await Promise.all([a.done, b.done]);
+    // It ran beside the first, not after it.
+    expect(one.lines().slice(0, 2)).toEqual(["start a", "start b"]);
+    expect((await b.done).err).toMatch(
+      new RegExp(
+        String.raw`^Waiting for machine: 1 of 3 taken \(executor 2 in Acme, since \d\d:\d\d\), 0 ahead\. A slot is free, but the load average is (${number}): this command starts once it is under ${cores} \(this machine has ${cores} cores\)\.\nmachine is free: running `,
+      ),
+    );
+  });
+
+  it("a waiting heavy step runs when the one before it ends, whatever the load", async () => {
+    const one = holding("", "Acme");
+    const { extra, waits, data } = loaded("load-stays", "10000");
+    const a = one.hold("a", ["machine"], { seconds: 2, extra });
+    await one.until(() => one.lines().includes("start a"));
+    const b = one.hold("b", ["machine"], { extra });
+    await one.until(() => waits(b.child.pid));
+    // The oldest goes first: a later one never takes the place the load holds.
+    const c = one.hold("c", ["machine"], { extra });
+    await Promise.all([a.done, b.done, c.done]);
+    expect(one.lines()).toEqual(["start a", "end a", "start b", "end b", "start c", "end c"]);
+    // Each leaves its record; one over five minutes old goes at the next look.
+    const records = () => readdirSync(data).filter((file) => file.startsWith("executor.done."));
+    expect(records()).toHaveLength(3);
+    const first = join(data, records()[0]);
+    writeFileSync(first, JSON.stringify({ start: 0, end: Date.now() - 6 * 60_000 }));
+    await one.hold("d", ["machine"], { seconds: 0, extra }).done;
+    expect(existsSync(first)).toBe(false);
+    expect(records()).toHaveLength(3);
+  });
+
+  it("the first heavy step runs whatever the load", async () => {
+    const one = holding("", "Acme");
+    const { extra } = loaded("load-first", "10000");
+    const { code, err } = await one.hold("a", ["machine"], { seconds: 0, extra }).done;
+    expect(code).toBe(0);
+    expect(err).toBe("");
+    expect(one.lines()).toEqual(["start a", "end a"]);
+  });
+
+  it("counts a heavy step just started or ended in the load", () => {
+    const now = 1_766_600_000_000;
+    const at = { cores: 16, most: 3, now };
+    expect(settledLoad({ ...at, load: 2, running: [now, now] })).toBeCloseTo(12.67, 2);
+    const ended = [{ start: now - 600_000, end: now }];
+    expect(settledLoad({ ...at, load: 17, ended })).toBeCloseTo(11.67, 2);
+    expect(settledLoad({ ...at, load: 0, running: [now - 60_000] })).toBeCloseTo(1.96, 2);
+    expect(settledLoad({ ...at, load: 2, ended })).toBe(0);
+  });
+
+  it("plans option changes the machine's slots with no restart", async () => {
+    const one = holding("", "Acme");
+    const { extra, waits } = loaded("option-slots", "0");
+    expect(one.queue(["option", "machine_slots", "2"], {}, extra)).toBe(
+      "At most 2 heavy commands (test runs, builds) now run at once on this machine, all its projects counted together (machine_slots); before, 3. Nothing that is running is stopped.\n",
+    );
+    expect(one.queue(["list"], {}, extra)).toMatch(/\nmachine: 0 of 2 taken, 0 waiting\n/);
+    const a = one.hold("a", ["machine"], { seconds: 10, extra });
+    const b = one.hold("b", ["machine"], { seconds: 10, extra });
+    await one.until(() => one.lines().length === 2);
+    const c = one.hold("c", ["machine"], { extra });
+    await one.until(() => waits(c.child.pid));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(waits(c.child.pid)).toBe(true);
+    expect(one.queue(["option", "machine_slots", "--unset"], {}, extra)).toBe(
+      "machine_slots is no longer set by the plans option command on this machine. It is now 3, from the environment variable CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS.\n",
+    );
+    await Promise.all([a.done, b.done, c.done]);
+    expect(one.lines()[2]).toBe("start c");
+    expect((await c.done).err).toMatch(
+      /^Waiting for machine: 2 of 2 taken \([^\n]*\), 0 ahead\.\n/,
+    );
+  });
+
+  it("plans option reads, sets and refuses", () => {
+    const one = pool("Option", {});
+    const nothing = {
+      WORKFLOW_DATA: temp("option-"),
+      HOME: temp("option-home-"),
+      CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "",
+      CLAUDE_PLUGIN_OPTION_EXECUTORS: "",
+    };
+    const option = (args: string[], extra: Record<string, string> = {}) =>
+      one.queue(["option", ...args], {}, { ...nothing, ...extra }).trimEnd();
+    const given = { CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "3" };
+    expect(option([])).toBe(
+      "machine_slots: 1, since nothing sets it\nexecutors: not set, so each project's .claude/workflow.md decides",
+    );
+    expect(option(["machine_slots"])).toBe("1");
+    expect(option(["executors"])).toBe("0");
+    expect(option(["executors", "2"])).toBe(
+      "At most 2 executors now run at once in each project's queue on this machine (executors); before, each project's .claude/workflow.md decided. Nothing that is running is stopped.",
+    );
+    expect(option(["machine_slots", "2"], given)).toContain("(machine_slots); before, 3. ");
+    expect(option(["machine_slots"], given)).toBe("2");
+    expect(option([], given)).toBe(
+      "machine_slots: 2, set by the plans option command (otherwise 3, from the environment variable CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS)\nexecutors: 2, set by the plans option command (otherwise each project's .claude/workflow.md decides)",
+    );
+    expect(option(["machine_slots", "--unset"])).toBe(
+      "machine_slots is no longer set by the plans option command on this machine. It is now 1, since nothing sets it.",
+    );
+    expect(option(["executors", "--unset"])).toBe(
+      "executors is no longer set by the plans option command on this machine. Each project's .claude/workflow.md now decides how many executors its queue runs.",
+    );
+    expect(option([], given)).toContain(
+      "machine_slots: 3, from the environment variable CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS\n",
+    );
+    for (const args of [
+      ["slots", "2"],
+      ["executors", "0"],
+      ["executors", "two"],
+      ["executors", "2", "3"],
+    ]) {
+      const done = spawnSync("node", [join(here, "plan-queue.mjs"), "option", ...args], {
+        encoding: "utf8",
+        env: { ...one.env, ...nothing },
+      });
+      expect(done.status).toBe(2);
+      expect(done.stderr).toContain(
+        "plans option takes machine_slots or executors, then a whole number of 1 or more or --unset; alone, it prints both.\n",
+      );
+    }
+    expect(option(["executors"])).toBe("0");
+  });
+
+  const held = String.raw`the load average is 10000, over this machine's ${cores} cores\. At (\d\d:\d\d) the executor starts if the load average is under ${cores} by then, and is held again if not`;
+
+  it(
+    "a second executor waits while the machine is busy, and starts when it is quiet",
+    { timeout: 60_000 },
+    async () => {
+      const one = pool(
+        "Busy",
+        { "a.md": plan("A", "Change src/a.js."), "b.md": plan("B", "Change src/b.js.") },
+        "executors: 2\n",
+      );
+      const { extra, set } = loaded("start-held", "10000");
+      one.queue(["start"], {}, extra);
+      one.building("a.md", one.read()[0].sessionId);
+      // A dry run arms nothing.
+      const file = join(one.dir, ".claude", "executor.deferred");
+      expect(one.queue(["start", "--dry", "plans/b.md"], {}, extra)).toMatch(
+        new RegExp(`^Deferred until \\d\\d:\\d\\d: ${held}; plans/b\\.md\\.\\n$`),
+      );
+      expect(existsSync(file)).toBe(false);
+      const said = one.queue(["start", "plans/b.md"], {}, extra);
+      const times = new RegExp(
+        `(?:^|\\n)Deferred until (\\d\\d:\\d\\d): ${held}; plans/b\\.md\\.`,
+      ).exec(said);
+      expect(times?.[1], said).toBeTruthy();
+      expect(times?.[2]).toBe(times?.[1]);
+      expect(one.read()).toHaveLength(1);
+      const listed = one.queue(["list"], {}, extra);
+      expect(listed).toMatch(
+        new RegExp(`1 plan free, but none starts: until ${times?.[1]}, ${held}\\.`),
+      );
+      expect(listed).toMatch(
+        new RegExp(`\\nDeferred until ${times?.[1]}: ${held}; plans/b\\.md\\n`),
+      );
+      // The timer two minutes on, run now in its place.
+      const deferral = JSON.parse(readFileSync(file, "utf8"));
+      expect(deferral.until - Date.now()).toBeGreaterThan(60_000);
+      expect(deferral.until - Date.now()).toBeLessThanOrEqual(120_000);
+      expect(deferral.why).toMatch(new RegExp(`^${held}$`));
+      process.kill(deferral.pid);
+      set("0");
+      one.queue(["start", "--timer", String(Date.now()), "plans/b.md"], {}, extra);
+      expect(one.read()).toHaveLength(2);
+      expect(one.read()[1].name).toBe("Busy Executor 2 (lab)");
+      expect(one.queue(["list"], {}, extra)).not.toContain("Deferred until");
+    },
+  );
+
+  it("a queue's first executor starts whatever the load", { timeout: 60_000 }, () => {
+    const one = pool("Lone", { "a.md": plan("A", "Change src/a.js.") }, "executors: 2\n");
+    const { extra } = loaded("start-first", "10000");
+    // One listed with no process, and one idle with nothing in hand, are not at work.
+    one.write(
+      ["not running", "idle"].map((status, i) => ({
+        sessionId: `lone-${i}`,
+        name: `Lone Executor ${i + 7} (lab)`,
+        kind: "background",
+        status,
+        cwd: one.tree(2),
+      })),
+    );
+    expect(one.queue(["start", "plans/a.md"], {}, extra)).toContain(
+      "was started on: plans/a.md, in executor-1.",
+    );
+    // `canStart` alone.
+    const now = new Date(2026, 11, 25, 11, 5).getTime();
+    const start = (elsewhere: string[], load: { settled: number; cores: number } | null) =>
+      canStart({ now, name: "Acme", machine: "lab", elsewhere, load });
+    const other = ["Acme Executor 1 (lab)"];
+    expect(start(other, { settled: 22, cores: 16 })).toMatchObject({
+      defer: true,
+      until: now + 120_000,
+      why: "the load average is 22, over this machine's 16 cores. At 11:07 the executor starts if the load average is under 16 by then, and is held again if not",
+    });
+    expect(start(other, { settled: 15.9, cores: 16 })).toMatchObject({ start: true });
+    expect(start([], { settled: 22, cores: 16 })).toMatchObject({ start: true });
+    expect(start(other, null)).toMatchObject({ start: true });
+  });
+
+  it(
+    "an executor that takes over a plan already being built is not held by the load",
+    { timeout: 60_000 },
+    () => {
+      const one = pool(
+        "Handed",
+        { "a.md": plan("A", "Change src/a.js."), "b.md": plan("B", "Change src/b.js.") },
+        "executors: 2\n",
+      );
+      const { extra } = loaded("start-handed", "10000");
+      one.queue(["start"], {}, extra);
+      one.building("a.md", one.read()[0].sessionId);
+      const b = join(one.dir, "plans", "b.md");
+      writeFileSync(
+        b,
+        readFileSync(b, "utf8").replace(
+          "\n\nPlan only, 24 November 2026, for Javi.",
+          "\n\nPlan only, 24 November 2026, for Javi.\n\n## Handing over, 24 November 2026\n\nStep in hand: 2, on branch `b`.",
+        ),
+      );
+      expect(one.queue(["start", "plans/b.md"], {}, extra)).toContain(
+        "was started on: plans/b.md, in executor-2.",
+      );
+    },
+  );
+
+  it(
+    "a hook starts a hand-over while the load holds another plan's start",
+    { timeout: 60_000 },
+    () => {
+      const one = pool(
+        "Beside",
+        {
+          "a.md": plan("A", "Change src/a.js."),
+          "b.md": plan("B", "Change src/b.js."),
+          "c.md": plan("C", "Change src/c.js."),
+        },
+        "executors: 3\n",
+      );
+      const { extra } = loaded("start-beside", "10000");
+      one.queue(["start"], {}, extra);
+      one.building("a.md", one.read()[0].sessionId);
+      expect(one.queue(["start", "plans/b.md"], {}, extra)).toContain("Deferred until ");
+      const file = join(one.dir, ".claude", "executor.deferred");
+      const { pid } = JSON.parse(readFileSync(file, "utf8"));
+      const stop = () =>
+        one.queue(
+          ["stop"],
+          { session_id: "a0000000-0000-0000-0000-000000000000", agent_type: "assistant" },
+          extra,
+        );
+      stop();
+      expect(one.read()).toHaveLength(1);
+      const c = join(one.dir, "plans", "c.md");
+      writeFileSync(
+        c,
+        readFileSync(c, "utf8").replace(
+          "\n\n## The change",
+          "\n\n## Handing over, 24 November 2026\n\nStep in hand: 2, on branch `c`.\n\n## The change",
+        ),
+      );
+      expect(stop()).toContain("was started on: plans/c.md");
+      expect(JSON.parse(readFileSync(file, "utf8")).paths).toEqual(["plans/b.md"]);
+      process.kill(pid);
+    },
+  );
+
+  it("starts none beside an executor above a most just lowered", { timeout: 60_000 }, () => {
+    const one = pool(
+      "Lowered",
+      { "a.md": plan("A", "Change src/a.js."), "b.md": plan("B", "Change src/b.js.") },
+      "executors: 2\n",
+    );
+    const { extra } = loaded("start-lowered", "0");
+    one.write([
+      {
+        sessionId: "lowered-2",
+        name: "Lowered Executor 2 (lab)",
+        kind: "background",
+        status: "busy",
+        cwd: one.tree(2),
+      },
+    ]);
+    one.building("a.md", "lowered-2");
+    one.queue(["option", "executors", "1"], {}, extra);
+    expect(one.queue(["start", "plans/b.md"], {}, extra)).toContain(
+      "The executor is at work (Lowered Executor 2 (lab)): the first to finish takes plans/b.md.",
+    );
+    expect(one.read()).toHaveLength(1);
+  });
+
+  it(
+    "counts a start whose chat is not listed yet as an executor at work",
+    { timeout: 60_000 },
+    () => {
+      const one = pool(
+        "Starting",
+        { "a.md": plan("A", "Change src/a.js."), "b.md": plan("B", "Change src/b.js.") },
+        "executors: 2\n",
+      );
+      const { extra } = loaded("start-starting", "10000");
+      // Another start at this moment: it holds plan a and executor 1's slot.
+      const holder = {
+        holder: `start:${process.pid}`,
+        name: "Starting Executor 1 (lab)",
+        at: Date.now(),
+        until: Date.now() + 10 * 60_000,
+      };
+      writeFileSync(
+        join(one.dir, ".claude", "executor.claims.json"),
+        JSON.stringify({ "plans/a.md": holder, "slot:1": holder }),
+      );
+      expect(one.queue(["start", "plans/b.md"], {}, extra)).toContain("Deferred until ");
+      process.kill(
+        JSON.parse(readFileSync(join(one.dir, ".claude", "executor.deferred"), "utf8")).pid,
+      );
+      expect(one.read()).toEqual([]);
+    },
+  );
+
   it("gives the machine one slot whatever the project file says", async () => {
     const one = holding("resources:\n  machine: 3\n");
     // A machine that sets nothing: no option in the environment, and a home folder with no settings.
@@ -4518,7 +4886,7 @@ describe("several executors build at once", () => {
   it("plans check says a number given to machine is not read", () => {
     const one = pool("Machine", {}, "resources:\n  machine: 2\n  browser: 1\n");
     const note = (slots: number) =>
-      `The line "machine: 2" under "resources" in .claude/workflow.md has no effect. The number of commands with "plans hold machine --" in front that run at once is set on each computer separately, for all its projects together, and never in a project's file. On this computer that number is ${slots}. To change it, type /plugin configure workflow in a chat on this computer and set "How many test runs and builds run at once on this machine" (machine_slots in the settings file).`;
+      `The line "machine: 2" under "resources" in .claude/workflow.md has no effect. The number of commands with "plans hold machine --" in front that run at once is set on each computer separately, for all its projects together, and never in a project's file. On this computer that number is ${slots}. To change it, run: plans option machine_slots <n>`;
     // Said, and no fault (the check exits 0, or queue would throw): the line changes nothing.
     const said = one.queue(
       ["check"],

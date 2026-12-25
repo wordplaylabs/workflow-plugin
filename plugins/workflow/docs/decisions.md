@@ -922,7 +922,10 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   raise, since the project file's number is what its owner judged the
   project can take at once. `plans` says the cap on its executors line,
   so a machine running fewer than the file says is never read as a
-  queue stuck.
+  queue stuck. `plans option` changes either of the machine's numbers
+  with no restart, read before the environment, which a running chat
+  cannot change, as GitLab Runner reads `concurrent` again when its file
+  changes.
 - `plan-waits-on` **A plan waits on the plan it rests on, and on one
   being built that lands where it lands; a file two plans both change
   holds neither, and a plan is claimed before it is taken.** (Javi, 1
@@ -1336,10 +1339,13 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   step on a copy older than it had printed the usage, exited 0 and
   passed having run nothing.
 - `machine-slot` **A resource named `machine` is shared by every queue
-  on the machine and has one slot, or as many as the machine's plugin
-  option `machine_slots` gives; `plans` says the load over twice the
-  cores, and `plans times` measures a build from its Building line to
-  its push.** (Javi, 3 December, and the option, 10 December) He asked
+  on the machine and has one slot, or at most as many as the machine's
+  plugin option `machine_slots` gives; past the first, a command starts
+  only while the load is under the cores, and so does a queue's
+  executor; `plans` says the load over twice the cores, and `plans
+  times` measures a build from its Building line to its push.** (Javi, 3
+  December, and the option, 10 December, and the load, 25 December) He
+  asked
   why simple fixes were not done. On a machine of four cores, one
   project's four executors and another's two ran tests, builds and
   browser runs at once: load 80 to 170 for two days, 43 of 49 builds
@@ -1349,9 +1355,18 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   ordered two projects. Vitest, a browser runner and a bundler each
   start as many workers as the machine has cores, so one such command
   fills it; Jenkins users whose builds use every core give a node one
-  executor. GNU make's `-l` starts no second job above a load limit; the
-  queue says the load and does not gate on it, since a process left
-  running would then stop every build. The plugin's own tests had left
+  executor. GNU make's `-l` starts no second job above a load limit, and
+  the queue does so for a second heavy command and a queue's second
+  executor: with three slots and three executors on sixteen cores,
+  beside a virtual machine running the hosted checks, the load stood at
+  27 to 40 for fifteen hours and four runs failed on a test's time
+  limit. The first of each starts whatever the load, so a process left
+  running slows the builds and stops none. The load is the one-minute
+  average with a share of the cores, the cores over `machine_slots`,
+  added for each command it does not show yet and taken off for each
+  just ended, as Bazel's load scheduling adds what it has just started;
+  three that ask together on a quiet machine all start. Memory is not
+  read. The plugin's own tests had left
   683 git fsmonitor daemons, one per temporary repository, the person's
   settings turning `core.fsmonitor` on; git's own test of it stops the
   daemon before deleting a repository, and the tests now turn it off. A

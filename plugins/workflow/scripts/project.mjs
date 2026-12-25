@@ -18,6 +18,7 @@ import { homedir, hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicKeyOf } from "./messages.mjs";
+import { data, readJson, update } from "./store.mjs";
 
 export const PROJECT_FILE = join(".claude", "workflow.md");
 
@@ -125,21 +126,21 @@ function unquote(value) {
 
 const USER_SETTINGS = join(homedir(), ".claude", "settings.json");
 
-/** A plugin option's values, first that wins: exported to hooks as `CLAUDE_PLUGIN_OPTION_<KEY>`, then the user settings' `pluginConfigs`; the unset ones left out. */
-function optionValues(key, env, settings) {
-  let read = null;
-  try {
-    read = JSON.parse(readFileSync(settings, "utf8"));
-  } catch {
-    // No settings: unset there.
-  }
+/** A plugin option's values, `{ value, from }`, first that wins: exported to hooks as `CLAUDE_PLUGIN_OPTION_<KEY>`, then the user settings' `pluginConfigs`; the unset ones left out. */
+function optionRead(key, env, settings) {
+  const name = `CLAUDE_PLUGIN_OPTION_${key.toUpperCase()}`;
   return [
-    env[`CLAUDE_PLUGIN_OPTION_${key.toUpperCase()}`],
-    read?.pluginConfigs?.["workflow@workflow"]?.options?.[key],
-  ]
-    .filter(Boolean)
-    .map(String);
+    { value: env[name], from: `from the environment variable ${name}` },
+    {
+      value: readJson(settings)?.pluginConfigs?.["workflow@workflow"]?.options?.[key],
+      from: "from the plugin's settings",
+    },
+  ].filter((one) => one.value);
 }
+
+/** The values alone, as text. */
+const optionValues = (key, env, settings) =>
+  optionRead(key, env, settings).map((one) => String(one.value));
 
 /**
  * **The person the agents work for**, by the plugin's `owner` option:
@@ -170,17 +171,57 @@ export function machine(env = process.env, settings = USER_SETTINGS) {
   };
 }
 
-/** A number option's first value that is a number of 1 or more, its whole part, else 0. */
-function countOption(key, env, settings) {
-  const counts = optionValues(key, env, settings).map((one) => Math.floor(Number(one)));
-  return counts.find((n) => Number.isFinite(n) && n >= 1) || 0;
+/**
+ * Where `plans option` keeps this machine's numbers: in the data folder, which
+ * every project's queue on the machine reads anew at each look, unlike a
+ * chat's environment. By the machine's label, so a data folder copied between
+ * two machines gives neither the other's number.
+ */
+const optionsFile = (env, settings) =>
+  join(data(env), `options.${machine(env, settings).name}.json`);
+
+/** The numbers `plans option` reads and sets. */
+export const NUMBER_OPTIONS = ["machine_slots", "executors"];
+
+/**
+ * **A number option's values, first that wins**: `{ n, from }` for each that
+ * is a number of 1 or more, `n` its whole part: the one `plans option` set,
+ * then the environment's, then the settings'
+ * (decisions.md#executors-per-machine).
+ */
+export function optionCounts(key, env = process.env, settings = USER_SETTINGS) {
+  return [
+    {
+      value: readJson(optionsFile(env, settings))?.[key],
+      from: "set by the plans option command",
+    },
+    ...optionRead(key, env, settings),
+  ]
+    .map(({ value, from }) => ({ n: Math.floor(Number(value)), from }))
+    .filter(({ n }) => Number.isFinite(n) && n >= 1);
 }
+
+/** Sets a number option on this machine, or with no number takes back what was set. */
+export function setOption(key, n = 0, env = process.env, settings = USER_SETTINGS) {
+  update(
+    optionsFile(env, settings),
+    (was) => {
+      const { [key]: _was, ...rest } = was || {};
+      const next = n ? { ...rest, [key]: n } : rest;
+      return Object.keys(next).length ? next : null;
+    },
+    { force: true },
+  );
+}
+
+/** A number option's first value, else 0. */
+const countOption = (key, env, settings) => optionCounts(key, env, settings)[0]?.n || 0;
 
 /**
  * **How many executors this machine runs at most**, by the plugin's
- * `executors` option, read as `owner` is: the first value that is a number
- * of 1 or more, its whole part, else 0, no cap. `project()` gives the smaller of it
- * and the project file's `executors` (decisions.md#executors-per-machine).
+ * `executors` option (`optionCounts`), else 0, no cap. `project()` gives the
+ * smaller of it and the project file's `executors`
+ * (decisions.md#executors-per-machine).
  */
 export function executorsCap(env = process.env, settings = USER_SETTINGS) {
   return countOption("executors", env, settings);
@@ -188,8 +229,7 @@ export function executorsCap(env = process.env, settings = USER_SETTINGS) {
 
 /**
  * **How many slots the resource `machine` has on this machine**, by the
- * plugin's `machine_slots` option, read as `executors` is: the first value
- * that is a number of 1 or more, its whole part, else one. It is the
+ * plugin's `machine_slots` option (`optionCounts`), else one. It is the
  * machine's, shared by every project on it, and no project file changes it
  * (decisions.md#machine-slot).
  */

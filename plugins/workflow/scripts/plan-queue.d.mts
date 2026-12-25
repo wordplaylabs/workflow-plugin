@@ -90,6 +90,8 @@ export type StartDecision = {
   holder?: string;
   held?: boolean;
   why?: string;
+  /** The machine's load, when that is what defers the start. */
+  load?: { settled: number; cores: number };
   replace?: (Session & { why: string })[];
 };
 
@@ -477,6 +479,15 @@ export function costCommand(
   },
 ): void;
 /** `plans`' line when the five-minute load is over twice the cores, else "". */
+/** The one-minute load average with a share of the cores for each command it does not show yet, less one for each just ended. */
+export function settledLoad(facts: {
+  load: number;
+  cores: number;
+  most: number;
+  running?: number[];
+  ended?: { start: number; end: number }[];
+  now?: number;
+}): number;
 export function loadLine(options?: { load?: number; cores?: number }): string;
 export function sessionUsage(transcriptPath: string): SessionUsage | null;
 export function decideEnd(facts: {
@@ -528,6 +539,10 @@ export function withShare<R extends { sessionId: string; seen?: Record<string, n
 export function canStart(facts: {
   kind?: "executor" | "planner" | "assistant";
   lock?: Lock | null;
+  /** The names of the queue's other executors at work. */
+  elsewhere?: string[];
+  /** The machine's load, null where it holds no start. */
+  load?: { settled: number; cores: number } | null;
   alive?: (pid?: number | null) => boolean;
   log?: { at: number; name: string }[];
   progressAt?: number;

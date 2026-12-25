@@ -85,7 +85,19 @@ describe("the commands of plans", () => {
       .filter(Boolean);
     expect([...new Set(words)]).toEqual([
       ...["start", "first", "topic", "fixes", "pause", "end", "change", "sync", "add", "init"],
-      ...["check", "hold", "cost", "times", "reviews", "tokens", "worth", "numbers", "chat", "gh"],
+      ...[
+        "check",
+        "hold",
+        "option",
+        "cost",
+        "times",
+        "reviews",
+        "tokens",
+        "worth",
+        "numbers",
+        "chat",
+        "gh",
+      ],
       ...["send", "webhook", "github", "daily", "reports"],
     ]);
     expect(stdout).toMatch(/^plans {2,}the queue/);

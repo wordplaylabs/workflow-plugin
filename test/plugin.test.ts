@@ -39,6 +39,7 @@ import {
   defaultBranch,
   executorsCap,
   machineSlots,
+  setOption,
   readFrontmatter,
   ignoreQueueFiles,
   init,
@@ -458,37 +459,74 @@ describe("the plugin's queue in any project", () => {
   });
 
   it("reads the machine's executors from the option, then the settings, else no cap", () => {
+    // A data folder with nothing plans option set, not this machine's own.
+    const none = { WORKFLOW_DATA: dir("options-") };
     const settings = join(dir("settings-"), "settings.json");
-    expect(executorsCap({ CLAUDE_PLUGIN_OPTION_EXECUTORS: "1" }, settings)).toBe(1);
-    expect(executorsCap({}, settings)).toBe(0);
+    expect(executorsCap({ ...none, CLAUDE_PLUGIN_OPTION_EXECUTORS: "1" }, settings)).toBe(1);
+    expect(executorsCap(none, settings)).toBe(0);
     writeFileSync(
       settings,
       JSON.stringify({ pluginConfigs: { "workflow@workflow": { options: { executors: 3 } } } }),
     );
-    expect(executorsCap({}, settings)).toBe(3);
+    expect(executorsCap(none, settings)).toBe(3);
     // A value that is no number of 1 or more is passed over for the next; a
     // fraction gives its whole part.
-    expect(executorsCap({ CLAUDE_PLUGIN_OPTION_EXECUTORS: "two" }, settings)).toBe(3);
-    expect(executorsCap({ CLAUDE_PLUGIN_OPTION_EXECUTORS: "0" }, settings)).toBe(3);
-    expect(executorsCap({ CLAUDE_PLUGIN_OPTION_EXECUTORS: "0" }, `${settings}.none`)).toBe(0);
-    expect(executorsCap({ CLAUDE_PLUGIN_OPTION_EXECUTORS: "1.5" }, settings)).toBe(1);
+    expect(executorsCap({ ...none, CLAUDE_PLUGIN_OPTION_EXECUTORS: "two" }, settings)).toBe(3);
+    expect(executorsCap({ ...none, CLAUDE_PLUGIN_OPTION_EXECUTORS: "0" }, settings)).toBe(3);
+    expect(executorsCap({ ...none, CLAUDE_PLUGIN_OPTION_EXECUTORS: "0" }, `${settings}.none`)).toBe(
+      0,
+    );
+    expect(executorsCap({ ...none, CLAUDE_PLUGIN_OPTION_EXECUTORS: "1.5" }, settings)).toBe(1);
+  });
+
+  it("reads a machine's number from plans option, then the environment, then the settings", () => {
+    const settings = join(dir("settings-"), "settings.json");
+    for (const [key, read] of [
+      ["machine_slots", machineSlots],
+      ["executors", executorsCap],
+    ] as const) {
+      const data = dir("options-");
+      writeFileSync(
+        settings,
+        JSON.stringify({
+          pluginConfigs: { "workflow@workflow": { options: { [key]: 4, machine: "lab" } } },
+        }),
+      );
+      const env = { WORKFLOW_DATA: data, [`CLAUDE_PLUGIN_OPTION_${key.toUpperCase()}`]: "3" };
+      // Another machine's, copied with the data folder.
+      writeFileSync(join(data, "options.desk.json"), JSON.stringify({ [key]: 9 }));
+      expect(read(env, settings)).toBe(3);
+      setOption(key, 2, env, settings);
+      expect(JSON.parse(readFileSync(join(data, "options.lab.json"), "utf8"))).toEqual({
+        [key]: 2,
+      });
+      expect(read(env, settings)).toBe(2);
+      setOption(key, 0, env, settings);
+      expect(read(env, settings)).toBe(3);
+      expect(read({ WORKFLOW_DATA: data }, settings)).toBe(4);
+    }
   });
 
   it("reads the machine's slots from the option, then the settings, else one", () => {
+    const none = { WORKFLOW_DATA: dir("options-") };
     const settings = join(dir("settings-"), "settings.json");
-    expect(machineSlots({}, settings)).toBe(1);
+    expect(machineSlots(none, settings)).toBe(1);
     writeFileSync(
       settings,
       JSON.stringify({ pluginConfigs: { "workflow@workflow": { options: { machine_slots: 2 } } } }),
     );
-    expect(machineSlots({ CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "3" }, settings)).toBe(3);
-    expect(machineSlots({}, settings)).toBe(2);
+    expect(machineSlots({ ...none, CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "3" }, settings)).toBe(3);
+    expect(machineSlots(none, settings)).toBe(2);
     // A value that is no number of 1 or more is passed over for the next; a
     // fraction gives its whole part.
-    expect(machineSlots({ CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "two" }, settings)).toBe(2);
-    expect(machineSlots({ CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "0" }, settings)).toBe(2);
-    expect(machineSlots({ CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "0" }, `${settings}.none`)).toBe(1);
-    expect(machineSlots({ CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "2.5" }, `${settings}.none`)).toBe(2);
+    expect(machineSlots({ ...none, CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "two" }, settings)).toBe(2);
+    expect(machineSlots({ ...none, CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "0" }, settings)).toBe(2);
+    expect(
+      machineSlots({ ...none, CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "0" }, `${settings}.none`),
+    ).toBe(1);
+    expect(
+      machineSlots({ ...none, CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "2.5" }, `${settings}.none`),
+    ).toBe(2);
   });
 
   it("the manifest asks for the owner, the machine and its two limits", () => {

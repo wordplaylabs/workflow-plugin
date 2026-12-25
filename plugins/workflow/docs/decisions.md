@@ -32,9 +32,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   its passages; what a user reads by three, three rounds at most; a text
   posted on GitHub by one, once, and by those three, two rounds at most,
   only where a second person the project names reads it. No reader is
-  given the handbook.** (Javi, 1 December, the texts posted on GitHub, 5
+  given the handbook, and no string a person sees is made longer by its
+  reading.** (Javi, 1 December, the texts posted on GitHub, 5
   December, and one reader for most of them, 9 December, and one reader
-  for a doc's passages, 17 December) A writer cannot unknow what it
+  for a doc's passages, 17 December, and the length of a string,
+  25 December) A writer cannot unknow what it
   knows, so its own reading finds nothing: the curse of knowledge
   (Camerer, Loewenstein and Weber, 1989; Pinker's The Sense of Style).
   The loop is Anthropic's evaluator-optimizer workflow, which fits where
@@ -111,9 +113,18 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   judge a few lines. Given the passages' own lines, one reading cost
   $0.23 on `fable` and $0.14 on `opus`, where the week's averages were
   $1.03 and $0.48, and flagged about as many sentences. 8 of 9 builds
-  ran a second round, and all 8 still shared a flag in it. It replaced
-  three readers for every text, in rounds until no two shared a flag,
-  and one for a short plan.
+  ran a second round, and all 8 still shared a flag in it. A string a
+  person sees is cut before its first round to what happened and what
+  the person can do, and is never longer after a round than before the
+  first (Javi, 25 December): a notice of 41 words had passed three
+  rounds, each flag answered by more words, and he said "Some of the
+  notices are quiet verbose. We need to prioritize shortening these so
+  that they're easier to read." The words an entry, a house rule or the
+  owner requires stay, so a required warning is not cut
+  (`string-rests-on-source`). Its readers know its place by name alone
+  and not what the person just did, so a flag the page or that act
+  answers is refused. It replaced three readers for every text, in
+  rounds until no two shared a flag, and one for a short plan.
 - `agent-file-is-instructions` **An agent file is the agent's
   instructions, each rule once, short, with the why in this catalogue;
   a start prompt names the work.** (Javi, 6 November) Anthropic's Claude

@@ -79,14 +79,33 @@ works by the doc has all of it.
 ## The strings a person sees
 
 When the "The words" table of a plan or a short plan adds or changes a
-string a person sees, copy its strings, each with the place its row
-names and nothing of the other columns, to `plans/<topic>/words.md`,
-beside the draft, and start its three readers in the turn that starts
-the plan's one:
+string a person sees, cut those strings in the table by the first of the
+three rules below. Copy them, each with the place its row names and
+nothing of the other columns, to `plans/<topic>/words.md`, beside the
+draft, and start that file's three readers in the turn that starts the
+plan's one reader:
 
     Text: plans/<topic>/words.md, whole.
     Context: none.
     For: a person using <the product>, who meets each string in the place its row names and sees no other column.
+
+Three rules keep a string short:
+
+- **Cut it before the first round** to two things at most: what
+  happened, and what the person can do, the second only when it is not
+  obvious. It never tells what follows once they have done it. Words a
+  catalogue entry, a house rule or the owner requires stay. Where the
+  project's own rule for its wording gives a length, no string is
+  longer.
+- **It never grows by its reading.** Count each string's characters
+  once it is cut: after no round has it more. Answer a flag by a plainer
+  word, a cut or a new order, never by an explanation added to the
+  string. A flag that none of these answers is left, named under "Left
+  as written", and counts as no flag in "When it stops".
+- **Its place answers for it.** The person meets the string on its
+  page, just after what they did; the readers know the place by name
+  alone, and nothing of that act. A flag that the page or the act
+  answers is refused.
 
 A string keeps the words its row rests on: where a flagged word or
 sentence comes from the catalogue entry, a house rule, the product the
@@ -231,11 +250,12 @@ on its model; when that one gives none either, the line counts only the
 readers that answered, `0 readers` included. Then, from the answers there are:
 
 - **A word.** Explain it in a clause where it is first used, or use the
-  everyday word; a word inside a string of a plan's "The words" table
+  everyday word. A word inside a string of a plan's "The words" table
   (its list of the strings a person sees) is explained in that
-  string's row. Do it for every word two readers flag. Do it for a
-  word one reader flags unless the context or an earlier line of the
-  text does explain it.
+  string's row when the plan's reader flags it, and answered by "The
+  strings a person sees" when the string's own readers do. Act on every
+  word two readers flag, and on a word one reader flags unless the
+  context or an earlier line of the text does explain it.
 - **A sentence** two readers flag, or that two say wrongly in the same
   way under "In my words" (the reader's own account of the text):
   rewrite it so it reads one way. One that a single reader flags is
@@ -252,8 +272,9 @@ readers that answered, `0 readers` included. Then, from the answers there are:
 
 A rewrite changes words, never a decision, and keeps the text under the
 length its kind is held to (a short plan six thousand characters, a
-plan thirty thousand, any other text no longer than before the first
-round).
+plan thirty thousand, each string a person sees its own length before
+the first round, as "The strings a person sees" says, any other text no
+longer than before the first round).
 
 ## When it stops
 

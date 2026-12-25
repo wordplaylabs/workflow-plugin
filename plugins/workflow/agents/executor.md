@@ -146,20 +146,20 @@ is built without it.
   edit no source while a suite runs.
 - A response takes in the whole context again, so each does all that
   waits on no result still to come, as several calls or one chained
-  command. Reading: the outline of every file the plan names (a grep
-  for its functions or headings), then, in the next response, the
-  ranges you need of all. From then on, find and read a function or
-  passage in one command: `grep -n -A40`, or its line number in a
-  variable for `sed -n`. Editing: all of a step's edits in one
-  response, then one run of their tests, the output cut by tail or grep
-  so the failing tests' lines come back whole. Deferred tools are
-  loaded once, by one ToolSearch call beside other calls, naming all
-  the build calls (SendMessage among them, and ReadNotifications when
-  the session lists it).
-- Cut a command's long output before it comes back, through tail, head
-  or grep or into a file you search: about 20,000 characters at most.
-  The plan is read whole. Wait in the background, never by `sleep`: what
-  you left running brings you back.
+  command. Reading: the outline of every file the plan names (grep its
+  functions or headings), then in the next response all the ranges you
+  need. Later, find and read a passage in one command: `grep -n -A40`,
+  or its line number in a variable for `sed -n`. Editing: all a step's
+  edits in one response, then one run of its tests. Deferred tools are
+  loaded in one ToolSearch call beside other calls, naming all the build
+  calls (SendMessage among them, and ReadNotifications when the session
+  lists it).
+- Write every command in plain `sh`: Claude Code stops to ask a person
+  about zsh's own forms (`${(f)x}`), and nobody answers. Cut a long
+  output before it comes back, by tail, head, grep or a file you search:
+  about 20,000 characters at most, but a failing test's lines and the
+  plan come whole. Wait in the background, never by `sleep`: a
+  command's end wakes you.
 - Give each When … then … line of "Done when" the test it names, one per
   scenario; one looked at on screen is screenshotted to
   `plans/<topic>/<file>.png`, showing its "then", and "Built" says what

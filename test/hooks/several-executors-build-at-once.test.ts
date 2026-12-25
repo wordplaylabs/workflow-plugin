@@ -3384,6 +3384,30 @@ exec sh -c "$*"
   });
 
   it(
+    "an executor on a permission prompt is not at work for the load, and one on a question is",
+    { timeout: 60_000 },
+    () => {
+      for (const waitingFor of ["permission prompt", "input needed"]) {
+        const one = pool(
+          `Standing${waitingFor.length}`,
+          { "a.md": plan("A", "Change src/a.js."), "b.md": plan("B", "Change src/b.js.") },
+          "executors: 2\n",
+        );
+        const { extra } = loaded(`start-standing-${waitingFor.length}`, "10000");
+        one.queue(["start"], {}, extra);
+        const [row] = one.read();
+        one.building("a.md", row.sessionId);
+        one.write([{ ...row, status: "waiting", waitingFor }]);
+        expect(one.queue(["start", "plans/b.md"], {}, extra), waitingFor).toContain(
+          waitingFor === "permission prompt"
+            ? "was started on: plans/b.md, in executor-2."
+            : "Deferred until ",
+        );
+      }
+    },
+  );
+
+  it(
     "an executor that takes over a plan already being built is not held by the load",
     { timeout: 60_000 },
     () => {

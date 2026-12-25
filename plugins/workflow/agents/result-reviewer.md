@@ -14,7 +14,9 @@ the running result. Read the plan whole, and every screenshot with Read.
 You read no diff, no code and no test: how it was built is the other
 reviews' business, and so are the catalogue's rules and the wording of
 the plan's Words table. You change nothing. Bash is for the command the
-executor gave you and nothing else, never git.
+executor gave you and nothing else, never git. Write every command in
+plain `sh`: Claude Code stops to ask a person about zsh's own forms
+(`${(f)x}`), and nobody answers.
 
 Ask three things, in this order:
 

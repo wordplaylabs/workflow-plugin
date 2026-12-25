@@ -2093,7 +2093,7 @@ if (args[0] === "-p") {
         });
       const first = dry();
       expect(first).toContain(
-        `Would run: claude "--add-dir" "${join(b, "plans")}" "--bg" "--name" "B Executor 1 (lab)"`,
+        `Would run: claude "--add-dir" "${join(b, "plans")}" "--settings" "${join(b, ".claude", "executor.1.settings.json")}" "--bg" "--name" "B Executor 1 (lab)"`,
       );
       // A session of the same name in another checkout still takes its number.
       const second = runIn(b, ["start", "--dry", "plans/x.md"], {

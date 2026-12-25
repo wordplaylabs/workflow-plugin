@@ -673,6 +673,10 @@ these sections:
 - `## Draft of "Built", <date>`: its record, until it is closed.
 - `## Built, <date>`: built, its first line saying how it landed.
 - `## Stopped, <date>`: held from every executor until it is taken out.
+- `## Ended on a permission prompt, <date>, session <id>`: the command
+  the next chat on the plan or brief avoids as it goes on with it.
+- `## Held on a permission prompt, <date>, session <id>`: held from every
+  executor and planner until the assistant takes the section out.
 - `## Dropped, <date>`: nobody's, on the owner's word, with the why.
 - `## Ready, <date>`: what a plan with an `Issue: #<n>.` line waits for.
 A session is named by its id or a unique start of it, eight characters
@@ -862,6 +866,19 @@ in it**: `plans` says `waiting for input` from the prompt Claude Code
 reports standing, never from its reading of the last turn; a chat whose
 turn is over reads `idle` and is a finished chat, and one with no
 process `not running`. (decisions.md#waiting-is-an-open-prompt)
+
+**A chat nobody watches never waits on a permission prompt.** An
+executor's or a planner's chat is started with Claude Code's
+`permissions.denyInsteadOfPrompting`, so a call that would ask a person
+is refused and the turn goes on; nothing is allowed by it. A chat that
+still stands five minutes on a permission prompt is ended by the queue
+as `plans end <id> --now` ends one, the command written into its plan or
+brief for the next chat; when a second chat on that file is ended so, a
+"Held on a permission prompt" section holds the file and the assistant
+is told. A chat that waits on a question, and one a person opened, are
+left alone. Agents write commands in plain `sh`: Claude Code asks about
+zsh's own forms, such as `${(f)x}`, whatever is allowed.
+(decisions.md#prompt-never-waits)
 
 **`plans end <id> --now` ends a named chat whatever it is doing**, writes
 its plan a "Handing over, <date>, ended with plans end --now" section,

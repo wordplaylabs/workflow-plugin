@@ -20,6 +20,7 @@ const TIMERS: { word: string; rest: string[]; id?: string; older: RegExp }[] = [
   { word: "end", rest: [ID], id: ID, older: new RegExp(`plan-queue\\.mjs end --timer .*${ID}`) },
   { word: "warm", rest: [ID], id: ID, older: new RegExp(`plan-queue\\.mjs warm --timer .*${ID}`) },
   { word: "check", rest: [], older: /plan-queue\.mjs check --timer / },
+  { word: "prompts", rest: [], older: /plan-queue\.mjs prompts --timer / },
   { word: "daily", rest: [], older: /plan-queue\.mjs daily --timer / },
   { word: "reports", rest: [], older: /plan-queue\.mjs reports --timer / },
   { word: "send", rest: [], older: /plan-queue\.mjs send --timer / },
@@ -111,9 +112,10 @@ describe("the queue's timers", () => {
     expect(logged("WORKFLOW_STOP_LOG", ["end", "daily", "reports", "send"])).toBe(
       `end ${ID} at ${at}\ndaily at ${at}\nreports at ${at}\nsend at ${at}\n`,
     );
-    // These two start nothing with it either, and log nothing.
-    expect(logged("WORKFLOW_STOP_LOG", ["warm", "check"])).toBe("");
+    // These three start nothing with it either, and log nothing.
+    expect(logged("WORKFLOW_STOP_LOG", ["warm", "check", "prompts"])).toBe("");
     expect(logged("WORKFLOW_WARM_LOG", ["warm"])).toBe(`warm ${ID} at ${at}\n`);
     expect(logged("WORKFLOW_CHECK_LOG", ["check"])).toBe(`check at ${at}\n`);
+    expect(logged("WORKFLOW_PROMPTS_LOG", ["prompts"])).toBe(`prompts at ${at}\n`);
   });
 });

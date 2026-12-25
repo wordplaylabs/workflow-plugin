@@ -87,6 +87,7 @@ describe("the commands of plans", () => {
       ...["start", "first", "topic", "fixes", "pause", "end", "change", "sync", "add", "init"],
       ...[
         "check",
+        "prompts",
         "hold",
         "option",
         "cost",

@@ -664,6 +664,9 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   `.claude/executor.<n>.settings.json`, readable by its owner alone,
   and that path given, never the settings themselves on the command
   line, where `ps` and a dry run would show their values (/code-review).
+  Since 25 December an executor's or a planner's start always gives the
+  queue's copy, `.claude/planner.settings.json` for a planner, with the key
+  of `prompt-never-waits` added.
 - `deny-key` **`deny` keeps an agent off a tool the project gives
   another.** (Javi, 27 October) A plugin agent's frontmatter cannot be
   extended from a project, and a settings deny holds for every agent
@@ -1617,8 +1620,27 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   hour, and one that stands is told again. The chat's cache is the
   keep-warm message's alone (`kept-warm`). Its faults are a building
   plan whose executor is not running, a start put off, a note from
-  GitHub nobody handled, a short plan nobody handed on, and, since 20
-  December, the open chat held by a question (`question-moves-on`).
+  GitHub nobody handled, a short plan nobody handed on, since 20
+  December the open chat held by a question (`question-moves-on`), and,
+  since 25 December, an executor's or a planner's chat on a permission
+  prompt (`prompt-never-waits`).
+- `prompt-never-waits` **A chat nobody watches never waits on a
+  permission prompt: Claude Code refuses what would ask, and the queue
+  ends a chat that stands on one five minutes, twice at most for one
+  file.** (Javi, 25 December) Two executors in a row stood on a
+  permission prompt, for five hours and for one, on one plan: the plan
+  reviewer's loop in zsh's own syntax, `${(f)f}`, which Claude Code
+  asks about whatever is allowed. `plans` said so and nothing acted;
+  the hung chat counted as at work, so on a busy machine it was the
+  queue's only executor with fifty plans waiting. Claude Code's
+  `permissions.denyInsteadOfPrompting`, since 2.1.319, is its own
+  answer for a session nobody watches: it only refuses. The end is the
+  net for an older Claude Code and for what the setting does not
+  reach. Five minutes as Kubernetes moves the pods of a node that has
+  not answered for 300 seconds; twice as `hiccups-fixed` bounds a fix.
+  The command goes into the file since the next chat reads only that.
+  claude.com/changelog/claude-code-deny-instead-of-prompting,
+  kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration.
 - `question-moves-on` **A question that has stood half an hour in the
   open assistant chat with a message queued behind it no longer holds
   the chat: the queue check opens a fresh chat in its place, which is

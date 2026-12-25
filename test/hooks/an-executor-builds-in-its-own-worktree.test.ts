@@ -97,13 +97,15 @@ describe("an executor builds in its own worktree", () => {
   it("a dry start names --add-dir and the worktree, and makes nothing", () => {
     const one = checkout("Dry");
     const said = one.queue(["start", "--dry"]);
-    expect(said).toContain(`Would run: claude "--add-dir" "${join(one.dir, "plans")}" "--bg"`);
+    expect(said).toContain(
+      `Would run: claude "--add-dir" "${join(one.dir, "plans")}" "--settings" "${join(one.dir, ".claude", "executor.1.settings.json")}" "--bg"`,
+    );
     expect(said).not.toContain('"--remote-control"');
     expect(said).toContain("Would run it in .claude/worktrees/executor-1.");
     expect(existsSync(one.tree)).toBe(false);
   });
 
-  it("starts an executor and a planner with their own settings file on the command line, and a chat with none without it", () => {
+  it("starts an executor and a planner with the queue's copy of their own settings file, and an assistant with its own or none", () => {
     const one = checkout("Agents");
     const executorFile = join(one.dir, ".claude", "settings.executor.json");
     const plannerFile = join(one.dir, ".claude", "settings.planner.json");
@@ -115,10 +117,10 @@ describe("an executor builds in its own worktree", () => {
     );
     // After the several-value flags, before --bg, so no value is read as a prompt.
     expect(one.queue(["start", "--dry", "plans/x.md"])).toContain(
-      `Would run: claude "--add-dir" "${join(one.dir, "plans")}" "--settings" "${executorFile}" "--bg"`,
+      `Would run: claude "--add-dir" "${join(one.dir, "plans")}" "--settings" "${join(one.dir, ".claude", "executor.1.settings.json")}" "--bg"`,
     );
     expect(one.queue(["start", "--dry", "--agent", "planner", "plans/y.md"])).toContain(
-      `Would run: claude "--settings" "${plannerFile}" "--bg"`,
+      `Would run: claude "--settings" "${join(one.dir, ".claude", "planner.settings.json")}" "--bg"`,
     );
     // The assistant has no file: plans chat and its start pass none.
     const chat = one.queue(["chat", "--dry"]);
@@ -131,10 +133,56 @@ describe("an executor builds in its own worktree", () => {
     expect(one.queue(["chat", "--dry"])).toContain(
       `"--settings" "${assistantFile}" "--agent" "workflow:assistant"`,
     );
-    // A file that is no JSON object gives nothing.
-    writeFileSync(executorFile, "[1]\n");
-    expect(one.queue(["start", "--dry", "plans/x.md"])).not.toContain("--settings");
   });
+
+  it(
+    "Claude Code refuses an executor's and a planner's call that would ask a person",
+    { timeout: 60_000 },
+    () => {
+      const one = checkout("Refuse");
+      const at = (name: string) => join(one.dir, ".claude", name);
+      const given = (name: string) => JSON.parse(readFileSync(at(name), "utf8"));
+      writeFileSync(
+        join(one.dir, "plans", "y.md"),
+        "# Y\n\nBrief for the planner, 24 November 2026.\n\n## What\n\nA change.\n",
+      );
+      const start = (args: string[], extra: Record<string, string> = {}) => {
+        writeFileSync(one.rows, "[]");
+        rmSync(at("starts.log"), { force: true });
+        rmSync(at("executor.claims.json"), { force: true });
+        rmSync(at("handed.deferred"), { force: true });
+        expect(one.queue(["start", ...args], {}, extra)).toContain("was started on");
+      };
+      // With no file of the person's, and with one that is no JSON object.
+      start(["plans/x.md"]);
+      expect(given("executor.1.settings.json")).toEqual({
+        permissions: { denyInsteadOfPrompting: true },
+      });
+      expect(statSync(at("executor.1.settings.json")).mode & 0o777).toBe(0o600);
+      writeFileSync(at("settings.planner.json"), "[1]\n");
+      start(["--agent", "planner", "plans/y.md"]);
+      expect(given("planner.settings.json")).toEqual({
+        permissions: { denyInsteadOfPrompting: true },
+      });
+      expect(statSync(at("planner.settings.json")).mode & 0o777).toBe(0o600);
+      // The person's own value stays, beside the rest of the file.
+      const own = { permissions: { deny: ["WebSearch"], denyInsteadOfPrompting: false } };
+      writeFileSync(at("settings.executor.json"), JSON.stringify(own));
+      start(["plans/x.md"]);
+      expect(given("executor.1.settings.json")).toEqual(own);
+      // An older Claude Code gets the person's file, as it is.
+      writeFileSync(one.rows, "[]");
+      rmSync(at("starts.log"));
+      rmSync(at("executor.claims.json"));
+      expect(
+        one.queue(["start", "--dry", "plans/x.md"], {}, { STUB_VERSION: "2.1.318" }),
+      ).toContain(`"--settings" "${at("settings.executor.json")}" "--bg"`);
+      expect(
+        one.queue(["start", "--dry", "plans/x.md"], {}, { STUB_VERSION: "2.1.319" }),
+      ).toContain(`"--settings" "${at("executor.1.settings.json")}" "--bg"`);
+      expect(agentSettings("assistant", "", one.dir).args).toEqual([]);
+    },
+  );
 
   it(
     "an executor started on a plan that names a connector its settings file turns off is started with that connector on",
@@ -197,7 +245,10 @@ describe("an executor builds in its own worktree", () => {
         "was started on: plans/x.md",
       );
       expect(readFileSync(calls, "utf8")).toContain(`--settings ${own} --bg`);
-      expect(JSON.parse(readFileSync(own, "utf8"))).toEqual(lifted);
+      expect(JSON.parse(readFileSync(own, "utf8"))).toEqual({
+        ...lifted,
+        permissions: { ...lifted.permissions, denyInsteadOfPrompting: true },
+      });
       expect(statSync(own).mode & 0o777).toBe(0o600);
       const logged = readFileSync(join(one.dir, ".claude", "starts.log"), "utf8")
         .trim()

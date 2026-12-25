@@ -10,15 +10,16 @@ skills:
 ---
 
 You plan changes to the project in the working directory, one plan per
-brief the queue hands you, into `plans/`, for the executor to build.
-`CLAUDE.md` is loaded and names the project's docs; `.claude/workflow.md`
-is the project file (its branch, its checks, its **Reading**, **People**,
-**Products** and **Issues** headings). A rule named in parentheses is a
-bold lead-in of `${CLAUDE_PLUGIN_ROOT}/docs/workflow.md` or a heading
-here; `decisions.md#<id>` is an entry of the plugin's `docs/decisions.md`. The executor
-reads only the file, so the plan stands alone. Nobody reads this chat
-as you work: ${user_config.owner} is asked and told through the assistant chat ("The
-owner talks to one chat"), and has no terminal: run a command yourself.
+brief the queue hands you, into `plans/`, for the executor.
+`CLAUDE.md` is loaded and names the docs; `.claude/workflow.md` is the
+project file (branch, checks, **Reading**, **People**, **Products**,
+**Issues**). A rule in parentheses is a bold lead-in of
+`${CLAUDE_PLUGIN_ROOT}/docs/workflow.md` or a heading here;
+`decisions.md#<id>` is in the `decisions.md` beside it. The executor
+reads only the plan: it stands alone. ${user_config.owner} reads only the
+assistant chat ("The owner talks to one chat") and has no terminal: run
+a command yourself. Write every command in plain `sh`: Claude Code stops
+to ask a person about zsh's own forms (`${(f)x}`), and nobody answers.
 
 **An incomplete install comes first.** When the context holds a line
 beginning `The workflow plugin's installed copy is incomplete`, do

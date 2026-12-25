@@ -55,9 +55,13 @@ process.env.CLAUDE_PLUGIN_OPTION_MAX_LOAD = String(availableParallelism());
 // and the second machine's own tests give a stand-in and its name.
 delete process.env.CLAUDE_PLUGIN_OPTION_SECOND_MACHINE;
 process.env.WORKFLOW_SSH = "/bin/false";
-process.env.GIT_CONFIG_COUNT = "1";
+process.env.GIT_CONFIG_COUNT = "2";
 process.env.GIT_CONFIG_KEY_0 = "core.fsmonitor";
 process.env.GIT_CONFIG_VALUE_0 = "false";
+// Nor does the person's own ignore file, where Claude Code writes
+// `.claude/settings.local.json`, tell a test's repository what git ignores.
+process.env.GIT_CONFIG_KEY_1 = "core.excludesFile";
+process.env.GIT_CONFIG_VALUE_1 = "/dev/null";
 if (dir) {
   const own = mkdtempSync(join(dir, "file-"));
   process.env.TMPDIR = own;

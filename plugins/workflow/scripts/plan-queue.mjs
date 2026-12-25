@@ -325,6 +325,10 @@ const files = {
   messageKey: () => join(root, ".claude", "message-key.pem"),
   inbox: () => join(root, "plans", "inbox"),
   inboxTold: () => join(root, ".claude", "inbox-told.json"),
+  // The timer of the look for chats on a permission prompt, `{ pid, at }`,
+  // and the messages about held files the assistant chat has not been sent
+  // yet, `untold: [{ message, tries }]` (decisions.md#prompt-never-waits).
+  promptsLook: () => join(root, ".claude", "prompts.look.json"),
 };
 
 /** What `plans` says, and `plans start` refuses with, in a project with no project file. */
@@ -393,7 +397,10 @@ const ASKS_STATES = ["ready", "planned"];
 const WAITING_STATES = ["brief", "planning", "ready", "planned", "handed"];
 
 /** The queue's own status lines, dated, never a plan's "## Building it" section. */
-const STATUS_HEADING = /^## (?:Planning, |Building, |Resumed, |Stopped, |Handing over\b)/;
+const STATUS_HEADING =
+  /^## (?:Planning, |Building, |Resumed, |Stopped, |(?:Ended|Held) on a permission prompt, |Handing over\b)/;
+/** Those of them that hold the call a permission prompt was about (`promptEdit`). */
+const PROMPT_HEADING = /^## (?:Ended|Held) on a permission prompt, /;
 /** A plan's dated header line, as `stateOf` reads it: its kind and its day. */
 const PLAN_HEADER = new RegExp(`^(Plan only|Short plan), (${DAY})`, "m");
 /** A brief's line, and its day when it has one. */
@@ -407,15 +414,16 @@ const HEADER_LINE = new RegExp(`${PLAN_HEADER.source}|${BRIEF_HEADER.source}`);
 /**
  * **A plan's text without the queue's status sections**
  * (decisions.md#plan-state-in-file): each Planning, Building, Resumed,
- * Stopped or Handing over line with its body, up to the next `## ` or the header line. A
+ * Stopped, Ended or Held on a permission prompt, or Handing over line with its
+ * body, up to the next `## ` or the header line. A
  * hand-over written between the title and the header pushed the header past
  * the lines `stateOf` reads, and the plan fell out of every list.
  */
-export function withoutStatus(text) {
+export function withoutStatus(text, heading = STATUS_HEADING) {
   const kept = [];
   let skipping = false;
   for (const line of text.split("\n")) {
-    if (STATUS_HEADING.test(line)) {
+    if (heading.test(line)) {
       skipping = true;
       continue;
     }
@@ -878,7 +886,8 @@ function sessionIdSource(sessionId) {
  * `Short plan` header is ready. `stuck` is a plan resumed `MAX_HANDOVERS` times,
  * or twice in a row at one step. A held twin, a plan still asking and a short
  * plan not handed on are ready or planned here, and marked where the plans are
- * read together (`linkTwins`, `askingIn`, `heldPlans`).
+ * read together (`linkTwins`, `askingIn`, `heldPlans`). `prompted` marks a
+ * file held on a permission prompt, whatever its state (`promptedOf`).
  */
 export function stateOf(text, { mtime = 0, live = null } = {}) {
   // **A plan is a plan before it is a brief**: its header is read first, and
@@ -905,6 +914,7 @@ export function stateOf(text, { mtime = 0, live = null } = {}) {
       relatedTo: relatedOf(text),
       issue: issueOf(text),
       twin: twinOf(text),
+      prompted: promptedOf(text),
     };
     if (dropped) return { ...base, state: "dropped", ...dropped };
     // **A brief put first** (decisions.md#plan-put-first): the mark counts
@@ -927,6 +937,7 @@ export function stateOf(text, { mtime = 0, live = null } = {}) {
     carries: carriesOf(text),
     issue: issueOf(text),
     twin: twinOf(text),
+    prompted: promptedOf(text),
   };
   // Dropped before built: nobody writes both, and the drop is the last word.
   if (dropped) return { ...plan, state: "dropped", ...dropped };
@@ -1057,14 +1068,25 @@ export function stoppedOf(text = "") {
   return m ? { day: m[1].trim() } : null;
 }
 
+/**
+ * **A plan's or a brief's `## Held on a permission prompt, <date>` section**
+ * (decisions.md#prompt-never-waits), written by `promptEdit`, outside a fenced
+ * block: `{ day }`; null with none.
+ */
+export function promptedOf(text = "") {
+  const m = /^## Held on a permission prompt, ([^,\n]+)/m.exec(withoutFences(text));
+  return m ? { day: m[1].trim() } : null;
+}
+
 /** A text with its Stopped heading out, so the Resumed lines it makes nobody's are read. */
 const withoutStopped = (text) => text.replace(/^## Stopped, [^\n]*\n?/gm, "");
 
 /**
  * Whether no executor takes a plan yet, asking aside: a twin held, stopped
- * for a change, or a short plan the assistant wrote and has not handed on.
+ * for a change, held on a permission prompt, or a short plan the assistant
+ * wrote and has not handed on.
  */
-const onHold = (plan) => Boolean(plan.twin?.held || plan.stopped || plan.written);
+const onHold = (plan) => Boolean(plan.twin?.held || plan.stopped || plan.prompted || plan.written);
 
 /** The repository paths a plan names, once each. */
 export function pathsIn(text) {
@@ -1615,6 +1637,9 @@ export function statusOf(row) {
   return row.status || "status unknown";
 }
 
+/** `statusOf` a chat that stands on a permission prompt. */
+const ON_PROMPT = "waiting for input, permission prompt";
+
 /**
  * The live sessions of a kind (`executor` or `planner`), each with where it
  * works (`checkout` or a worktree's name), its branch, whether it holds the
@@ -1746,6 +1771,7 @@ function standingOf(plan, live, { self = "", path = "", checkout = root, ...opti
   }
   if (plan.twin?.held) return `held, one of two plans of one brief, beside ${plan.twin.path}`;
   if (plan.stopped) return STOPPED;
+  if (plan.prompted) return PROMPTED;
   if (ASKS_STATES.includes(plan.state) && plan.asks) {
     // "Asked once": the planner's own while its question is under thirty minutes old.
     const asking = "askingIn" in plan ? plan.askingIn : askingIn(plan, live, options);
@@ -2152,6 +2178,8 @@ function blockReason(lock) {
 
 /** What the queue's lists say of a plan `plans change` stopped. */
 const STOPPED = "stopped for a change";
+/** A file's row in `plans` while its "Held on a permission prompt" section stands. */
+const PROMPTED = "held on a permission prompt, the assistant takes it";
 
 function annotate(plan) {
   // A plan put first says so, with its other words in the one parenthesis
@@ -2504,6 +2532,89 @@ export function askedIn(transcriptPath) {
     })
     .filter((line) => line.trim())
     .join("\n");
+}
+
+/** How many characters of a call are said, as `askedIn` says a question. */
+const CALL_MAX = 700;
+
+/** The forms a credential takes in a command: a header's, an address's, a service's own. */
+const CREDENTIALS = [
+  [/(\bauthorization:\s*(?:\w+\s+)?|\bbearer\s+)[^\s"'$][^\s"']{7,}/gi, "$1<secret>"],
+  [/(:\/\/[^\s:/@]+:)[^\s@/$]+@/g, "$1<secret>@"],
+  [/\b(?:gh[opsur]_|github_pat_|sk-|xox[abeprs]-|AKIA)[\w-]{10,}/g, "<secret>"],
+];
+
+/**
+ * `text` with each secret of this process's environment, as it is or as JSON
+ * writes it, given by its name, and a credential known by its form left out.
+ */
+function withoutSecrets(text, env = process.env) {
+  const named = Object.entries(env)
+    .filter(([name, value]) => /(?:TOKEN|KEY|SECRET|PASSWORD)$/.test(name) && value?.length >= 8)
+    .flatMap(([name, value]) =>
+      [value, JSON.stringify(value).slice(1, -1)].map((form) => [name, form]),
+    )
+    .sort(([, a], [, b]) => b.length - a.length)
+    .reduce((out, [name, form]) => out.replaceAll(form, () => `<${name}>`), text);
+  return CREDENTIALS.reduce((out, [form, given]) => out.replace(form, given), named);
+}
+
+/**
+ * **The call a chat's permission prompt is about**
+ * (decisions.md#prompt-never-waits): of its transcript and its subagents', the
+ * one with the newest `tool_use` with no result, the calls that start a
+ * subagent left out; of the calls of that turn, which run in order, the first
+ * with none. `{ id, command, tool, by }`: the call's id; a Bash call's command, else the
+ * input as JSON, without the secrets of the environment, since a plan may be
+ * posted on its issue, cut at 700 characters; the tool; the subagent's type,
+ * "" for the chat's own. All "" with none read.
+ */
+export function promptIn(row) {
+  const own = transcriptOf(row);
+  const folder = join(own.replace(/\.jsonl$/, ""), "subagents");
+  let agents = [];
+  try {
+    agents = readdirSync(folder).filter((name) => /^agent-.+\.jsonl$/.test(name));
+  } catch {
+    // It ran no subagent.
+  }
+  let newest = null;
+  for (const file of [own, ...agents.map((name) => join(folder, name))]) {
+    const calls = new Map();
+    for (const entry of entriesAtEnd(file)) {
+      const parts = Array.isArray(entry.message?.content) ? entry.message.content : [];
+      for (const part of parts)
+        if (entry.type === "assistant" && part?.type === "tool_use")
+          calls.set(part.id, {
+            part,
+            file,
+            turn: entry.message.id || part.id,
+            at: Date.parse(entry.timestamp) || 0,
+          });
+        else if (entry.type === "user" && part?.type === "tool_result")
+          calls.delete(part.tool_use_id);
+    }
+    const own = [...calls.values()].filter((call) => !["Agent", "Task"].includes(call.part.name));
+    const last = own.at(-1);
+    if (last && !(newest?.at > last.at))
+      newest = { ...own.find((call) => call.turn === last.turn), at: last.at };
+  }
+  if (!newest) return { id: "", command: "", tool: "", by: "" };
+  const { part, file } = newest;
+  const said = withoutSecrets(
+    part.name === "Bash" && typeof part.input?.command === "string"
+      ? part.input.command
+      : JSON.stringify(part.input ?? {}),
+  );
+  return {
+    id: part.id || "",
+    command: said.length > CALL_MAX ? `${said.slice(0, CALL_MAX - 1)}…` : said,
+    tool: part.name || "",
+    by:
+      file === own
+        ? ""
+        : readJson(file.replace(/\.jsonl$/, ".meta.json"))?.agentType || "of unknown type",
+  };
 }
 
 /**
@@ -3054,6 +3165,8 @@ function heldFromBuilding(path, text, live, { mtime = 0, ...options } = {}) {
   if (twin) return { twin };
   // **A plan stopped for a change waits for it** (decisions.md#changed-under-build).
   if (state?.stopped) return { stopped: true };
+  // Nor is one held on a permission prompt taken (decisions.md#prompt-never-waits).
+  if (state?.prompted) return { prompted: state.prompted };
   // **A short plan the assistant writes is held until plans start names it**
   // (decisions.md#short-plan-held).
   if (state?.state === "ready" && state.kind === "Short plan" && heldPlans()[path])
@@ -3068,6 +3181,7 @@ function holdWords(path, held) {
   if (held.twin) return twinWords(path);
   if (held.stopped)
     return `${path} is stopped for a change: build the other plans first, and come back to it once the queue names it again.`;
+  if (held.prompted) return promptedWords({ path, prompted: held.prompted });
   if (held.written)
     return `${path} is not handed on yet: build the other plans first, and come back to it once the queue names it.`;
   return held.planned ? plannedWords({ path, issue: held.issue }) : stillAskingWords(path, held);
@@ -4044,6 +4158,70 @@ export function endedEdit(text, { sessionId, branch = "", tree = "", day = today
   );
 }
 
+/** Whose call stood on a permission prompt, `by` its subagent's type, "" for the chat's own. */
+const promptBy = (by) => (by ? `its subagent ${by}` : "the chat itself");
+
+/** The call as its reader sees it: a Bash command alone, another tool's input after its name. */
+const promptCall = ({ command, tool }) =>
+  (tool && tool !== "Bash" ? `${tool} ${command}` : command)
+    .split("\n")
+    .map((line) => `    ${line}`)
+    .join("\n");
+
+/** The command that starts the next chat on a file held on a permission prompt. */
+const promptStart = (path, agent) =>
+  `plans start ${agent === "planner" ? "--agent planner " : ""}${path}`;
+
+/**
+ * **What the end of a chat on a permission prompt writes into its plan or
+ * brief** (decisions.md#prompt-never-waits), `{ text, held }`: a section with
+ * the command the prompt was about, in place of the Planning line, or, with a
+ * Handing over section after it, of the Building line. The first is "Ended on a
+ * permission prompt" and the next chat reads it; with one there already it is
+ * "Held on a permission prompt", and `held` true. Text with no such line of
+ * the session's is returned as it is.
+ */
+export function promptEdit(
+  text,
+  { sessionId, since, command, tool, by, path, branch = "", tree = "", now = Date.now() },
+) {
+  const planning = new RegExp(
+    `^## Planning, [^\\n]*session ${sessionIdSource(sessionId)}[^\\n]*(?:\\n[ \\t]*(?=\\n))?\\n?`,
+    "m",
+  );
+  const brief = planning.test(text);
+  if (!brief && !takingLines(text).some((line) => sameSession(line.id, sessionId)))
+    return { text, held: false };
+  const held = /^## Ended on a permission prompt, /m.test(withoutFences(text));
+  const day = today(now);
+  const stood = `Claude Code asked a person to allow a command and nobody was there: the chat stood on it from ${hhmm(since)} to ${hhmm(now)}, and the queue ended it.`;
+  const call = command
+    ? `${stood} The command, from ${promptBy(by)}:\n\n${promptCall({ command, tool })}`
+    : `${stood} The command could not be read from the chat's transcript.`;
+  const last = held
+    ? `This is the second time. No chat is started on this file while this section stands: the assistant writes here how the next chat avoids the command, takes the section out and runs ${promptStart(path, brief ? "planner" : "")}.`
+    : "Get the same result another way: plain sh, one simple command a call, no zsh parameter flags such as ${(f)x}.";
+  const section = `## ${held ? "Held" : "Ended"} on a permission prompt, ${day}, session ${sessionId}\n\n${call}\n\n${last}\n`;
+  // By a function: a command may hold the `$&` and `$'` a replacement reads.
+  if (brief) return { text: text.replace(planning, () => `${section}\n`), held };
+  const where = branch ? ` on branch \`${branch}\`${tree ? `, in worktree \`${tree}\`` : ""},` : "";
+  return {
+    text: handOverEdit(
+      text,
+      `${section}\n## Handing over, ${day}, ended on a permission prompt\n\nStep in hand: unknown, session ${sessionId} stood on a permission prompt${where} and the queue ended it. Read the branch's commits for what it did, and the section above for the command to avoid.\n`,
+    ),
+    held,
+  };
+}
+
+/** What the assistant chat is told of a file held on a permission prompt. */
+function promptMessage(path, { who, agent, command, tool, by }) {
+  const asked = command
+    ? `The command Claude Code asked about, from ${promptBy(by)}:\n\n${promptCall({ command, tool })}`
+    : "The command could not be read from the chat's transcript.";
+  return `Prompt: ${path}.\n${who} stood on a permission prompt a second time while it worked on this file, and the queue ended it. No chat is started on the file while its section "Held on a permission prompt" stands. ${asked}\n\nFollow "Hiccups" in your agent file: write into the file how the next chat gets the same result without that command, take the section out and run ${promptStart(path, agent)}; tell ${owner()} only if the file is held again.`;
+}
+
 /**
  * What a start writes into the plan of an executor it finds with no process
  * (decisions.md#plan-put-first), so the fresh executor resumes it: a Handing
@@ -4182,7 +4360,7 @@ function handOverEdit(text, section) {
   const lines = text.replace(building, "").split("\n");
   const [header, at] = headerEnd(lines, PLAN_HEADER);
   if (header < 0) {
-    if (building.test(text)) return text.replace(building, `${section}\n`);
+    if (building.test(text)) return text.replace(building, () => `${section}\n`);
     return `${text.replace(/\n*$/, "\n\n")}${section}`;
   }
   if (at < 0) lines.push("", section);
@@ -5147,14 +5325,16 @@ function timerPattern(word, id = "") {
 /**
  * The file the tests have a timer's start written to in place of starting it;
  * null when timers start, as they do outside the tests. `start`'s has none;
- * `warm` and `check` have their own, and with only the others' set they start
+ * `warm`, `check` and `prompts` have their own, and with only the others' set they start
  * nothing and write nothing: "".
  */
 function timerLog(word) {
-  const { WORKFLOW_STOP_LOG, WORKFLOW_WARM_LOG, WORKFLOW_CHECK_LOG } = process.env;
+  const { WORKFLOW_STOP_LOG, WORKFLOW_WARM_LOG, WORKFLOW_CHECK_LOG, WORKFLOW_PROMPTS_LOG } =
+    process.env;
   if (word === "start") return null;
   if (word === "warm") return WORKFLOW_WARM_LOG || (WORKFLOW_STOP_LOG ? "" : null);
   if (word === "check") return WORKFLOW_CHECK_LOG || (WORKFLOW_STOP_LOG ? "" : null);
+  if (word === "prompts") return WORKFLOW_PROMPTS_LOG || (WORKFLOW_STOP_LOG ? "" : null);
   return WORKFLOW_STOP_LOG || null;
 }
 
@@ -5498,7 +5678,10 @@ function moveQueued(old, open, live) {
  * tmux server ended, the state's timer cleared. `immediate` ends it whatever
  * it is doing, its plan or brief under way handed over first. One line either
  * way: `Ended <name> [<8 hex>]: done, <usage>.` or `Not ended: <name> [<8
- * hex>], <why>.`; `ended` says which.
+ * hex>], <why>.`; `ended` says which. With `prompt`, `{ since, command, tool,
+ * by }`, the chat stood on a permission prompt (`lookPrompts`): the command goes
+ * into its file, and a file ended so before is held, nothing started on it,
+ * `told` then the file and what the assistant chat is told (decisions.md#prompt-never-waits).
  *
  * In this order: an assistant chat named with `immediate` is stopped with
  * nothing in its place; one marked for a copy is replaced by it once idle, the
@@ -5508,7 +5691,7 @@ function moveQueued(old, open, live) {
  */
 function endSession(
   sessionId,
-  { force = false, immediate = false, live = liveSessions({ fresh: true }) } = {},
+  { force = false, immediate = false, prompt = null, live = liveSessions({ fresh: true }) } = {},
 ) {
   const row = live?.find((r) => r.sessionId === sessionId) || null;
   const state = readState(sessionId);
@@ -5707,7 +5890,9 @@ function endSession(
     row.state === "blocked" && finished(row) ? "idle" : row.state,
     usageWords({ kind, usage, fallback: proj().reuse[kind], inputs: reuseNow() }),
   ].filter(Boolean);
-  const line = `Ended ${who}: ${words.join(", ")}.`;
+  const line = prompt
+    ? `Ended ${who}: on a permission prompt since ${hhmm(prompt.since)}.`
+    : `Ended ${who}: ${words.join(", ")}.`;
   if (!verdict.on || !plan) return { ended: true, line };
   // **The plan under way is handed over once its session is stopped**, read
   // again so nothing it wrote while stopping is lost, and the queue resumes it
@@ -5720,15 +5905,18 @@ function endSession(
     // Gone: nothing to hand over.
     return { ended: true, line };
   }
-  writeFileSync(
-    plan.file,
-    endedEdit(text, {
-      sessionId,
-      branch: branchOf(row.cwd),
-      tree: treeNameOf(row.cwd),
-    }),
-  );
+  const where = { sessionId, branch: branchOf(row.cwd), tree: treeNameOf(row.cwd) };
   const agent = plan.state === "planning" ? "planner" : "executor";
+  if (prompt) {
+    const edit = promptEdit(text, { ...where, ...prompt, path: plan.path });
+    replaceFile(plan.file, edit.text);
+    if (edit.held)
+      return {
+        ended: true,
+        line: `${line} ${plan.path} is held, and the assistant is told.`,
+        told: { path: plan.path, message: promptMessage(plan.path, { who, agent, ...prompt }) },
+      };
+  } else writeFileSync(plan.file, endedEdit(text, where));
   const started = start([plan.path], { replace: sessionId, agent });
   return {
     ended: true,
@@ -5771,11 +5959,18 @@ function endCommand(ids = [], { immediate = false } = {}) {
     }
   }
   let handed = false;
+  // One that stands on a permission prompt has its command written down,
+  // whoever ends it (decisions.md#prompt-never-waits).
+  const standing = immediate ? onPrompts(live) : [];
   for (const sessionId of [...new Set(targets)]) {
-    const ended = endSession(sessionId, { force: true, immediate, live });
+    const row = standing.find((one) => one.sessionId === sessionId);
+    const ended = row
+      ? endOnPrompt(row, live)
+      : endSession(sessionId, { force: true, immediate, live });
     handed ||= Boolean(ended.handed);
     lines.push(ended.line);
   }
+  if (standing.length) tellHeld();
   // Each line above says why a session was not ended; with none alive, this says so.
   if (!ids.length && !targets.length)
     lines.push("Nothing to end: no finished chat of this queue is alive.");
@@ -6209,7 +6404,10 @@ export function freeBriefs(
   };
   // A twin brief goes only to a planner started on it: no stop names one
   // (decisions.md#twins).
-  return plans.filter((p) => p.state === "brief" && !(self && p.twin?.stands) && !heldBy(p.path));
+  // One held on a permission prompt goes to nobody (decisions.md#prompt-never-waits).
+  return plans.filter(
+    (p) => p.state === "brief" && !p.prompted && !(self && p.twin?.stands) && !heldBy(p.path),
+  );
 }
 
 /**
@@ -6255,11 +6453,13 @@ export function twice(paths, { agent = "", dry = false, ...options } = {}) {
         ? "a plan"
         : plan.state === "planning"
           ? `a brief ${live?.find((row) => sameSession(plan.session, row.sessionId))?.name || String(plan.session).slice(0, 8)} is planning`
-          : lease
-            ? `a brief ${live?.find((row) => lease.holder && sameSession(lease.holder, row.sessionId))?.name || lease.name || String(lease.holder || "").slice(0, 8)} is planning`
-            : plan.twin
-              ? "one of two copies already"
-              : "";
+          : plan.prompted
+            ? "held on a permission prompt"
+            : lease
+              ? `a brief ${live?.find((row) => lease.holder && sameSession(lease.holder, row.sessionId))?.name || lease.name || String(lease.holder || "").slice(0, 8)} is planning`
+              : plan.twin
+                ? "one of two copies already"
+                : "";
   if (is) return what(`${path} is ${is}.`);
   const [a, b] = ["a", "b"].map((one) => path.replace(/\.md$/, `-${one}.md`));
   const taken = [a, b].find((copy) => existsSync(join(root, copy)));
@@ -7058,6 +7258,13 @@ const executorBuilds = (one) =>
   one.status !== "not running" && (Boolean(one.on) || !/^idle\b/.test(one.status || ""));
 
 /**
+ * Whether an executor's session is at work for the load
+ * (decisions.md#prompt-never-waits): one on a permission prompt does nothing,
+ * so it keeps no other from starting, though it holds its number.
+ */
+const executorWorks = (one) => executorBuilds(one) && one.status !== ON_PROMPT;
+
+/**
  * Whether as many executors are at work as may be, one in a number above the
  * most counted too: it goes on when the most is lowered (`plans option
  * executors`), and a free lower number is not started beside it.
@@ -7095,7 +7302,7 @@ function noneAliveWords(plans, live, { many = false } = {}) {
       : free.find((plan) => takerFor(plan, { executors, sessions, claims }));
     if (!next) return `${count}, but none starts: every executor is at work.`;
     elsewhere = sessions
-      .filter((one) => one.number && !one.retired && executorBuilds(one))
+      .filter((one) => one.number && !one.retired && executorWorks(one))
       .map((one) => one.name);
     if (elsewhere.length && next.state !== "handed") load = machineLoad();
   }
@@ -7199,6 +7406,11 @@ function droppedWords(plan) {
 /** `plans start`'s refusal of the path of a short plan not handed on (decisions.md#short-plan-held). */
 function unhandedWords(plan) {
   return `${plan.path} is not handed on, since ${hhmm(plan.written.at)}: it is built once plans start ${plan.path} is run.`;
+}
+
+/** `plans start`'s refusal of a file held on a permission prompt (decisions.md#prompt-never-waits). */
+function promptedWords(plan) {
+  return `${plan.path} is held on a permission prompt since ${plan.prompted.day}: write into it how the next chat avoids the command, take its "Held on a permission prompt" section out, then run this again.`;
 }
 
 /** `plans start`'s refusal of the path of a plan stopped for a change. */
@@ -7902,13 +8114,19 @@ function startHere(
     // (decisions.md#changed-under-build), refused the same way.
     const stopped = plans.filter((p) => p.stopped && paths.includes(p.path));
     if (stopped.length && !timer) return stopped.map(stoppedWords).join("\n");
+    // **A plan held on a permission prompt waits for the assistant**
+    // (decisions.md#prompt-never-waits), refused the same way.
+    const prompted = plans.filter(
+      (p) => p.prompted && p.state !== "built" && paths.includes(p.path),
+    );
+    if (prompted.length && !timer) return prompted.map(promptedWords).join("\n");
     // **A short plan not handed on waits for plans start**
     // (decisions.md#short-plan-held): only a dry run's or a hook's start
     // still finds one by path, refused the same way; a timer leaves it out.
     const unhanded = plans.filter((p) => p.written && paths.includes(p.path));
     if (unhanded.length && !timer) return unhanded.map(unhandedWords).join("\n");
     paths = paths.filter(
-      (path) => ![...twins, ...stopped, ...unhanded].some((p) => p.path === path),
+      (path) => ![...twins, ...stopped, ...prompted, ...unhanded].some((p) => p.path === path),
     );
     if (!paths.length) return "Nothing is waiting in the queue.";
     // **A planned plan waits for Ready**, refused by path the same way; the
@@ -8071,12 +8289,14 @@ function startHere(
   if (leaseTimer) {
     const table = leases();
     const gone = Object.keys(table).filter(
-      (path) => !plans.some((p) => p.path === path && p.state === "brief"),
+      (path) => !plans.some((p) => p.path === path && p.state === "brief" && !p.prompted),
     );
     if (!dry) releaseLease(gone);
     const by = Date.now() + WINDOW_SLACK;
     due = plans
-      .filter((p) => p.state === "brief" && table[p.path] && table[p.path].until <= by)
+      .filter(
+        (p) => p.state === "brief" && !p.prompted && table[p.path] && table[p.path].until <= by,
+      )
       .map((p) => p.path);
     if (!due.length) {
       // This timer's file with nothing due keeps a timer for the rest.
@@ -8086,7 +8306,7 @@ function startHere(
     paths = due;
   } else if (kind === "planner" && timer) {
     // A usage limit's deferred start takes only what is still a brief.
-    const still = plans.filter((p) => p.state === "brief" && paths.includes(p.path));
+    const still = plans.filter((p) => p.state === "brief" && !p.prompted && paths.includes(p.path));
     if (!still.length) return "Nothing is waiting in the queue.";
     paths = still.map((p) => p.path);
     // The start takes the first; another copy of a brief planned apart,
@@ -8104,6 +8324,8 @@ function startHere(
     const asked = paths[0];
     if (!plans.some((p) => p.path === asked && p.state === "brief"))
       return `${asked} is not a brief waiting for a planner; plans shows the briefs.`;
+    const prompted = plans.find((p) => p.path === asked && p.prompted);
+    if (prompted) return promptedWords(prompted);
     // **A brief sent by message is its holder's for the lease**:
     // named by path, it is refused while another live planner holds it.
     if (!leaseTimer && !freeBriefs(plans, { live, replace }).some((p) => p.path === asked)) {
@@ -8211,9 +8433,10 @@ function startHere(
     ...slotted.filter((one) => one.number !== number).map((one) => one.name),
   ];
   // **The load holds no hand-over and no queue's first executor**
-  // (decisions.md#machine-slot): one idle or with no process is not at work.
+  // (decisions.md#machine-slot): one idle, on a permission prompt or with no
+  // process is not at work.
   const resumed = plans.find((p) => p.path === paths[0])?.state === "handed";
-  const load = !resumed && (starting.length || others.some(executorBuilds)) ? machineLoad() : null;
+  const load = !resumed && (starting.length || others.some(executorWorks)) ? machineLoad() : null;
   const decision = canStart({
     kind,
     lock: readJson(files.lock(number)),
@@ -8412,12 +8635,20 @@ function startHere(
       : "";
   // A lifted file's settings are written to the executor's own file, never
   // on the command line, where `ps` and a dry run would show its values
-  // (/code-review); `.claude/executor.*` keeps it out of git.
+  // (/code-review); `.claude/executor.*` and `.claude/planner.*` keep it out of git.
+  // **Claude Code refuses what would ask a person**
+  // (decisions.md#prompt-never-waits), for the two kinds nobody watches: the
+  // file given is always the queue's own copy.
   const settings = agentSettings(
     agent,
     startText,
     root,
-    join(root, ".claude", `executor.${number}.settings.json`),
+    join(
+      root,
+      ".claude",
+      kind === "planner" ? "planner.settings.json" : `executor.${number}.settings.json`,
+    ),
+    { refuse: kind !== "assistant" && !olderThan(launchVersion(), REFUSE_SINCE) },
   );
   // **Only the assistant's chat is a Remote Control chat**
   // (decisions.md#session-names): a planner or an executor is a background
@@ -8460,12 +8691,12 @@ function startHere(
   if (tree) {
     const made = ensureTree(number);
     if (made !== tree) return made;
-    if (settings.given) {
-      const [, file] = settings.args;
-      writeFileSync(file, `${JSON.stringify(settings.given, null, 2)}\n`, { mode: 0o600 });
-    }
     // The one lock of before the numbers goes with the first start.
     rmSync(join(root, ".claude", "executor.lock"), { force: true });
+  }
+  if (settings.given) {
+    const [, file] = settings.args;
+    writeFileSync(file, `${JSON.stringify(settings.given, null, 2)}\n`, { mode: 0o600 });
   }
   // **A start holds its name** until it is logged, or for its span when its
   // launch fails, numbered again under the names' guard, so two starts at
@@ -8591,6 +8822,7 @@ function startHere(
         if (fresh?.state === "dropped") return droppedWords(fresh);
         if (fresh?.twin?.held) return twinWords(fresh.path);
         if (fresh?.stopped) return stoppedWords(fresh);
+        if (fresh?.prompted) return promptedWords(fresh);
         if (fresh?.written) return unhandedWords(fresh);
         if (fresh?.state === "planned") return plannedWords(fresh);
         if (fresh?.askingIn) return askingWords(fresh);
@@ -8874,6 +9106,7 @@ function startHere(
   );
   // Logged, the name is counted from the log: the held one goes.
   dropName(name);
+  if (kind !== "assistant") armPromptsSafely();
   // The session replaced is stopped three minutes on: a tired executor, or a
   // retired planner whose chat was its plan's until this next planner. A
   // copy's `endSession` stops the assistant chat it replaces itself, once the
@@ -10019,7 +10252,8 @@ export function list({ all = false, live, related = true, readers = null } = {})
         : [
             [`brief${p.day ? `, ${p.day.replace(/ \d{4}$/, "")}` : ""}`, firstWords(p)]
               .filter(Boolean)
-              .join(", "),
+              .join(", ")
+              .concat(p.prompted ? `, ${PROMPTED}` : ""),
             p.stale ? "(a Planning line from a session that is gone)" : "",
           ]
             .filter(Boolean)
@@ -10125,6 +10359,7 @@ export function list({ all = false, live, related = true, readers = null } = {})
           : "",
         p.asks && !p.stopped ? "unanswered, the executor decides" : "",
         p.stuck ? "stuck, the assistant takes it" : "",
+        p.prompted ? PROMPTED : "",
         p.stale ? "(a Building line from a session that is gone)" : "",
       ]
         .filter(Boolean)
@@ -11946,6 +12181,12 @@ function buildingRefusal(input, statePath) {
   const ids = buildingIds(withoutStopped(before));
   if (stoppedOf(before) && buildingIds(withoutStopped(after)).some((id) => !ids.includes(id)))
     return holdWords(path, { stopped: true });
+  // Nor one held on a permission prompt (decisions.md#prompt-never-waits),
+  // whether the line stands beside its section or in its place.
+  const prompted = promptedOf(before);
+  const had = buildingIds(before);
+  if (prompted && buildingIds(after).some((id) => !had.includes(id)))
+    return holdWords(path, { prompted });
   if (!buildingAdded(before, after).length) return "";
   // **A dropped plan is nobody's to build** (decisions.md#plan-state-in-file),
   // whoever named it.
@@ -12181,8 +12422,8 @@ const QUEUE_CHECK = "Queue check, for the assistant:";
  * not running, a start deferred, a note from GitHub waiting unhandled over
  * ten minutes.
  *
- * Two faults more: a short plan written thirty minutes ago or more that nobody
- * handed on, and the open assistant chat held half an hour by a question with
+ * Three faults more: a short plan written thirty minutes ago or more that nobody
+ * handed on, an executor's or a planner's chat on a permission prompt, and the open assistant chat held half an hour by a question with
  * a message waiting behind it (`stuck`, its row).
  */
 function workState({ plans = null, live = liveSessions(), deferred = null } = {}) {
@@ -12206,13 +12447,17 @@ function workState({ plans = null, live = liveSessions(), deferred = null } = {}
   // work under way and a fault, which a fresh chat is opened on.
   const held = live ? stuckOpen(live, Date.now(), { young: true }) : null;
   const stuck = held?.due ? held : null;
+  // **A chat on a permission prompt is a fault whatever the prompt's age**
+  // (decisions.md#prompt-never-waits), and work under way.
+  const standing = live ? onPrompts(live) : [];
   if (
     !building.length &&
     !asking.length &&
     !waiting.length &&
     !unhanded.length &&
     !notes.length &&
-    !held
+    !held &&
+    !standing.length
   )
     return { under: false, faults: [] };
   // A Building line whose session is listed with no process, or is gone
@@ -12242,6 +12487,13 @@ function workState({ plans = null, live = liveSessions(), deferred = null } = {}
         (p) =>
           `${p.path} was written at ${hhmm(p.written.at)} and is not handed on: have it read cold if it has no "Read cold" section, then run plans start ${p.path}`,
       ),
+  );
+  faults.push(
+    ...standing.map((row) => {
+      const id = String(row.sessionId).slice(0, 8);
+      const since = readState(row.sessionId).prompt?.since || Date.now();
+      return `${chatWords(row)} has stood on a permission prompt since ${hhmm(since)}: end it with plans end ${id} --now`;
+    }),
   );
   if (stuck)
     faults.push(
@@ -12285,6 +12537,7 @@ function queueCheck(at) {
   const { under, faults, stuck } = workState({ live });
   if (!under) return;
   armCheck();
+  armPromptsSafely();
   if (!faults.length) return;
   // A chat held by a question is replaced by a fresh one opened on the
   // faults, and sent nothing (decisions.md#question-moves-on); a start
@@ -12302,6 +12555,196 @@ function queueCheck(at) {
     return;
   const chat = assistantChat(liveSessions({ fresh: true }) || live);
   if (chat?.address) relay(chat.address, checkMessage(faults));
+}
+
+/** How often the queue looks for a chat on a permission prompt, and how long one may stand on it. */
+const PROMPT_LOOK = 2 * MINUTE;
+const PROMPT_STANDS = 5 * MINUTE;
+const LOOKING =
+  "Another run is looking for chats on a permission prompt at this moment, so this one did nothing.";
+
+/**
+ * **This queue's chats on a permission prompt**
+ * (decisions.md#prompt-never-waits): the rows of `live` that are an executor's
+ * or a planner's background chat, started by the queue, by the starts' log.
+ * One on a question, and one a person opened, are never among them.
+ */
+function onPrompts(live) {
+  const rows = live.filter((row) => row.kind === "background" && statusOf(row) === ON_PROMPT);
+  if (!rows.length) return [];
+  const started = new Set(readLog().map((line) => line.name));
+  const ours = new Set(watched(rows).map((one) => one.sessionId));
+  return rows.filter((row) => started.has(row.name) && ours.has(row.sessionId));
+}
+
+/** The executors' and planners' chats of `rows`, as `sessionsOf` gives them, no transcript read. */
+const watched = (rows) =>
+  ["executor", "planner"].flatMap((kind) =>
+    sessionsOf(kind, rows, readLocks(), { usageFor: () => null }),
+  );
+
+/**
+ * **The look's timer** (decisions.md#prompt-never-waits): `plan-queue.mjs
+ * prompts --timer <at>`, `PROMPT_LOOK` on, in `.claude/prompts.look.json`; one
+ * alive in another process is left. In the tests its log is
+ * `WORKFLOW_PROMPTS_LOG`.
+ */
+function armPrompts(at = Date.now() + PROMPT_LOOK) {
+  const record = readJson(files.promptsLook());
+  // With messages alone the record names no timer.
+  if (record?.at && timerRuns("prompts", record)) return;
+  const pid = startTimer("prompts", at);
+  update(files.promptsLook(), (now) => ({ ...now, pid, at }));
+}
+
+/** `armPrompts`, whose failure stops nothing: the next launch or check arms it. */
+function armPromptsSafely() {
+  try {
+    armPrompts();
+  } catch {
+    // A record that cannot be written.
+  }
+}
+
+/** The look's timer fires: a record whose `at` is not `at` is another timer's, and nothing is done. */
+function firePrompts(at) {
+  if (readJson(files.promptsLook())?.at !== at) return;
+  update(files.promptsLook(), ({ pid: _pid, at: _at, ...rest }) => rest);
+  lookPrompts();
+}
+
+/**
+ * Sends the open assistant chat `message`, a fresh one opened on it with none
+ * open or a cold one (decisions.md#cold-takes-fresh). Whether it went.
+ */
+function tellAssistantOf(message) {
+  const live = liveSessions({ fresh: true });
+  if (!live) return false;
+  const chat = assistantChat(live);
+  if ((!chat || coldOpen(live)) && openedLine(start([], { agent: "assistant", message })))
+    return true;
+  if (!chat?.address || !relay(chat.address, message).ok) return false;
+  // A message for the open chat keeps the queue check running
+  // (decisions.md#question-moves-on).
+  armCheck();
+  return true;
+}
+
+/**
+ * **A chat nobody watches never waits on a permission prompt**
+ * (decisions.md#prompt-never-waits): each of `onPrompts` is marked in its state
+ * at first sight, and ended once `PROMPT_STANDS` has passed (`endSession` with
+ * `prompt`); one off its prompt loses the mark, and one on another call's
+ * prompt is marked anew. Then the messages about held files not sent yet go to
+ * the assistant chat (`tellHeld`), and ready plans get an executor. The timer is armed again while an executor's or a planner's
+ * chat has a process, or a message waits. One look at a time.
+ */
+function lookPrompts() {
+  if (!proj().found) return NO_PROJECT;
+  const release = lock(`${files.promptsLook()}.looking`, { wait: 0, stale: "dead" });
+  if (!release) {
+    armPromptsSafely();
+    return LOOKING;
+  }
+  try {
+    const live = liveSessions({ fresh: true });
+    if (!live) {
+      armPromptsSafely();
+      return "claude agents could not be read, so nothing is ended.";
+    }
+    const chats = watched(live).filter((one) => one.status !== "not running");
+    // Armed before anything is ended, so a look that fails has a next one.
+    if (chats.length) armPromptsSafely();
+    const standing = onPrompts(live);
+    for (const { sessionId } of chats)
+      if (readState(sessionId).prompt && !standing.some((row) => row.sessionId === sessionId))
+        update(files.state(sessionId), ({ prompt: _prompt, ...rest }) => rest);
+    const lines = [];
+    let handed = false;
+    let ended = false;
+    for (const row of standing) {
+      const { sessionId } = row;
+      const { id: call } = promptIn(row);
+      // Another call's prompt is another prompt: someone answered the one before.
+      const had = readState(sessionId).prompt;
+      const since = had && (had.call ?? call) === call ? had.since : Date.now();
+      if (since !== had?.since || call !== had.call)
+        update(files.state(sessionId), (state) => ({ ...state, prompt: { since, call } }));
+      if (Date.now() - since < PROMPT_STANDS) {
+        lines.push(
+          `Not ended: ${chatWords(row)}, on a permission prompt since ${hhmm(since)}, under five minutes.`,
+        );
+        continue;
+      }
+      // Looked at again: the ends before it take a while, and its prompt may
+      // have been answered meanwhile.
+      const now = liveSessions({ fresh: true });
+      const still = now && onPrompts(now).find((one) => one.sessionId === sessionId);
+      if (!still || promptIn(still).id !== call) continue;
+      const one = endOnPrompt(still, now);
+      ended ||= one.ended;
+      handed ||= Boolean(one.handed);
+      lines.push(one.line);
+    }
+    tellHeld();
+    const net = ended && !handed ? startOnReady() : "";
+    if (net) lines.push(net);
+    return lines.join("\n") || "No chat of this queue stands on a permission prompt.";
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Ends a chat that stands on a permission prompt, `row` of `live`: `endSession`
+ * with the call the prompt is about, what the assistant chat is to be told of a
+ * file now held kept for `tellHeld`, forced, since nothing else would tell it.
+ */
+function endOnPrompt(row, live) {
+  const since = readState(row.sessionId).prompt?.since || Date.now();
+  const one = endSession(row.sessionId, {
+    immediate: true,
+    live,
+    prompt: { since, ...promptIn(row) },
+  });
+  if (one.told)
+    update(
+      files.promptsLook(),
+      (record) => ({
+        ...record,
+        untold: [...(record?.untold || []), { ...one.told, tries: 0, at: 0 }],
+      }),
+      { force: true },
+    );
+  return one;
+}
+
+/**
+ * Sends each message about a held file still waiting, and arms a look for one
+ * that did not go: tried at each look `TELL_TRIES` times, then every half
+ * hour, while the file is held.
+ */
+function tellHeld() {
+  const waiting = readJson(files.promptsLook())?.untold || [];
+  if (!waiting.length) return;
+  const left = waiting
+    .filter((one) => promptedOf(planText(one.path)))
+    .flatMap((one) => {
+      const now = Date.now();
+      if (one.tries >= TELL_TRIES && now - one.at < CHECK_EVERY) return [one];
+      try {
+        if (tellAssistantOf(one.message)) return [];
+      } catch {
+        // Tried again as one refused is.
+      }
+      return [{ ...one, tries: one.tries + 1, at: now }];
+    });
+  const done = new Set(waiting.map((one) => one.message));
+  update(files.promptsLook(), ({ untold = [], ...record }) => {
+    const all = [...untold.filter((one) => !done.has(one.message)), ...left];
+    return all.length ? { ...record, untold: all } : record;
+  });
+  if (left.length) armPromptsSafely();
 }
 
 /**
@@ -12331,6 +12774,7 @@ const QUEUE_FIRST = [
   /^Twins: \S+ and \S+ are both written/,
   /^Message: \S+\.$/,
   /^Report: \S+\.$/,
+  /^Prompt: \S+\.$/,
 ];
 
 /**
@@ -12374,6 +12818,16 @@ const AGAIN_LATER = 10 * MINUTE;
 /** Claude Code's least auto-compact window, and the first version with `--autocompact`. */
 export const WINDOW_LEAST = 100_000;
 const WINDOW_SINCE = [2, 1, 221];
+/** The first Claude Code with `permissions.denyInsteadOfPrompting`. */
+const REFUSE_SINCE = [2, 1, 319];
+
+/** Whether a Claude Code's version reads as older than `since`; one not read is not. */
+function olderThan(installed, since) {
+  const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(installed || "");
+  if (!parts) return false;
+  const at = since.findIndex((n, i) => Number(parts[i + 1]) !== n);
+  return at >= 0 && Number(parts[at + 1]) < since[at];
+}
 
 /**
  * **The assistant chat's auto-compact window** (decisions.md#one-chat): its
@@ -12381,12 +12835,7 @@ const WINDOW_SINCE = [2, 1, 221];
  * runs reads as older than the flag. Unread, the flag is passed.
  */
 export function assistantWindow(ceiling = assistantCeiling(), installed = launchVersion()) {
-  const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(installed || "");
-  if (parts) {
-    const [major, minor, patch] = parts.slice(1).map(Number);
-    const [a, b, c] = WINDOW_SINCE;
-    if (major < a || (major === a && (minor < b || (minor === b && patch < c)))) return 0;
-  }
+  if (olderThan(installed, WINDOW_SINCE)) return 0;
   return Math.max(WINDOW_LEAST, Math.round(Number(ceiling) || 0));
 }
 
@@ -13405,11 +13854,24 @@ export const toolPrefix = (server) => `mcp__${String(server).replace(/[^A-Za-z0-
  * out, and what is left, `given`, is for the caller to write to `liftedFile`,
  * which the argument names. `{ args, lifted, off, given }`, `off` the
  * servers the file turns off and nothing lifted.
+ *
+ * **With `refuse` the settings are always `given`**
+ * (decisions.md#prompt-never-waits), the person's file or none, with Claude
+ * Code's `permissions.denyInsteadOfPrompting` on: a call that would ask a
+ * person is refused, and the turn goes on. A value the person's file gives the
+ * key is theirs.
  */
-export function agentSettings(agent, text = "", dir = root, liftedFile = "") {
+export function agentSettings(
+  agent,
+  text = "",
+  dir = root,
+  liftedFile = "",
+  { refuse: refuses = false } = {},
+) {
   const file = join(dir, ".claude", `settings.${agent}.json`);
-  const settings = existsSync(file) ? readJson(file) : null;
-  if (!jsonObject(settings)) return { args: [], lifted: [], off: [] };
+  const own = existsSync(file) ? readJson(file) : null;
+  if (!jsonObject(own) && !refuses) return { args: [], lifted: [], off: [] };
+  const settings = jsonObject(own) ? own : {};
   const denied = Array.isArray(settings.deniedMcpServers) ? settings.deniedMcpServers : [];
   const servers = [
     ...new Set(
@@ -13418,7 +13880,17 @@ export function agentSettings(agent, text = "", dir = root, liftedFile = "") {
   ];
   const lifted = serversNamed(text, servers);
   const off = servers.filter((s) => !lifted.includes(s));
-  if (!lifted.length) return { args: ["--settings", file], lifted, off };
+  const refusing = (given) => ({
+    ...given,
+    permissions: {
+      denyInsteadOfPrompting: true,
+      ...(jsonObject(given.permissions) ? given.permissions : {}),
+    },
+  });
+  if (!lifted.length)
+    return refuses
+      ? { args: ["--settings", liftedFile], lifted, off, given: refusing(settings) }
+      : { args: ["--settings", file], lifted, off };
   const prefixes = lifted.map(toolPrefix);
   const lifts = (entry) =>
     typeof entry === "string" &&
@@ -13435,7 +13907,12 @@ export function agentSettings(agent, text = "", dir = root, liftedFile = "") {
         }
       : {}),
   };
-  return { args: ["--settings", liftedFile], lifted, off, given };
+  return {
+    args: ["--settings", liftedFile],
+    lifted,
+    off,
+    given: refuses ? refusing(given) : given,
+  };
 }
 
 /** The agents a settings file is read for, in `plans check`'s order. */
@@ -13470,6 +13947,9 @@ function startedWithout(name) {
  * Deploy Backup` does not also name `claude.ai Deploy` (Codex C4, /code-review).
  */
 export function serversNamed(text = "", servers = []) {
+  // A connector named only in the call a permission prompt was about is not
+  // one the plan asks for (decisions.md#prompt-never-waits).
+  text = withoutStatus(text, PROMPT_HEADING);
   let rest = String(text || "");
   const named = new Set();
   for (const server of [...servers].sort((a, b) => b.length - a.length)) {
@@ -18874,6 +19354,15 @@ const COMMANDS = [
     options: {},
     fire: (_words, at) => queueCheck(at),
     run: checkCommand,
+  },
+  // decisions.md#prompt-never-waits
+  {
+    word: "prompts",
+    usage:
+      "plans prompts         end this queue's executor and planner chats that have stood five minutes on a permission prompt",
+    options: {},
+    fire: (_words, at) => firePrompts(at),
+    run: () => lookPrompts(),
   },
   // decisions.md#resource-slots
   {

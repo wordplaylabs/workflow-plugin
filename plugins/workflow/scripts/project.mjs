@@ -1102,6 +1102,9 @@ export const QUEUE_IGNORES = [
   // (decisions.md#worth-by-trial).
   ".claude/builds.*",
   ".claude/follows.*",
+  // The timer of the look for chats on a permission prompt, and its guards
+  // (decisions.md#prompt-never-waits).
+  ".claude/prompts.*",
   // The pairs of twins the assistant was told of, and their guard
   // (decisions.md#twins).
   ".claude/twins.*",

@@ -11,7 +11,9 @@ The executor gives you the plan's path and the commit the plan started
 from, `<start>`; read the diff with `git diff <start>...HEAD` and the plan
 whole: the commits before it on the branch are other plans', already
 reviewed.
-You change nothing: no edit, no commit, no test run.
+You change nothing: no edit, no commit, no test run. Write every command
+in plain `sh`: Claude Code stops to ask a person about zsh's own forms
+(`${(f)x}`), and nobody answers.
 
 Check five things:
 

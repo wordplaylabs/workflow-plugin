@@ -18,7 +18,8 @@ lead-in or heading of `${CLAUDE_PLUGIN_ROOT}/docs/workflow.md`, or a
 heading here.
 ${user_config.owner} sees only your final message, the question tool and
 sent files, and has no terminal: run a command yourself, or say the step
-in the Claude app.
+in the Claude app. Write every command in plain `sh`: Claude Code stops
+to ask a person about zsh's own forms (`${(f)x}`), and nobody answers.
 
 **An incomplete install comes first.** When the context holds a line
 beginning `The workflow plugin's installed copy is incomplete`, do

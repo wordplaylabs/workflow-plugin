@@ -41,6 +41,11 @@
       "title": "How many test runs and builds run at once on this machine",
       "description": "The largest number of heavy commands (a test run, a build, a browser run) that run at once on this machine, all its projects counted together. A command is counted, and waits for its turn, when \"plans hold machine --\" is written in front of that command in the project's .claude/workflow.md. With no number set here, only one such command runs at a time on this machine. With a number above one set here, a second command starts only when the load average is under the number of cores this machine has, and so does each one after it.",
       "min": 1
+    },
+    "second_machine": {
+      "type": "string",
+      "title": "The second machine heavy commands may run on",
+      "description": "What ssh takes as a destination (a Host of ~/.ssh/config, or user@host) for a second machine. A heavy command that would wait here runs there when that one is free, in a project whose .claude/workflow.md has a second_machine key. Left empty, all run here."
     }
   }
 }

@@ -56,9 +56,11 @@ import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
   copyFileSync,
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readSync,
   readdirSync,
@@ -75,7 +77,7 @@ import {
   writeFileSync,
   appendFileSync,
 } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { connect } from "node:net";
 import { availableParallelism, constants, homedir, loadavg, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -118,6 +120,7 @@ import {
   tickedLine,
 } from "./github-webhook.mjs";
 import {
+  DESTINATION,
   LOCAL_FILE,
   LOCAL_ONLY,
   LOCAL_TOO,
@@ -146,6 +149,9 @@ import {
   reportPathFits,
   REUSE_DEFAULT,
   RESOURCE_NAME,
+  SECOND_OPTION,
+  SECOND_RESOURCE,
+  secondMachines,
   sessionAgent,
   setOption,
   siblingFaults,
@@ -9811,10 +9817,13 @@ export function list({ all = false, live, related = true, readers = null } = {})
   // is not retired, and a line per resource under the executors.
   const holds = holdsNow();
   for (const [name, { slots, waiting }] of holds)
-    for (const [words, ones] of [
-      [`running ${name}`, slots],
-      [`waiting for ${name}`, waiting],
-    ])
+    // The second machine's line names its executor (`resourceLines`).
+    for (const [words, ones] of name === SECOND_RESOURCE
+      ? []
+      : [
+          [`running ${name}`, slots],
+          [`waiting for ${name}`, waiting],
+        ])
       for (const one of ones) {
         // Another project's executor of the same number holds the machine for its own project.
         if (one.root && one.root !== root) continue;
@@ -17354,8 +17363,11 @@ const HOLD_FILE = /^executor\.(hold|wait)\.([a-z0-9-]+)\.([0-9]+)\.json$/;
 /** The resource every project has, its slots the machine's option's (one unset), which no project file changes. */
 const MACHINE = "machine";
 
+/** The resources every project on the machine shares: its own slots, and the second machine's one. */
+const ofMachine = (name) => name === MACHINE || name === SECOND_RESOURCE;
+
 /** Where a resource's files are: the data folder for the machine's, else the checkout's `.claude/`. */
-const holdDir = (name) => (name === MACHINE ? data() : join(root, ".claude"));
+const holdDir = (name) => (ofMachine(name) ? data() : join(root, ".claude"));
 
 const holdFiles = {
   guard: (name) => join(holdDir(name), `executor.hold.${name}.guard`),
@@ -17405,8 +17417,8 @@ function holdsNow({ drop = "" } = {}) {
   const out = new Map();
   const files = [];
   for (const [dir, ours] of [
-    [join(root, ".claude"), (name) => name !== MACHINE],
-    [data(), (name) => name === MACHINE],
+    [join(root, ".claude"), (name) => !ofMachine(name)],
+    [data(), ofMachine],
   ]) {
     try {
       for (const file of readdirSync(dir)) files.push([dir, file, ours]);
@@ -17471,17 +17483,26 @@ const busyWords = ({ settled, cores }, what) =>
  * `plans`'s line per resource in use or waited for, and the machine's with
  * none taken where its option gives it more than one slot, as Jenkins lists a
  * node's idle executors: the person who set the option sees it read. It says
- * when the load alone holds the oldest command waiting.
+ * when the load alone holds the oldest command waiting. The second machine's
+ * is under the machine's, only while a command runs there.
  */
 function resourceLines(holds = holdsNow()) {
   const idle =
     !holds.has(MACHINE) && machineSlots() > 1 ? [[MACHINE, { slots: [], waiting: [] }]] : [];
-  return [...holds, ...idle]
+  const there = holds.get(SECOND_RESOURCE)?.slots.filter((one) => one.sent) || [];
+  const lines = [...holds, ...idle]
+    .filter(([name]) => name !== SECOND_RESOURCE)
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([name, { slots, waiting }]) => {
       const busy = waiting.length ? heldByLoad(name, { slots }) : null;
       return `${name}: ${slots.length} of ${slotsOf(name)} taken${inBrackets(slots, name)}, ${waiting.length} waiting${inBrackets(waiting, name)}${busy ? `; a slot is free, but the load average is ${busyWords(busy, "the waiting command")}` : ""}`;
     });
+  if (there.length) {
+    const under = lines.findIndex((line) => line.startsWith(`${MACHINE}: `));
+    const line = `second machine: ${holdersWords(there, MACHINE)}`;
+    lines.splice(under < 0 ? lines.length : under + 1, 0, line);
+  }
+  return lines;
 }
 
 /**
@@ -17621,12 +17642,457 @@ function dropOwn(path) {
 }
 
 /**
- * `plans hold <name> [--wait <minutes>] -- <command>`: the command's exit
+ * **A heavy command may run on a second machine** (decisions.md#second-machine):
+ * the machine's option `second_machine` names one by what `ssh` takes, the
+ * project file's `second_machine` key says how a command runs there. The
+ * worktree goes and what the key names comes back by `rsync`, both over `ssh`.
+ */
+/** How often a waiting command looks at the second machine, and how long one that did not answer is not asked. */
+const SECOND_LOOK = 30_000;
+const SECOND_PAUSE = MINUTE;
+/** The longest the first look and `plans option`'s take, and a stopped command's end there, in ms. */
+const AWAY_ASK = 15_000;
+const AWAY_STOP = 20_000;
+/** How long the connection is kept once the command there has said it ended: something it left may hold it open. */
+const AWAY_ENDED = 2000;
+/** What `plans check` and `plans hold` say of a project's resource of that name. */
+const SECOND_TAKEN = `${SECOND_RESOURCE} is the plugin's own name: rename this resource.`;
+/** What `ssh` exits with when the connection, not the command, failed. */
+const SSH_LOST = 255;
+
+/** `ssh`, or the tests' stand-in for it. */
+const sshBin = () => process.env.WORKFLOW_SSH || "ssh";
+
+/**
+ * Never a question (`BatchMode`); a machine that does not answer is given up
+ * within seconds, one that stops answering within a minute; a connection of its
+ * own, so no other's end is this one's; only errors said, since a warning's
+ * line would be read as the command's.
+ */
+const SSH_OPTIONS = [
+  "BatchMode=yes",
+  "ConnectTimeout=5",
+  "ServerAliveInterval=15",
+  "ServerAliveCountMax=3",
+  "ControlPath=none",
+  "LogLevel=ERROR",
+].flatMap((one) => ["-o", one]);
+
+/** A word as a shell reads it back whole. */
+const quoted = (word) => `'${word.replaceAll("'", "'\\''")}'`;
+
+/** The mark that the second machine did not answer; its time says since when. */
+const unreachableFile = () => join(data(), "second-machine.unreachable");
+
+/** Ends a child started as its own process group, whole. */
+function killGroup(child) {
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {
+    // Ended already.
+  }
+}
+
+/**
+ * Runs `program` to its end: `{ code, out }`, `out` its output as `[stream,
+ * bytes]` in the order it came. 255 too when it was ended by a signal or could
+ * not start. `input` is written to it; past `limit` ms it is ended. `away.child`
+ * is it while it runs. With `mark` its input stays open and its last line on
+ * stderr is `lineThere`'s: `code` is then the command's, `began` when it began,
+ * the line is left out of `out`, and one that has not ended soon after the line
+ * is ended.
+ */
+function runAway(program, args, { away, input = "", limit = 0, mark = "" }) {
+  return new Promise((resolve) => {
+    const child = spawn(program, args, { stdio: "pipe", detached: true });
+    away.child = child;
+    const last = new RegExp(`\n${mark} (\\d+) (\\d+)\n`);
+    const out = [];
+    let tail = "";
+    let ended = null;
+    let timer = limit ? setTimeout(() => killGroup(child), limit) : null;
+    child.stdout.on("data", (bytes) => out.push(["stdout", bytes]));
+    child.stderr.on("data", (bytes) => {
+      out.push(["stderr", bytes]);
+      if (!mark || ended) return;
+      const text = tail + bytes.toString("latin1");
+      ended = last.exec(text);
+      tail = text.slice(-200);
+      if (ended) timer = setTimeout(() => killGroup(child), AWAY_ENDED);
+    });
+    // It may end before it has read all.
+    child.stdin.on("error", () => {});
+    if (!mark) child.stdin.end(input);
+    const end = (code) => {
+      clearTimeout(timer);
+      away.child = null;
+      if (!ended) return resolve({ code, out });
+      const [line, status, began] = ended;
+      resolve({ code: Number(status), out: without(out, line), began: Number(began) });
+    };
+    child.on("error", () => end(SSH_LOST));
+    child.on("close", (code) => end(code ?? SSH_LOST));
+  });
+}
+
+/** `out` with `line` cut from its stderr, which may have come in several parts. */
+function without(out, line) {
+  const said = out.flatMap(([stream, bytes]) => (stream === "stderr" ? [bytes] : []));
+  const from = Buffer.concat(said).indexOf(line);
+  let at = 0;
+  return out.flatMap(([stream, bytes]) => {
+    if (stream !== "stderr") return [[stream, bytes]];
+    const start = Math.max(0, from - at);
+    const end = Math.max(0, from + line.length - at);
+    at += bytes.length;
+    return [
+      [stream, bytes.subarray(0, start)],
+      [stream, bytes.subarray(end)],
+    ];
+  });
+}
+
+/**
+ * Where a command started in this folder would go: `{ to, run, back, top, sub,
+ * folder }`, `top` the worktree and `sub` this folder in it, `folder` its copy
+ * under the login's home there; null when the machine or the project names no
+ * second machine, or this folder is not the project's. Read anew at each look,
+ * as the machine's slots are.
+ */
+function secondPlace() {
+  const to = secondMachines()[0]?.value;
+  const { second, name } = (to && project(root)) || {};
+  if (!second) return null;
+  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  const tree = top.status === 0 ? top.stdout.trim() : "";
+  if (!tree || realpathSync(checkoutOf(tree)) !== realpathSync(checkoutOf(root))) return null;
+  // Plain characters, and no name of dots alone: each is one folder. With a
+  // mark of the worktree's own path, since two checkouts of a project may each
+  // have an `executor-1`.
+  const plain = (word) => word.replace(/[^\w.-]+/g, "-").replace(/^\.+/, "") || "project";
+  const own = `${basename(tree)}-${createHash("sha256").update(tree).digest("hex").slice(0, 8)}`;
+  const folder = ["workflow-runs", machine().name, name, own].map(plain).join("/");
+  return { to, ...second, top: tree, sub: relative(tree, realpathSync(process.cwd())), folder };
+}
+
+/** Takes the second machine's one slot, in no line for it: false while another process has it. */
+function takeSecond(me) {
+  const release = lock(holdFiles.guard(SECOND_RESOURCE), { stale: "dead" });
+  if (!release) return false;
+  try {
+    if (holdsNow({ drop: SECOND_RESOURCE }).get(SECOND_RESOURCE)?.slots.length) return false;
+    writeJson(holdFiles.slot(SECOND_RESOURCE, 1), { ...me, at: Date.now() });
+    return true;
+  } finally {
+    release();
+  }
+}
+
+/** Whether the second machine is free: its one-minute load under its cores. One that does not answer is marked. */
+async function secondFree({ to }, away) {
+  const { code, out } = await runAway(sshBin(), [...SSH_OPTIONS, to, "cat /proc/loadavg; nproc"], {
+    away,
+    limit: AWAY_ASK,
+  });
+  const said = out.flatMap(([stream, bytes]) => (stream === "stdout" ? [bytes] : []));
+  const [, load, cores] = /^([\d.]+) [^\n]*\n(\d+)\s*$/.exec(Buffer.concat(said).toString()) || [];
+  if (code === 0 && load) return Number(load) < Number(cores);
+  writeFileSync(unreachableFile(), "");
+  return false;
+}
+
+/** The data folder's record of what a copy there was sent, or gave back, by what names the copy. */
+const recordOf = (what, ...names) => {
+  const id = createHash("sha256").update(names.join("\n")).digest("hex").slice(0, 16);
+  return join(data(), `second-machine.${what}.${id}.json`);
+};
+
+/** `rsync` over the same `ssh`. */
+const rsync = (args, options) =>
+  runAway("rsync", ["-a", "-e", [quoted(sshBin()), ...SSH_OPTIONS].join(" "), ...args], options);
+
+/**
+ * The files of a worktree that git tracks or does not ignore, as they stand:
+ * one deleted and still in git's index is left out, and a submodule, which git
+ * lists as its folder, gives its own. Null when git gives no list.
+ */
+function treeFiles(top) {
+  const listed = spawnSync("git", ["-C", top, "ls-files", "-c", "-o", "--exclude-standard", "-z"], {
+    encoding: "utf8",
+    maxBuffer: 1024 ** 3,
+  });
+  if (listed.status !== 0) return null;
+  const files = [];
+  for (const file of new Set(listed.stdout.split("\0").filter(Boolean))) {
+    const path = join(top, file);
+    let folder = false;
+    try {
+      folder = lstatSync(path).isDirectory();
+    } catch {
+      continue;
+    }
+    if (!folder) files.push(file);
+    // One not checked out has no `.git`, and no files.
+    else if (existsSync(join(path, ".git"))) {
+      const inside = treeFiles(path);
+      if (!inside) return null;
+      for (const one of inside) files.push(`${file.replace(/\/$/, "")}/${one}`);
+    }
+  }
+  return files;
+}
+
+/**
+ * Removes the files named on its input, each `./<path>`, from the folder it
+ * runs in, and none that a link among its folders puts outside it.
+ */
+const REMOVE = `top=$(pwd -P)
+for file; do
+  at=$(cd -P "\${file%/*}" 2>/dev/null && pwd -P) || continue
+  case "$at/" in "$top"/*) rm -f -- "$file" || exit 1 ;; esac
+done`;
+
+/**
+ * **The copy there is the worktree as it stands**: the files git tracks and
+ * the new ones it does not ignore. A file of the copy before that is gone or
+ * ignored now is removed there first; nothing git ignores is sent or removed.
+ * The list of what is there is kept in the data folder, written before the
+ * copy too, so one cut short leaves no file unknown. False when it failed.
+ */
+async function copyThere({ to, top, folder }, away) {
+  const files = treeFiles(top);
+  if (!files) return false;
+  const list = recordOf("sent", to, folder);
+  const before = readJson(list) || [];
+  const now = new Set(files);
+  const gone = before.filter((file) => !now.has(file));
+  writeJson(list, [...files, ...gone]);
+  // `./` before each: a name may begin with `-`, or with `#`, a comment to rsync.
+  const names = (some) => some.map((file) => `./${file}\0`).join("");
+  if (gone.length) {
+    const line = `mkdir -p ${folder} && cd ${folder} && xargs -0 sh -c ${quoted(REMOVE)} sh`;
+    const removed = await runAway(sshBin(), [...SSH_OPTIONS, to, line], {
+      away,
+      input: names(gone),
+    });
+    if (removed.code !== 0) return false;
+    // Before the copy: a file turned into a folder is not removed again.
+    writeJson(list, files);
+  }
+  // By content: an edit that keeps a file's size and its second is still sent.
+  const args = [
+    "--checksum",
+    "--from0",
+    "--files-from=-",
+    `--rsync-path=mkdir -p ${folder} && rsync`,
+  ];
+  const sent = await rsync([...args, `${top}/`, `${to}:${folder}/`], { away, input: names(files) });
+  return sent.code === 0;
+}
+
+/**
+ * The line that runs a command in its copy there: in a process group of its
+ * own, which is ended when the line's input closes, by a stopped `plans hold`
+ * or a lost connection, or when the command itself has ended. Its last line on
+ * stderr is `mark`, the command's exit code and when it began by the clock
+ * there: `ssh` exits 255 for a lost connection and for a command's own 255
+ * alike, and stays open while anything there holds its output.
+ */
+function lineThere({ run, folder, sub }, command, mark) {
+  // One word may be a shell line, as `plans hold` runs it here.
+  const line = command.length === 1 ? ["sh", "-c", command[0]] : command;
+  const words = sub
+    ? ["sh", "-c", 'mkdir -p "./$0" && cd "./$0" && exec "$@"', sub, ...line]
+    : line;
+  const script = `cd ${folder} || exit ${SSH_LOST}
+export WORKFLOW_SECOND_MACHINE=${quoted(machine().name)}
+exec 3<&0
+began=$(date +%s)
+setsid sh -c ${quoted(`${run} ${words.map(quoted).join(" ")}`)} </dev/null 3<&- &
+group=$!
+(while read -r line; do :; done <&3; kill -TERM -$group; sleep 10; kill -KILL -$group) >/dev/null 2>&1 &
+watch=$!
+wait $group
+code=$?
+kill $watch 2>/dev/null
+kill -TERM -$group 2>/dev/null
+tries=0
+while [ $tries -lt 10 ] && kill -0 -$group 2>/dev/null; do sleep 0.5; tries=$((tries + 1)); done
+kill -KILL -$group 2>/dev/null
+printf '\\n${mark} %s %s\\n' $code $began >&2
+exit $code`;
+  return `sh -c ${quoted(script)}`;
+}
+
+/** The files under a folder, by their paths in it; a link is one, wherever it leads. */
+const filesUnder = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? filesUnder(join(dir, entry.name)).map((file) => join(entry.name, file))
+      : [entry.name],
+  );
+
+/**
+ * **What a run wrote comes back**: of the files the project's rsync patterns
+ * match, those written since the run began, by the clock there, so what an
+ * older run left there replaces nothing. They come into a folder of the data
+ * folder and go into the worktree once all are here, so a copy cut short leaves
+ * none. A file an earlier run brought that is gone there now, and unchanged
+ * here, is removed here, as a run here would have removed it. Folders are
+ * walked only where a pattern may match: a pattern that begins with `/` names
+ * its own. False when it failed.
+ */
+async function copyBack({ to, back, top, folder }, began, away) {
+  if (!back.length) return true;
+  const rules = back.flatMap((pattern) => {
+    const path = pattern.replace(/\/+$/, "");
+    const parts = path.split("/").slice(1, -1);
+    const above = path.startsWith("/")
+      ? parts.map((_, i) => `/${parts.slice(0, i + 1).join("/")}/`)
+      : ["*/"];
+    return [...above, ...(path === pattern ? [path] : []), `${path}/***`];
+  });
+  const temp = mkdtempSync(join(data(), "second-machine.back."));
+  away.temp = temp;
+  try {
+    const { code } = await rsync(
+      [
+        // One the worktree has already is copied from it.
+        `--copy-dest=${top}/`,
+        "--prune-empty-dirs",
+        ...rules.map((rule) => `--include=${rule}`),
+        "--exclude=*",
+        `${to}:${folder}/`,
+        `${temp}/`,
+      ],
+      { away },
+    );
+    // 24: a file there was removed as it was being read.
+    if (code !== 0 && code !== 24) return false;
+    const record = recordOf("back", to, folder, ...back);
+    const before = readJson(record) || {};
+    const timeOf = (path) => lstatSync(path, { throwIfNoEntry: false })?.mtimeMs;
+    const now = {};
+    const files = filesUnder(temp);
+    for (const file of files) {
+      const [source, target] = [join(temp, file), join(top, file)];
+      if (timeOf(source) < began * 1000) {
+        if (file in before) now[file] = before[file];
+        continue;
+      }
+      mkdirSync(dirname(target), { recursive: true });
+      rmSync(target, { force: true });
+      cpSync(source, target, { preserveTimestamps: true, verbatimSymlinks: true });
+      now[file] = timeOf(target);
+    }
+    const there = new Set(files);
+    for (const [file, time] of Object.entries(before))
+      if (!there.has(file) && timeOf(join(top, file)) === time) rmSync(join(top, file));
+    writeJson(record, now);
+    return true;
+  } catch {
+    // A folder here where a file came, say: the run here writes its own.
+    return false;
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+    away.temp = "";
+  }
+}
+
+/**
+ * **Runs a waiting command on the second machine when that one is free**: null
+ * when it did not go, `{ code }` once it has run there, its output printed at
+ * its end, and `{ lost: true }` when it is to run here from its start, since
+ * the connection was lost, the project's command there gave up its place (75)
+ * or a copy failed; a line then says which and nothing of its output is
+ * printed. A stopped one (`away.stopped`) prints what came and copies nothing
+ * back.
+ */
+async function runOnSecond(command, { me, ticket, away, say, freeHere }) {
+  const place = secondPlace();
+  if (!place) return null;
+  try {
+    if (Date.now() - statSync(unreachableFile()).mtimeMs < SECOND_PAUSE) return null;
+  } catch {
+    // It answered, or was never asked.
+  }
+  if (!takeSecond(me)) return null;
+  const slot = holdFiles.slot(SECOND_RESOURCE, 1);
+  const words = command.join(" ");
+  const lost = (why) => {
+    say(`${why}: running ${words} here, from its start.`);
+    return { lost: true };
+  };
+  try {
+    if (!(await secondFree(place, away))) return null;
+    // This machine's own slot may have come free while that one was asked.
+    if (freeHere()) return null;
+    writeJson(slot, { ...me, at: Date.now(), sent: true });
+    dropOwn(ticket);
+    say(
+      `Running ${words} on the second machine, on a copy of this folder. Its output is printed when it ends.`,
+    );
+    if (!(await copyThere(place, away))) return lost("The copy to the second machine failed");
+    away.running = true;
+    const mark = `ended-${randomBytes(8).toString("hex")}`;
+    const line = lineThere(place, command, mark);
+    const { code, out, began } = await runAway(sshBin(), [...SSH_OPTIONS, place.to, line], {
+      away,
+      mark,
+    });
+    away.running = false;
+    if (!away.stopped) {
+      if (began === undefined) return lost("The second machine stopped answering");
+      if (code === HOLD_GAVE_UP) return lost("The second machine became busy");
+      if (!(await copyBack(place, began, away)))
+        return lost("The copy back from the second machine failed");
+    }
+    for (const [stream, bytes] of out)
+      await new Promise((resolve) => process[stream].write(bytes, resolve));
+    return { code: away.stopped || code };
+  } finally {
+    dropOwn(slot);
+  }
+}
+
+/** `plans option second_machine`: the destination in use, set to `value`, or taken back. */
+function secondOption(value) {
+  if (value === undefined) return secondMachines()[0]?.value || "";
+  // Another machine, or the same one asked for again: a look asks it at once.
+  rmSync(unreachableFile(), { force: true });
+  if (value === "--unset") {
+    setOption(SECOND_OPTION);
+    const [first] = secondMachines();
+    return first
+      ? `${SECOND_OPTION} is no longer set by the plans option command on this machine. It is now ${first.value}, ${first.from}.`
+      : `${SECOND_OPTION} is no longer set on this machine: every heavy command runs here.`;
+  }
+  setOption(SECOND_OPTION, value);
+  const { status, stderr, error } = spawnSync(sshBin(), [...SSH_OPTIONS, value, "true"], {
+    encoding: "utf8",
+    stdio: ["ignore", "ignore", "pipe"],
+    timeout: AWAY_ASK,
+    killSignal: "SIGKILL",
+  });
+  const last = (stderr || "")
+    .trim()
+    .split(/\r?\n/)
+    .at(-1)
+    .replace(/^ssh: /, "")
+    .replace(/\.$/, "");
+  const why = last || error?.message || `exit ${status}`;
+  return `A heavy command (a test run, a build) that would wait here runs on ${value} when ${value} is free, in each project whose .claude/workflow.md has a second_machine key. ${status === 0 ? `${value} answers now.` : `${value} does not answer now (ssh: ${why}), so every command runs here until it does.`}`;
+}
+
+/**
+ * `plans hold <name> [--wait <minutes>] [--here] -- <command>`: the command's exit
  * code, 75 when no slot came free in the wait, 2 for a line it cannot read.
  * The queue's own lines go to stderr, so the command's output is its own.
  *
  * The command waits its turn, oldest first, for as long as `--wait` says; the
- * slot is freed when the command ends or this process dies.
+ * slot is freed when the command ends or this process dies. While one of
+ * `machine` waits, it may run on the second machine instead
+ * (`runOnSecond`), unless `--here` is given.
  */
 async function holdCommand(args) {
   const dash = args.indexOf("--");
@@ -17635,7 +18101,9 @@ async function holdCommand(args) {
   const at = before.indexOf("--wait");
   // An empty word is no number, though Number reads it as 0.
   const minutes = at < 0 ? HOLD_WAIT : before[at + 1]?.trim() ? Number(before[at + 1]) : NaN;
-  const given = before.filter((_, i) => at < 0 || (i !== at && i !== at + 1));
+  const given = before.filter(
+    (word, i) => word !== "--here" && (at < 0 || (i !== at && i !== at + 1)),
+  );
   const flag = given.find((word) => word.startsWith("--"));
   const name = given[0];
   // A line it cannot read names what is wrong, as an unknown command does.
@@ -17646,11 +18114,13 @@ async function holdCommand(args) {
       ? "plans hold --wait takes minutes, a number."
       : !RESOURCE_NAME.test(name || "")
         ? "plans hold needs a resource's name."
-        : !command[0]
-          ? "plans hold needs -- and the command to run."
-          : given.length !== 1
-            ? "plans hold takes one resource's name before --."
-            : "";
+        : name === SECOND_RESOURCE
+          ? SECOND_TAKEN
+          : !command[0]
+            ? "plans hold needs -- and the command to run."
+            : given.length !== 1
+              ? "plans hold takes one resource's name before --."
+              : "";
   if (wrong) {
     refuse(wrong);
     return 2;
@@ -17667,8 +18137,12 @@ async function holdCommand(args) {
   const ticket = holdFiles.ticket(name, me.pid);
   let k = 0;
   let child = null;
+  // What of the second machine's this process waits for, and the folder what comes back is put in first.
+  const away = { child: null, running: false, stopped: 0, temp: "" };
   const cleanup = () => {
     dropOwn(ticket);
+    if (name === MACHINE) dropOwn(holdFiles.slot(SECOND_RESOURCE, 1));
+    if (away.temp) rmSync(away.temp, { recursive: true, force: true });
     if (!k) return;
     const slot = readJson(holdFiles.slot(name, k));
     // **What just ended is still in the load** (`settledLoad`): written before
@@ -17685,15 +18159,18 @@ async function holdCommand(args) {
     dropOwn(holdFiles.slot(name, k));
   };
   process.on("exit", cleanup);
-  // **Alive is touched**: the ticket, then the slot, every third of the
-  // staleness, so a pid the system hands on holds nothing for long.
+  // **Alive is touched**: the ticket, then the slot, and the second machine's,
+  // every third of the staleness, so a pid the system hands on holds nothing for long.
   const touch = setInterval(() => {
-    const path = k ? holdFiles.slot(name, k) : ticket;
-    try {
-      if (readJson(path)?.pid === process.pid) utimesSync(path, new Date(), new Date());
-    } catch {
-      // Dropped while stopped: the next look writes the ticket again.
-    }
+    for (const path of [
+      k ? holdFiles.slot(name, k) : ticket,
+      ...(name === MACHINE ? [holdFiles.slot(SECOND_RESOURCE, 1)] : []),
+    ])
+      try {
+        if (readJson(path)?.pid === process.pid) utimesSync(path, new Date(), new Date());
+      } catch {
+        // Dropped while stopped: the next look writes the ticket again.
+      }
   }, HOLD_STALE / 3);
   touch.unref();
   const numbered = (signal) => 128 + (constants.signals[signal] || 0);
@@ -17706,7 +18183,14 @@ async function holdCommand(args) {
         } catch {
           // Ended already.
         }
-      else {
+      else if (away.running && !away.stopped) {
+        // Its input closed, the line there ends the command and says so by
+        // ending; a connection that says nothing is cut.
+        away.stopped = numbered(signal);
+        away.child.stdin.end();
+        setTimeout(() => killGroup(away.child), AWAY_STOP).unref();
+      } else {
+        if (away.child) killGroup(away.child);
         cleanup();
         process.exit(numbered(signal));
       }
@@ -17715,41 +18199,67 @@ async function holdCommand(args) {
   writeJson(ticket, me);
   k = takeSlot(name, me);
   const words = command.join(" ");
-  if (!k) {
-    const { slots = [], waiting = [] } = holdsNow().get(name) || {};
-    const ahead = waiting.findIndex((one) => one.pid === me.pid);
-    const busy = heldByLoad(name, { slots, place: ahead });
-    say(
-      `Waiting for ${name}: ${slots.length} of ${slotsOf(name)} taken${inBrackets(slots, name)}, ${Math.max(0, ahead)} ahead.${busy ? ` A slot is free, but the load average is ${busyWords(busy, "this command")}.` : ""}`,
-    );
-    const poll = Number(process.env.WORKFLOW_HOLD_POLL) || HOLD_POLL;
-    const deadline = me.at + minutes * MINUTE;
-    while (!k) {
-      const left = deadline - Date.now();
-      if (left <= 0) {
-        const { slots = [], waiting = [] } = holdsNow().get(name) || {};
-        const busy = heldByLoad(name, {
-          slots,
-          place: waiting.findIndex((one) => one.pid === me.pid),
-        });
-        cleanup();
-        if (busy) {
-          say(
-            `After ${minutes} minutes a slot of ${name} is free, but the load average is ${busyWords(busy, "this command")}. Nothing was run.`,
-          );
-          return HOLD_GAVE_UP;
-        }
+  const poll = Number(process.env.WORKFLOW_HOLD_POLL) || HOLD_POLL;
+  let deadline = me.at + minutes * MINUTE;
+  let told = false;
+  let looked = 0;
+  let mayGo = name === MACHINE && !before.includes("--here");
+  while (!k) {
+    // **To the second machine while this one is busy**
+    // (decisions.md#second-machine): looked for at once, then as it waits.
+    if (mayGo && Date.now() - looked >= SECOND_LOOK && (!looked || Date.now() < deadline)) {
+      const began = Date.now();
+      const went = await runOnSecond(command, {
+        me,
+        ticket,
+        away,
+        say,
+        freeHere: () => (k = takeSlot(name, me)),
+      });
+      if (went && "code" in went) return went.code;
+      looked = Date.now();
+      if (went) {
+        // Lost there: in line here by the time it first asked, the time it
+        // was away no part of its wait.
+        mayGo = false;
+        deadline += Date.now() - began;
+      }
+      if (!k) k = takeSlot(name, me);
+      if (k) break;
+    }
+    if (!told) {
+      told = true;
+      const { slots = [], waiting = [] } = holdsNow().get(name) || {};
+      const ahead = waiting.findIndex((one) => one.pid === me.pid);
+      const busy = heldByLoad(name, { slots, place: ahead });
+      say(
+        `Waiting for ${name}: ${slots.length} of ${slotsOf(name)} taken${inBrackets(slots, name)}, ${Math.max(0, ahead)} ahead.${busy ? ` A slot is free, but the load average is ${busyWords(busy, "this command")}.` : ""}`,
+      );
+    }
+    const left = deadline - Date.now();
+    if (left <= 0) {
+      const { slots = [], waiting = [] } = holdsNow().get(name) || {};
+      const busy = heldByLoad(name, {
+        slots,
+        place: waiting.findIndex((one) => one.pid === me.pid),
+      });
+      cleanup();
+      if (busy) {
         say(
-          `No slot of ${name} came free in ${minutes} minutes${inBrackets(slots, name)}: nothing was run.`,
+          `After ${minutes} minutes a slot of ${name} is free, but the load average is ${busyWords(busy, "this command")}. Nothing was run.`,
         );
         return HOLD_GAVE_UP;
       }
-      await new Promise((resolve) => setTimeout(resolve, Math.min(poll, left)));
-      // A look that wakes past the wait takes nothing.
-      if (Date.now() < deadline) k = takeSlot(name, me);
+      say(
+        `No slot of ${name} came free in ${minutes} minutes${inBrackets(slots, name)}: nothing was run.`,
+      );
+      return HOLD_GAVE_UP;
     }
-    say(`${name} is free: running ${words}.`);
+    await new Promise((resolve) => setTimeout(resolve, Math.min(poll, left)));
+    // A look that wakes past the wait takes nothing.
+    if (Date.now() < deadline) k = takeSlot(name, me);
   }
+  if (told) say(`${name} is free: running ${words}.`);
   return new Promise((resolve) => {
     // One word may be a shell line (`plans hold browser -- "npm run e2e && npm run a11y"`).
     // Its own process group, signalled whole, and alive while any of it is.
@@ -17882,11 +18392,18 @@ function checkCommand() {
             .filter(([name]) => !(name in proj().resources))
             .filter(([name]) => name !== MACHINE)
             .map(([name, value]) =>
-              RESOURCE_NAME.test(name)
-                ? `resources: ${name}: ${slotsWritten(value)} is no whole number of 1 or more.`
-                : `resources: ${name} is no name plans hold takes (a-z, 0-9 and -).`,
+              name === SECOND_RESOURCE
+                ? SECOND_TAKEN
+                : RESOURCE_NAME.test(name)
+                  ? `resources: ${name}: ${slotsWritten(value)} is no whole number of 1 or more.`
+                  : `resources: ${name} is no name plans hold takes (a-z, 0-9 and -).`,
             )
         : [`resources: ${slotsWritten(slots)} is no map of names to whole numbers.`]),
+    ...(proj().written.second !== undefined && !proj().second
+      ? [
+          `Under ${SECOND_OPTION}, add run: with a command that runs whatever heavy command follows it.`,
+        ]
+      : []),
     ...ledByFile("daily", dailyFaults(proj().written.daily)),
     ...trialFaults(proj().written.trial),
     ...ledByFile("timezone", timezoneFaults(proj().written.timezone)),
@@ -17921,8 +18438,9 @@ function checkCommand() {
 
 /**
  * **`plans option`** (decisions.md#executors-per-machine): reads or changes
- * the machine's two numbers with no chat ended, since every look reads them
- * anew. Its words are typed ones, so a number is a whole number and no more.
+ * the machine's two numbers, and its second machine (`secondOption`), with no
+ * chat ended, since every look reads them anew. Its words are typed ones, so a
+ * number is a whole number and no more.
  */
 function optionCommand([key, value, ...more]) {
   const unset = (one) =>
@@ -17930,8 +18448,14 @@ function optionCommand([key, value, ...more]) {
       ? "since nothing sets it"
       : "each project's .claude/workflow.md decides";
   const number = (one) => optionCounts(one)[0]?.n || (one === "machine_slots" ? 1 : 0);
-  if (key === undefined)
-    return NUMBER_OPTIONS.map((one) => {
+  const wrong =
+    "plans option takes machine_slots or executors and a whole number of 1 or more, second_machine and one word (an ssh destination), or any of them and --unset; given nothing, it prints all three.";
+  if (key === SECOND_OPTION)
+    return more.length || !(value === undefined || value === "--unset" || DESTINATION.test(value))
+      ? refuse(wrong)
+      : secondOption(value);
+  if (key === undefined) {
+    const numbers = NUMBER_OPTIONS.map((one) => {
       const [first, second] = optionCounts(one);
       const slots = one === "machine_slots";
       if (!first) return slots ? `${one}: 1, ${unset(one)}` : `${one}: not set, so ${unset(one)}`;
@@ -17939,16 +18463,20 @@ function optionCommand([key, value, ...more]) {
       const under = second ? `${second.n}, ${second.from}` : `${slots ? "1, " : ""}${unset(one)}`;
       const own = first.from.startsWith("set by");
       return `${one}: ${first.n}, ${first.from}${own ? ` (otherwise ${under})` : ""}`;
-    }).join("\n");
+    });
+    const [second] = secondMachines();
+    const set = second
+      ? `${second.value}, ${second.from}`
+      : "not set, so every heavy command runs here";
+    return [...numbers, `${SECOND_OPTION}: ${set}`].join("\n");
+  }
   const set = /^[1-9]\d{0,5}$/.test(value ?? "");
   if (
     !NUMBER_OPTIONS.includes(key) ||
     more.length ||
     !(value === undefined || value === "--unset" || set)
   )
-    return refuse(
-      "plans option takes machine_slots or executors, then a whole number of 1 or more or --unset; alone, it prints both.",
-    );
+    return refuse(wrong);
   if (value === undefined) return String(number(key));
   if (value === "--unset") {
     setOption(key);
@@ -18324,14 +18852,14 @@ const COMMANDS = [
   {
     word: "hold",
     usage:
-      "plans hold <name> [--wait <minutes>] -- <command>   run a heavy step when a slot of <name> is free",
+      "plans hold <name> [--wait <minutes>] [--here] -- <command>   run a heavy step when a slot of <name> is free; --here keeps it off the second machine",
     run: (rest) => holdCommand(rest).then((status) => ({ status })),
   },
   // decisions.md#executors-per-machine
   {
     word: "option",
     usage:
-      "plans option [machine_slots|executors [<n> | --unset]]   read or change how many test runs and builds, and how many executors, run at once on this machine; a change takes effect at once",
+      "plans option [machine_slots|executors|second_machine [<value> | --unset]]   read or change how many test runs and builds, and how many executors, run at once on this machine, and the second machine for heavy commands; a change takes effect at once",
     run: optionCommand,
   },
   {

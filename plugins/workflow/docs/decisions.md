@@ -1387,6 +1387,27 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   give a number and they differ, a command run in a chat reads the
   environment's while Claude Code may hand a hook the settings', so a
   machine sets one of the two.
+- `second-machine` **A heavy command runs on the machine's second
+  machine while this one is busy and that one is free, and here again
+  when it is lost.** (Javi, 25 December) The machine names it (`plans
+  option second_machine`), the project says how its commands run there
+  and what comes back (`second_machine` in the project file); without
+  both, all runs here. It is reached by `ssh` and `rsync`, as GNU
+  parallel's `--sshlogin` and cargo-remote do; free is its load under
+  its cores, as GNU parallel judges `--load` on each computer; a lost
+  connection or exit 75 runs the command here, as distcc compiles
+  locally when it cannot hand a job on
+  (https://www.gnu.org/software/parallel/parallel.html,
+  https://man.archlinux.org/man/distcc.1.en). The output is printed at
+  the end, so a run cut off leaves none. The destination is printed by
+  `plans option` alone. Only a file written since the run began, by the
+  clock there, is copied back, since the copy there keeps what older
+  runs wrote, and one an earlier run brought that this one removed is
+  removed here. The line that runs the command says its exit code at its
+  end, since `ssh` exits 255 for a lost connection and for a command's
+  own 255 alike. Known limit: a network that goes silent, with no end of
+  the connection told, is noticed here within a minute and there only by
+  its own `sshd`, so the command there may run on to its end.
 - `token-review` **The queue prices its own week from the transcripts
   every seven days, with no model call, and tells the assistant only a
   signal newly past its threshold.** (Javi, 3 December) He asked for the

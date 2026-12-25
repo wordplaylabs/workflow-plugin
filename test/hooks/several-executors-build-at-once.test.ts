@@ -2836,7 +2836,7 @@ describe("several executors build at once", () => {
       one.queue(["option", ...args], {}, { ...nothing, ...extra }).trimEnd();
     const given = { CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS: "3" };
     expect(option([])).toBe(
-      "machine_slots: 1, since nothing sets it\nexecutors: not set, so each project's .claude/workflow.md decides",
+      "machine_slots: 1, since nothing sets it\nexecutors: not set, so each project's .claude/workflow.md decides\nsecond_machine: not set, so every heavy command runs here",
     );
     expect(option(["machine_slots"])).toBe("1");
     expect(option(["executors"])).toBe("0");
@@ -2846,7 +2846,7 @@ describe("several executors build at once", () => {
     expect(option(["machine_slots", "2"], given)).toContain("(machine_slots); before, 3. ");
     expect(option(["machine_slots"], given)).toBe("2");
     expect(option([], given)).toBe(
-      "machine_slots: 2, set by the plans option command (otherwise 3, from the environment variable CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS)\nexecutors: 2, set by the plans option command (otherwise each project's .claude/workflow.md decides)",
+      "machine_slots: 2, set by the plans option command (otherwise 3, from the environment variable CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS)\nexecutors: 2, set by the plans option command (otherwise each project's .claude/workflow.md decides)\nsecond_machine: not set, so every heavy command runs here",
     );
     expect(option(["machine_slots", "--unset"])).toBe(
       "machine_slots is no longer set by the plans option command on this machine. It is now 1, since nothing sets it.",
@@ -2869,10 +2869,341 @@ describe("several executors build at once", () => {
       });
       expect(done.status).toBe(2);
       expect(done.stderr).toContain(
-        "plans option takes machine_slots or executors, then a whole number of 1 or more or --unset; alone, it prints both.\n",
+        "plans option takes machine_slots or executors and a whole number of 1 or more, second_machine and one word (an ssh destination), or any of them and --unset; given nothing, it prints all three.\n",
       );
     }
     expect(option(["executors"])).toBe("0");
+  });
+
+  /**
+   * **A second machine**: a project that names how its commands run there, a
+   * machine whose option names `lab`, and in place of `ssh` a script that logs
+   * each call, drops the options and the destination and runs the rest in
+   * `home`; the look's answer is the file `load`, and the file `ssh.sh` runs
+   * before each other call. `busy` takes this machine's one slot until `end`.
+   */
+  const second = (
+    name: string,
+    key = "second_machine:\n  run: sh run.sh\n  back:\n    - out/\n",
+  ) => {
+    const one = holding(key, name);
+    const home = temp("second-home-");
+    const at = temp("second-");
+    const log = join(at, "ssh.log");
+    writeFileSync(join(at, "load"), "0.50 0.40 0.30 1/200 999\n4\n");
+    writeFileSync(
+      join(at, "ssh"),
+      `#!/bin/sh
+while [ "$1" = -o ]; do shift 2; done
+shift
+printf '%s\\n' "$*" | head -n 1 >> '${log}'
+cd '${home}'
+case "$*" in "cat /proc/loadavg"*) [ -f '${at}/load' ] || exit 255; cat '${at}/load'; exit ;; esac
+[ -f '${at}/ssh.sh' ] && . '${at}/ssh.sh'
+exec sh -c "$*"
+`,
+      { mode: 0o755 },
+    );
+    writeFileSync(join(one.dir, "run.sh"), 'mark=there "$@"\n');
+    const extra = {
+      WORKFLOW_DATA: temp("second-data-"),
+      WORKFLOW_SSH: join(at, "ssh"),
+      CLAUDE_PLUGIN_OPTION_SECOND_MACHINE: "lab",
+    };
+    const calls = () =>
+      existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : ([] as string[]);
+    /** `plans hold machine` run in the project's folder, the command a shell line. */
+    const start = (line: string, flags: string[] = [], more: Record<string, string> = {}) => {
+      const child = spawn(
+        "node",
+        [join(here, "plan-queue.mjs"), "hold", "machine", ...flags, "--", "sh", "-c", line],
+        { cwd: one.dir, env: { ...one.env, WORKFLOW_HOLD_POLL: "200", ...extra, ...more } },
+      );
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (chunk) => (out += chunk));
+      child.stderr.on("data", (chunk) => (err += chunk));
+      const done = new Promise<{ code: number | null; out: string; err: string }>((resolve) =>
+        child.on("close", (code) => resolve({ code, out, err })),
+      );
+      return { child, done };
+    };
+    const busy = async () => {
+      const free = join(at, "free");
+      const holder = start(
+        `echo held >> '${at}/held'; while [ ! -f '${free}' ]; do sleep 0.1; done`,
+        ["--here"],
+      );
+      await one.until(() => existsSync(join(at, "held")));
+      return async () => {
+        writeFileSync(free, "");
+        await holder.done;
+      };
+    };
+    // The one worktree there, its name marked with a hash of its path.
+    const runs = join(home, "workflow-runs", "lab", name);
+    const there = () => {
+      const [only, ...others] = existsSync(runs) ? readdirSync(runs) : [];
+      expect(others).toEqual([]);
+      return only ? join(runs, only) : "";
+    };
+    const slot = join(extra.WORKFLOW_DATA, "executor.hold.second-machine.1.json");
+    return { ...one, at, home, there, extra, calls, start, busy, slot };
+  };
+  const going = (words: string) =>
+    `Running sh -c ${words} on the second machine, on a copy of this folder. Its output is printed when it ends.\n`;
+
+  it("a heavy step runs here while this machine is not busy", async () => {
+    const one = second("Quiet");
+    const { code, out, err } = await one.start('echo "mark $mark"').done;
+    expect({ code, out, err }).toEqual({ code: 0, out: "mark \n", err: "" });
+    expect(one.calls()).toEqual([]);
+  });
+
+  it(
+    "a heavy step runs on the second machine while this one is busy",
+    { timeout: 30_000 },
+    async () => {
+      const one = second("Away");
+      const end = await one.busy();
+      const line = `echo "mark $mark for $WORKFLOW_SECOND_MACHINE"; echo wrong >&2; while [ ! -f '${one.at}/go' ]; do sleep 0.1; done; exit 3`;
+      const run = one.start(line, [], { WORKFLOW_EXECUTOR: "2" });
+      await one.until(() => one.calls().some((call) => call.startsWith("sh -c")));
+      const listed = one.queue(["list"], {}, one.extra);
+      writeFileSync(join(one.at, "go"), "");
+      const { code, out, err } = await run.done;
+      expect(listed).toMatch(
+        /\nmachine: 1 of 1 taken \([^\n]*\), 0 waiting\nsecond machine: executor 2 in Away, since \d\d:\d\d\n/,
+      );
+      expect(listed).not.toContain("second-machine");
+      expect(code).toBe(3);
+      expect(out).toBe("mark there for lab\n");
+      expect(err).toBe(`${going(line)}wrong\n`);
+      expect(one.queue(["list"], {}, one.extra)).not.toContain("second machine");
+      // Its own 255 is no lost connection, and what it leaves running holds nothing up.
+      const own = await one.start(`setsid sleep 20 & echo mine; exit 255`).done;
+      expect({ code: own.code, out: own.out }).toEqual({ code: 255, out: "mine\n" });
+      // A step run in a folder of the project runs in that folder's copy.
+      mkdirSync(join(one.dir, "part"));
+      writeFileSync(join(one.dir, "part", "a.txt"), "a");
+      const inside = spawnSync(
+        "node",
+        [join(here, "plan-queue.mjs"), "hold", "machine", "--", "cat a.txt && pwd"],
+        { cwd: join(one.dir, "part"), env: { ...one.env, ...one.extra }, encoding: "utf8" },
+      );
+      expect(inside.stdout).toBe(`a${join(realpathSync(one.there()), "part")}\n`);
+      await end();
+    },
+  );
+
+  it("the second machine reads the worktree as it stands", { timeout: 30_000 }, async () => {
+    const one = second("Copy");
+    writeFileSync(join(one.dir, ".gitignore"), "plans/\n.claude/worktrees/\nsecret\n");
+    writeFileSync(join(one.dir, "changed.txt"), "old");
+    writeFileSync(join(one.dir, "kept.txt"), "kept");
+    writeFileSync(join(one.dir, "secret"), "secret");
+    g(one.dir, "add", ".");
+    g(one.dir, "commit", "-q", "-m", "files");
+    writeFileSync(join(one.dir, "changed.txt"), "new");
+    writeFileSync(join(one.dir, "#a new file"), "new too");
+    const end = await one.busy();
+    const read = "cat changed.txt '#a new file' kept.txt secret 2>/dev/null; echo";
+    expect((await one.start(read).done).out).toBe("newnew tookept\n");
+    // What git ignores there is that copy's own.
+    writeFileSync(join(one.there(), "secret"), " its own");
+    rmSync(join(one.dir, "#a new file"));
+    // One committed file deleted and not staged, one turned into a folder.
+    rmSync(join(one.dir, "kept.txt"));
+    rmSync(join(one.dir, "changed.txt"));
+    mkdirSync(join(one.dir, "changed.txt"));
+    writeFileSync(join(one.dir, "changed.txt", "in"), "inside");
+    expect((await one.start(read).done).out).toBe(" its own\n");
+    expect(readdirSync(one.there()).filter((file) => /new|kept/.test(file))).toEqual([]);
+    expect(readFileSync(join(one.there(), "changed.txt", "in"), "utf8")).toBe("inside");
+    expect(basename(one.there())).toMatch(new RegExp(`^${basename(one.dir)}-[0-9a-f]{8}$`));
+    // An edit that keeps the size and the time; a submodule's own files.
+    const same = join(one.dir, "changed.txt", "in");
+    const { atime, mtime } = statSync(same);
+    writeFileSync(same, "INSIDE");
+    utimesSync(same, atime, mtime);
+    const library = temp("second-library-");
+    g(library, "init", "-q");
+    writeFileSync(join(library, "code"), " library");
+    g(library, "add", ".");
+    g(library, "commit", "-q", "-m", "one");
+    g(one.dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", library, "sub");
+    expect((await one.start("cat changed.txt/in sub/code").done).out).toBe("INSIDE library");
+    // A file gone here is not removed through a link a run made there.
+    const outside = temp("second-outside-");
+    writeFileSync(join(outside, "in"), "theirs");
+    await one.start(`rm -r changed.txt; ln -s '${outside}' changed.txt`).done;
+    rmSync(join(one.dir, "changed.txt"), { recursive: true });
+    expect((await one.start("echo ran").done).out).toBe("ran\n");
+    expect(readFileSync(join(outside, "in"), "utf8")).toBe("theirs");
+    await end();
+  });
+
+  it("what a run writes comes back", { timeout: 30_000 }, async () => {
+    const one = second(
+      "Back",
+      'second_machine:\n  run: sh run.sh\n  back:\n    - "out/"\n    - "/a/*/b.log"\n',
+    );
+    const end = await one.busy();
+    const { code } = await one.start(
+      "mkdir -p out/in tmp a/c a/out; echo r > out/report.txt; echo d > out/in/deep.txt; echo x > tmp/x; echo b > a/c/b.log; echo n > a/c/n.log; echo l > a/b.log",
+    ).done;
+    expect(code).toBe(0);
+    expect(readFileSync(join(one.dir, "out", "report.txt"), "utf8")).toBe("r\n");
+    expect(readFileSync(join(one.dir, "out", "in", "deep.txt"), "utf8")).toBe("d\n");
+    expect(readdirSync(join(one.dir, "a", "c"))).toEqual(["b.log"]);
+    expect(existsSync(join(one.dir, "a", "b.log"))).toBe(false);
+    expect(existsSync(join(one.dir, "tmp"))).toBe(false);
+    // What an earlier run left there does not come back; what this one wrote
+    // does, whatever the clock here says; what this one removed goes here too.
+    const report = join(one.dir, "out", "report.txt");
+    writeFileSync(report, "mine\n");
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await one.start("echo new > out/new.txt").done;
+    expect(readFileSync(report, "utf8")).toBe("mine\n");
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(report, later, later);
+    await one.start("echo again > out/report.txt; rm -r out/in").done;
+    expect(readFileSync(report, "utf8")).toBe("again\n");
+    expect(existsSync(join(one.dir, "out", "in", "deep.txt"))).toBe(false);
+    expect(readFileSync(join(one.dir, "out", "new.txt"), "utf8")).toBe("new\n");
+    // A copy back cut short leaves nothing of it.
+    writeFileSync(
+      join(one.at, "ssh.sh"),
+      `case "$*" in *"rsync --server --sender"*) sh -c "$*"; exit 1 ;; esac\n`,
+    );
+    const cut = one.start("echo late > out/late.txt");
+    await one.until(() => existsSync(join(one.there(), "out", "late.txt")));
+    await one.until(() => !existsSync(one.slot));
+    expect(existsSync(join(one.dir, "out", "late.txt"))).toBe(false);
+    expect(readdirSync(one.extra.WORKFLOW_DATA).filter((f) => /\.back\.[^.]+$/.test(f))).toEqual(
+      [],
+    );
+    writeFileSync(join(one.at, "ssh.sh"), "");
+    await end();
+    await cut.done;
+  });
+
+  it("a run cut off on the second machine is run again here", { timeout: 60_000 }, async () => {
+    const one = second("Lost");
+    const again = async (line: string, why: string) => {
+      const end = await one.busy();
+      const run = one.start(line);
+      await one.until(() => existsSync(join(one.at, "there")));
+      await one.until(() => !existsSync(one.slot));
+      await end();
+      const { code, out, err } = await run.done;
+      expect(out).toBe("first\nhere\n");
+      expect(code).toBe(4);
+      expect(err).toContain(`${going(line)}${why}: running sh -c ${line} here, from its start.\n`);
+      rmSync(join(one.at, "there"));
+      rmSync(join(one.at, "free"));
+      rmSync(join(one.at, "held"));
+    };
+    const line = (code: number) =>
+      `echo first; if [ "$mark" ]; then touch '${one.at}/there'; exit ${code}; fi; echo here; exit 4`;
+    writeFileSync(
+      join(one.at, "ssh.sh"),
+      `case "$*" in "sh -c"*) echo first; touch '${one.at}/there'; exit 255 ;; esac\n`,
+    );
+    await again(line(0), "The second machine stopped answering");
+    writeFileSync(join(one.at, "ssh.sh"), "");
+    await again(line(75), "The second machine became busy");
+    // A copy that fails, there and back: the word \`rsync\` in the call.
+    writeFileSync(
+      join(one.at, "ssh.sh"),
+      `case "$*" in *"rsync --server"*) touch '${one.at}/there'; exit 1 ;; esac\n`,
+    );
+    await again(line(0), "The copy to the second machine failed");
+    writeFileSync(
+      join(one.at, "ssh.sh"),
+      `case "$*" in *"rsync --server --sender"*) exit 1 ;; esac\n`,
+    );
+    await again(line(0), "The copy back from the second machine failed");
+  });
+
+  it("a busy second machine is left alone", { timeout: 30_000 }, async () => {
+    const one = second("Full");
+    const end = await one.busy();
+    writeFileSync(join(one.at, "load"), "4.00 0.40 0.30 1/200 999\n4\n");
+    const loadedThere = await one.start("true", ["--wait", "0.01"]).done;
+    expect(loadedThere.code).toBe(75);
+    expect(loadedThere.err).toMatch(/^Waiting for machine: 1 of 1 taken /);
+    expect(one.calls()).toEqual(["cat /proc/loadavg; nproc"]);
+    writeFileSync(join(one.at, "load"), "0.50 0.40 0.30 1/200 999\n4\n");
+    writeFileSync(one.slot, JSON.stringify({ pid: process.pid, at: Date.now() }));
+    expect((await one.start("true", ["--wait", "0.01"]).done).code).toBe(75);
+    expect(one.calls()).toHaveLength(1);
+    expect(one.there()).toBe("");
+    await end();
+  });
+
+  it(
+    "an unreachable second machine is asked again a minute later",
+    { timeout: 30_000 },
+    async () => {
+      const one = second("Gone");
+      const end = await one.busy();
+      rmSync(join(one.at, "load"));
+      const look = async () => {
+        expect((await one.start("true", ["--wait", "0.01"]).done).code).toBe(75);
+        return one.calls().length;
+      };
+      expect(await look()).toBe(1);
+      expect(await look()).toBe(1);
+      const before = new Date(Date.now() - 61_000);
+      utimesSync(join(one.extra.WORKFLOW_DATA, "second-machine.unreachable"), before, before);
+      expect(await look()).toBe(2);
+      await end();
+    },
+  );
+
+  it(
+    "a heavy step stays here unless both the machine and the project say",
+    { timeout: 30_000 },
+    async () => {
+      const one = second("Both");
+      const end = await one.busy();
+      const wait = ["--wait", "0.01"];
+      expect((await one.start("true", [...wait, "--here"]).done).code).toBe(75);
+      const unset = { CLAUDE_PLUGIN_OPTION_SECOND_MACHINE: "", HOME: temp("second-user-") };
+      expect((await one.start("true", wait, unset).done).code).toBe(75);
+      expect(one.calls()).toEqual([]);
+      // Its slot is the plugin's: no command here takes it by name.
+      const named = spawnSync(
+        "node",
+        [join(here, "plan-queue.mjs"), "hold", "second-machine", "--", "true"],
+        { env: { ...one.env, ...one.extra }, encoding: "utf8" },
+      );
+      expect(named.status).toBe(2);
+      expect(named.stderr).toContain("second-machine is the plugin's own name");
+      await end();
+      const none = second("Neither", "");
+      const free = await none.busy();
+      expect((await none.start("true", wait).done).code).toBe(75);
+      expect(none.calls()).toEqual([]);
+      await free();
+    },
+  );
+
+  it("stopping a heavy step stops it on the second machine", { timeout: 30_000 }, async () => {
+    const one = second("Stop");
+    const end = await one.busy();
+    const pids = join(one.at, "pids");
+    const run = one.start(`echo began; sleep 60 & echo $$ $! > '${pids}'; wait`);
+    await one.until(() => existsSync(pids) && readFileSync(pids, "utf8").endsWith("\n"));
+    run.child.kill("SIGTERM");
+    const { code, out } = await run.done;
+    expect(code).toBe(143);
+    expect(out).toBe("began\n");
+    for (const pid of readFileSync(pids, "utf8").trim().split(" "))
+      expect(() => process.kill(Number(pid), 0)).toThrow();
+    expect(existsSync(one.slot)).toBe(false);
+    await end();
   });
 
   const held = String.raw`the load average is 10000, over this machine's ${cores} cores\. At (\d\d:\d\d) the executor starts if the load average is under ${cores} by then, and is held again if not`;

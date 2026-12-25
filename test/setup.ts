@@ -45,6 +45,10 @@ process.env.CLAUDE_PLUGIN_OPTION_EXECUTORS = "99";
 // No test's heavy steps follow this machine's `machine_slots` option either: one
 // slot, as a machine that sets none has; the slots' own tests give theirs.
 process.env.CLAUDE_PLUGIN_OPTION_MACHINE_SLOTS = "1";
+// No test reaches this machine's second machine: `ssh` is a program that fails,
+// and the second machine's own tests give a stand-in and its name.
+delete process.env.CLAUDE_PLUGIN_OPTION_SECOND_MACHINE;
+process.env.WORKFLOW_SSH = "/bin/false";
 process.env.GIT_CONFIG_COUNT = "1";
 process.env.GIT_CONFIG_KEY_0 = "core.fsmonitor";
 process.env.GIT_CONFIG_VALUE_0 = "false";

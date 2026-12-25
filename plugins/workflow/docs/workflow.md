@@ -305,6 +305,10 @@ form: compact             # one chat decides and builds; omit for the full queue
 executors: 2              # how many executors build at once, each in its own worktree; omit for one; a machine's plugin option executors (see Installing) may lower it there, and .claude/workflow.local.md may replace it for one checkout and its worktrees
 resources:                # heavy steps that only so many executors may run at once; a step takes a slot with plans hold; `machine` (the whole machine's slots: one, or the machine's plugin option machine_slots) needs no line here, every project has it
   browser: 1
+second_machine:           # a heavy command (plans hold machine) may run on the machine's second machine (its option second_machine) while this machine is busy; omit and every command runs here
+  run: bash scripts/second-machine.sh   # run on the second machine, in the copy of the worktree, which has no .git, with the heavy command as its arguments; it makes the copy ready, runs the command and exits with its code, or with 75 to have the command run on this machine instead
+  back:                   # what a run writes there that is copied back into the worktree, as rsync patterns
+    - "test-results/"
 reuse: 200000             # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts; a map's assistant is the assistant chat's auto-compact window, 180000 when the map gives none, until five of its compactions are measured, then the queue works the window out from them
 daily: /file-reports      # a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 labels:                   # for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file
@@ -740,6 +744,22 @@ machine has cores. `plans times` says how long builds took from their
 Building line to their push. Its steps are in `docs/push.md`, "Before
 the push", step 3. (decisions.md#resource-slots,
 decisions.md#machine-slot)
+
+**A heavy command may run on a second machine.** A machine names one with
+`plans option second_machine <destination>`, what `ssh` takes; a project
+allows it with the project file's `second_machine` key. While this
+machine is busy and the second is free (no command sent from here runs
+on it and its load is under its cores), `plans hold machine` copies the
+worktree there, runs the command, copies back what the key names and
+then prints the output, all at once. When the connection is lost, or the
+run there exits with 75, the command runs here from its start. The run
+there gets neither the environment variables nor the input `plans hold`
+was given: write a variable into the command (`plans hold machine -- env
+CI=1 npm test`). The copy has no `.git`, so a command that asks git
+fails there, and its failure is returned as the result, unless the key's
+`run` makes a repository first. `plans hold machine --here --
+<command>` keeps a command here.
+(decisions.md#second-machine)
 
 **A push is not waited on.** The executor runs the project's checks
 once, under **Before the push**, pushes and starts the next plan: it
@@ -1204,14 +1224,18 @@ queue runs at once on the machine is `executors`, which lowers a
 project file's number and never raises it; unset, the project file's
 number; how many commands that take the resource `machine`, written
 `plans hold machine -- <command>`, run at once on the machine, across
-every project's queue, is `machine_slots`; unset, one. `plans option
-executors <n>` or `plans option machine_slots <n>` changes that number
-on the machine with no restart, and wins over the environment's and the
-settings'; `--unset` in place of `<n>` takes it back.
+every project's queue, is `machine_slots`; unset, one; the second
+machine such a command may run on, as `ssh` takes it (a `Host` of
+`~/.ssh/config`, or `user@host`), is `second_machine`; unset, all run
+here. `plans option executors <n>`, `plans option machine_slots <n>` or
+`plans option second_machine <destination>` changes that option on the
+machine with no restart, and wins over the environment's and the
+settings'; `--unset` in place of the value takes it back.
 An option is one machine's, for all its projects, and
 `.claude/workflow.local.md` is one checkout's: `executors` there
 replaces the project file's number, and the option still lowers it;
-`machine_slots` is the option's alone.
+`machine_slots`, and which machine the second one is, are the option's
+alone.
 
 **The plugin checks its own install at every session's start.** A copy
 missing any of its files is said in the session's first context and

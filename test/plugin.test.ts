@@ -529,7 +529,7 @@ describe("the plugin's queue in any project", () => {
     ).toBe(2);
   });
 
-  it("the manifest asks for the owner, the machine and its two limits", () => {
+  it("the manifest asks for the owner, the machine, its two limits and its second machine", () => {
     const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
     const read = (path: string) => readFileSync(join(plugin, path), "utf8");
     const manifest = JSON.parse(read(".claude-plugin/plugin.json"));
@@ -538,10 +538,107 @@ describe("the plugin's queue in any project", () => {
       "machine",
       "executors",
       "machine_slots",
+      "second_machine",
     ]);
+    expect(manifest.userConfig.second_machine.type).toBe("string");
     expect(manifest.userConfig.executors.type).toBe("number");
     expect(manifest.userConfig.machine_slots.type).toBe("number");
     expect(manifest.userConfig.machine_slots.min).toBe(1);
+  });
+
+  /** `plan-queue.mjs` run in a project of the front matter given, no option of this machine's read. */
+  const acmeWith = (front: string) => {
+    const root = dir("second-");
+    mkdirSync(join(root, ".claude"));
+    writeFileSync(join(root, ".claude", "workflow.md"), `---\nname: Acme\n${front}---\n`);
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    const env = {
+      ...process.env,
+      CLAUDE_PROJECT_DIR: root,
+      WORKFLOW_ROOT: root,
+      WORKFLOW_DATA: dir("options-"),
+      HOME: dir("home-"),
+      CLAUDE_PLUGIN_OPTION_SECOND_MACHINE: "",
+    };
+    const run = (args: string[], extra: Record<string, string> = {}) =>
+      spawnSync(
+        "node",
+        [new URL("../plugins/workflow/scripts/plan-queue.mjs", import.meta.url).pathname, ...args],
+        { encoding: "utf8", cwd: root, env: { ...env, ...extra } },
+      );
+    return { root, run };
+  };
+
+  it("plans option names the second machine", () => {
+    const { root, run } = acmeWith("");
+    const ssh = join(root, "ssh");
+    const answer = (line: string) => writeFileSync(ssh, `#!/bin/sh\n${line}\n`, { mode: 0o755 });
+    const option = (args: string[], extra: Record<string, string> = {}) =>
+      run(["option", ...args], { WORKFLOW_SSH: ssh, ...extra });
+    const line = () => option([]).stdout.trim().split("\n")[2];
+    expect(line()).toBe("second_machine: not set, so every heavy command runs here");
+    expect(option(["second_machine"]).stdout).toBe("");
+    answer(`echo "$@" > '${join(root, "args")}'`);
+    const runs =
+      "A heavy command (a test run, a build) that would wait here runs on lab when lab is free, in each project whose .claude/workflow.md has a second_machine key.";
+    expect(option(["second_machine", "lab"]).stdout).toBe(`${runs} lab answers now.\n`);
+    expect(readFileSync(join(root, "args"), "utf8")).toMatch(/ BatchMode=yes .* lab true\n$/);
+    expect(line()).toBe("second_machine: lab, set by the plans option command");
+    expect(option(["second_machine"]).stdout).toBe("lab\n");
+    answer(
+      "echo first >&2; echo 'ssh: connect to host lab port 22: Connection refused' >&2; exit 255",
+    );
+    expect(option(["second_machine", "lab"]).stdout).toBe(
+      `${runs} lab does not answer now (ssh: connect to host lab port 22: Connection refused), so every command runs here until it does.\n`,
+    );
+    for (const args of [
+      ["second_machine", "my lab"],
+      ["second_machine", "-oProxyCommand=x"],
+      ["second_machine", "lab:22"],
+      ["second_machine", "lab", "desk"],
+    ]) {
+      const { status, stderr } = option(args);
+      expect(status).toBe(2);
+      expect(stderr).toContain(
+        "plans option takes machine_slots or executors and a whole number of 1 or more, second_machine and one word (an ssh destination), or any of them and --unset; given nothing, it prints all three.\n",
+      );
+    }
+    expect(option(["second_machine"]).stdout).toBe("lab\n");
+    const desk = { CLAUDE_PLUGIN_OPTION_SECOND_MACHINE: "me@desk" };
+    expect(option(["second_machine", "--unset"], desk).stdout).toBe(
+      "second_machine is no longer set by the plans option command on this machine. It is now me@desk, from the environment variable CLAUDE_PLUGIN_OPTION_SECOND_MACHINE.\n",
+    );
+    expect(option(["second_machine", "--unset"]).stdout).toBe(
+      "second_machine is no longer set on this machine: every heavy command runs here.\n",
+    );
+    // A value of the environment's that ssh would read as an option is none.
+    expect(
+      option(["second_machine"], { CLAUDE_PLUGIN_OPTION_SECOND_MACHINE: "-oProxyCommand=x" })
+        .stdout,
+    ).toBe("");
+  });
+
+  it("plans check says a second_machine key with no run, and a resource of the plugin's own name", () => {
+    const noRun =
+      "Under second_machine, add run: with a command that runs whatever heavy command follows it.";
+    const taken = "second-machine is the plugin's own name: rename this resource.";
+    const back = acmeWith('second_machine:\n  back:\n    - "out/"\n').run(["check"]);
+    expect(back.stdout).toContain(noRun);
+    expect(back.status).toBe(1);
+    expect(acmeWith("second_machine:\n").run(["check"]).stdout).toContain(noRun);
+    const named = acmeWith("resources:\n  second-machine: 2\n").run(["check"]);
+    expect(named.stdout).toContain(taken);
+    expect(named.status).toBe(1);
+    const good = acmeWith("second_machine:\n  run: bash run.sh\n").run(["check"]);
+    expect(good.stdout).not.toContain("second");
+    expect(good.status).toBe(0);
+    // The key is the project's: one person's file does not take it.
+    const own = acmeWith("");
+    writeFileSync(
+      join(own.root, ".claude", "workflow.local.md"),
+      "---\nsecond_machine:\n  run: bash run.sh\n---\n",
+    );
+    expect(own.run(["check"]).stdout).toContain('the key "second_machine" is not one');
   });
 
   it("reads the machine from the option, then the settings, then the hostname", () => {

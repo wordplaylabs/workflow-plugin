@@ -183,6 +183,12 @@ const optionsFile = (env, settings) =>
 /** The numbers `plans option` reads and sets. */
 export const NUMBER_OPTIONS = ["machine_slots", "executors"];
 
+/** An option's values, `{ value, from }`, first that wins: the one `plans option` set, then `optionRead`'s. */
+const optionWays = (key, env, settings) => [
+  { value: readJson(optionsFile(env, settings))?.[key], from: "set by the plans option command" },
+  ...optionRead(key, env, settings),
+];
+
 /**
  * **A number option's values, first that wins**: `{ n, from }` for each that
  * is a number of 1 or more, `n` its whole part: the one `plans option` set,
@@ -190,18 +196,30 @@ export const NUMBER_OPTIONS = ["machine_slots", "executors"];
  * (decisions.md#executors-per-machine).
  */
 export function optionCounts(key, env = process.env, settings = USER_SETTINGS) {
-  return [
-    {
-      value: readJson(optionsFile(env, settings))?.[key],
-      from: "set by the plans option command",
-    },
-    ...optionRead(key, env, settings),
-  ]
+  return optionWays(key, env, settings)
     .map(({ value, from }) => ({ n: Math.floor(Number(value)), from }))
     .filter(({ n }) => Number.isFinite(n) && n >= 1);
 }
 
-/** Sets a number option on this machine, or with no number takes back what was set. */
+/** The option that names this machine's second machine (decisions.md#second-machine). */
+export const SECOND_OPTION = "second_machine";
+
+/**
+ * One word `ssh` and `rsync` both take as a destination, a `Host` of the
+ * machine's `~/.ssh/config` or `user@host`: never one that begins with `-`,
+ * which they would read as an option, nor one with a `:` or a `/`, where
+ * `rsync` ends a host.
+ */
+export const DESTINATION = /^[^\s:/-][^\s:/]*$/;
+
+/** The option's values that are a destination, `{ value, from }`, first that wins, as `optionCounts` reads a number's. */
+export function secondMachines(env = process.env, settings = USER_SETTINGS) {
+  return optionWays(SECOND_OPTION, env, settings).filter(
+    ({ value }) => typeof value === "string" && DESTINATION.test(value),
+  );
+}
+
+/** Sets an option on this machine, a number or the second machine's word, or with neither takes back what was set. */
 export function setOption(key, n = 0, env = process.env, settings = USER_SETTINGS) {
   update(
     optionsFile(env, settings),
@@ -517,7 +535,7 @@ export function checkoutOf(dir) {
 
 /**
  * `{ name, branch, run, land, ui, sensitive, catalogue, inherits, tools, mcp, deny, executors, capped,
- * resources, written, local, projects, senders, form, reuse, daily, trial, timezone, labels, reports, reviews, body, pullRequests, people, found }` for the project
+ * resources, second, written, local, projects, senders, form, reuse, daily, trial, timezone, labels, reports, reviews, body, pullRequests, people, found }` for the project
  * at `root`: the name defaults to the directory's, the branch to the
  * remote's default (else main; `plans init` writes the branch checked out
  * in a repository with no remote), `run`, `ui` and `catalogue` to none, `land` to
@@ -605,6 +623,7 @@ export function project(root) {
       deny: front.deny,
       executors,
       resources: front.resources,
+      second: front[SECOND_OPTION],
       daily,
       trial: front.trial,
       labels: front.labels,
@@ -631,6 +650,9 @@ export function project(root) {
     // How many executors run each heavy step at once, by the resource's
     // name (decisions.md#resource-slots): `plans hold` takes a slot.
     resources: resourcesOf(front.resources),
+    // How a heavy command runs on the machine's second machine, and what comes
+    // back (decisions.md#second-machine): `{ run, back }`, or null.
+    second: secondOf(front[SECOND_OPTION]),
     form: front.form === "compact" ? "compact" : "full",
     // The context, in tokens, above which a finished session retires, by
     // agent and by whether the work waiting is related to its own.
@@ -712,20 +734,26 @@ export function executorsOf(value) {
 /** A resource's name, as `plans hold` takes it and its files are named. */
 export const RESOURCE_NAME = /^[a-z0-9-]+$/;
 
+/** The plugin's own resource, one slot: whose command runs on the second machine. */
+export const SECOND_RESOURCE = "second-machine";
+
 /**
  * The `resources` key as a map of a name to its slots, a whole number of 1 or
  * more each; a value that is no such number is left out, which `plans check`
  * says, and the name then has one slot as any name the file does not give.
  * `machine` is left out whatever its value: the machine's slots are every
  * project's, set by the machine's plugin option `machine_slots`, so no project
- * file changes them (decisions.md#machine-slot).
+ * file changes them (decisions.md#machine-slot); so is `second-machine`, the
+ * plugin's own, which `plans check` says.
  */
 export function resourcesOf(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   return Object.fromEntries(
     Object.entries(value).flatMap(([name, written]) => {
       const one = slotsWritten(written);
-      return name !== "machine" && RESOURCE_NAME.test(name) && /^[1-9][0-9]*$/.test(one)
+      return !["machine", SECOND_RESOURCE].includes(name) &&
+        RESOURCE_NAME.test(name) &&
+        /^[1-9][0-9]*$/.test(one)
         ? [[name, Number(one)]]
         : [];
     }),
@@ -882,6 +910,21 @@ export function reportsOf(value) {
   return prompt && paths.length ? { prompt, paths } : null;
 }
 
+/**
+ * The `second_machine` key as `{ run, back }` (decisions.md#second-machine):
+ * from a map only, `run` its items joined by a space, `back` its rsync
+ * patterns, none when left out. Null with no `run`, which `plans check` says.
+ */
+export function secondOf(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const run = (value.run || []).join(" ").trim();
+  // `./out/` is a path from the worktree's folder, which rsync writes `/out/`.
+  const back = (value.back || [])
+    .map((one) => one.trim().replace(/^\.\//, "/"))
+    .filter((one) => /[^/]/.test(one));
+  return run ? { run, back } : null;
+}
+
 /** A map's one value per name, as the frontmatter gives `name: item`. */
 function mapValues(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return [];
@@ -963,6 +1006,10 @@ branch: ${defaultBranch(root, { checkedOut: true })}
 # executors: 2  # how many executors build at once, each in its own worktree; omit for one; a machine's plugin option executors may lower it there
 # resources:                # heavy steps that only so many executors may run at once; a step takes a slot with plans hold
 #   browser: 1
+# second_machine:           # a heavy command (plans hold machine) may run on the machine's second machine (its option second_machine) while this machine is busy; omit and every command runs here
+#   run: bash scripts/second-machine.sh   # run on the second machine, in the copy of the worktree, which has no .git, with the heavy command as its arguments; it makes the copy ready, runs the command and exits with its code, or with 75 to have the command run on this machine instead
+#   back:                   # what a run writes there that is copied back into the worktree, as rsync patterns
+#     - "test-results/"
 # reuse: 200000 # the context above which a finished session retires while this project has under five sessions of the agent: one number, or a map of executor and planner; with history the queue works the ceiling out from this project's transcripts; a map's assistant is the assistant chat's auto-compact window, 180000 when the map gives none, until five of its compactions are measured, then the queue works the window out from them
 # daily: /file-reports   a prompt the assistant chat is given once a day, at 07:00 by the machine's clock; or a map of prompt and at (hh:mm)
 # labels:                for each label named under it, a prompt the assistant chat is given when one of the repository's own GitHub Actions workflows (github-actions[bot]) opens an issue with that label already on it, or comments on an open issue that has it; needs land: pull-request and a "## Issues" heading in this file

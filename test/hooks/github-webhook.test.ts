@@ -41,6 +41,7 @@ import {
   offerBox,
   verifyDelivery,
 } from "../../plugins/workflow/scripts/github-webhook.mjs";
+import { keyPair } from "../../plugins/workflow/scripts/messages.mjs";
 import {
   bareEnv,
   here,
@@ -4420,6 +4421,52 @@ else if (args[0] === "-p") {
         expect(record().pid).not.toBe(second.pid);
         expect(record().code).toBe(code);
         expect(plans("webhook", "--stop").stdout.trim()).toBe("The webhook: stopped.");
+      },
+    );
+
+    // One listener a machine takes messages; GitHub's takes the port from one
+    // for messages alone (decisions.md#one-listener-a-machine).
+    it.each(["webhook", "session"])(
+      "%s takes its port from another project's listener for messages alone",
+      { timeout: 30_000 },
+      async (mode) => {
+        const { publicKey } = keyPair(join(dir, ".claude", "message-key.pem"));
+        const other = fixture("Other");
+        writeFileSync(
+          join(other, ".claude", "workflow.local.md"),
+          `---\nsenders:\n  Garden: ${publicKey}\n---\n`,
+        );
+        const alone = spawnSync("node", [join(here, "plan-queue.mjs"), "webhook"], {
+          encoding: "utf8",
+          env: { ...env(), WORKFLOW_ROOT: other, WORKFLOW_WEBHOOK_SECRET: "" },
+        });
+        expect(alone.stdout).toMatch(/for other projects' messages alone\.\n$/);
+        const theirs = join(other, ".claude", "webhook.json");
+        const { pid } = JSON.parse(readFileSync(theirs, "utf8"));
+        try {
+          spawnSync("node", [join(here, "plan-queue.mjs"), mode], {
+            encoding: "utf8",
+            env: { ...env(), CLAUDE_PROJECT_DIR: dir },
+            input: JSON.stringify({
+              session_id: "webhook-start",
+              source: "startup",
+              hook_event_name: "SessionStart",
+            }),
+          });
+          await vi.waitFor(() => expect(record().port).toBe(port), 10_000);
+          expect(record()).toMatchObject({ github: true });
+          expect(record().pid).not.toBe(pid);
+          expect(() => process.kill(pid, 0)).toThrow();
+          expect(existsSync(theirs)).toBe(false);
+          const ping = await fetch(`http://127.0.0.1:${port}/`, {
+            method: "POST",
+            body: "{}",
+            headers: { "X-Hub-Signature-256": sign("s3cret", "{}"), "X-GitHub-Event": "ping" },
+          });
+          expect(ping.status).toBe(202);
+        } finally {
+          expect(plans("webhook", "--stop").stdout.trim()).toBe("The webhook: stopped.");
+        }
       },
     );
 

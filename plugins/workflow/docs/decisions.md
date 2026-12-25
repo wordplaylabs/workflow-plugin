@@ -771,7 +771,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   was refused.
 - `sibling-projects` **The private file names the projects this one
   sends messages to (`projects`: a checkout's path on this machine, or
-  the address of its queue's listener) and the ones its listener takes
+  the address of a listener on its machine) and the ones its listener takes
   them from (`senders`: each one's public key).** (Javi, 19 December,
   and the private file, 20 December) How a sibling is reached is one
   person's setup, never the plugin's nor the repository's. It replaced
@@ -1659,6 +1659,25 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   the list's own mark is what the rule reads. No script reads the
   list's rows, which are Claude Code's to change
   (`chat-filed-by-origin`).
+- `one-listener-a-machine` **A listener takes a message for any
+  project whose queue has run on its machine and hands it to that
+  project's checkout, where that project's own `senders` decides;
+  a project that names senders and has no GitHub webhook starts a
+  listener for messages alone, only when none runs on its
+  machine.** (as nginx does, 25 December) A project without a
+  GitHub webhook had no listener, so no project on another
+  machine reached it, and every listener wanted port 8789. One
+  nginx port serves many sites by the name a request carries, and
+  its default server takes a request with none
+  (https://nginx.org/en/docs/http/request_processing.html), so a
+  machine needs one address and one open port. The message names
+  its receiver under the signature, as a JSON Web Token names its
+  audience and is rejected by any other
+  (https://www.rfc-editor.org/rfc/rfc7519#section-4.1.3), so one
+  sent to a project is not taken by another on the same machine.
+  An unknown project is refused as an unlisted sender is
+  (`private-project-file`). A listener for messages alone gives
+  its port to a GitHub listener, which takes the same messages.
 - `queue-check` **The queue looks for its own faults every half
   hour while work is under way, outside any chat, and the assistant
   chat is sent a message only for a fault.** (Javi, 10 December)

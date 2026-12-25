@@ -233,7 +233,8 @@ Month>.` from either. A decision to check opens no chat: with none open
 it goes to nobody. A message for another project's assistant chat goes
 by `plans send <Project>`: its steps are in `docs/handing-on.md`,
 "Another project's chat". (decisions.md#handed-to-the-assistant,
-decisions.md#another-projects-chat, decisions.md#sibling-projects)
+decisions.md#another-projects-chat, decisions.md#sibling-projects,
+decisions.md#one-listener-a-machine)
 
 **Asked only when it is costly to undo.** The assistant, for itself or
 after a build, and a planner in its own plan take an open decision by
@@ -357,9 +358,9 @@ file. (decisions.md#private-project-file)
 
 ```
 ---
-projects:                 # where this project sends a message for another project's queue (plans send): that project's checkout's path on this machine, or its webhook's address
+projects:                 # where this project sends a message for another project's queue (plans send): that project's checkout's path on this machine, or the address of a webhook on its machine
   Other: /home/me/other
-senders:                  # the public key of each project whose messages this one's webhook takes, in the form that project's plans send --key prints
+senders:                  # the public key of each project whose messages this one takes, in the form that project's plans send --key prints
   Other: <key>
 assistant: paseo          # the assistant chat runs in Paseo in place of the Claude app; the only value, left out for the Claude app
 # these five replace the project file's value whole when written here

@@ -85,13 +85,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { agentsChoice, catalogueFiles, paragraphs, untiered } from "./catalogue.mjs";
 import { locations } from "./catalogue-context.mjs";
-import {
-  MESSAGE_LIMIT,
-  MESSAGE_TIMEOUT,
-  keyPair,
-  postMessage,
-  verifyMessage,
-} from "./messages.mjs";
+import { MESSAGE_LIMIT, keyPair, postMessage, verifyMessage } from "./messages.mjs";
 import {
   appLacks,
   appSlug,
@@ -268,7 +262,12 @@ const files = {
   // One read of GitHub at a time: its process's pid.
   githubGuard: () => join(root, ".claude", "github-seen.guard"),
   githubInbox: () => join(root, ".claude", "github-inbox"),
-  webhook: () => join(root, ".claude", "webhook.json"),
+  webhook: (checkout = root) => join(checkout, ".claude", "webhook.json"),
+  // The machine's listeners, one file a port, and the checkout of each project
+  // whose queue has run here, `{ "<name>": { root, at } }`
+  // (decisions.md#one-listener-a-machine).
+  listener: (port) => join(data(), `listener.${port}.json`),
+  checkouts: () => join(data(), "checkouts.json"),
   // When the listener last heard GitHub and was last alive, which no start
   // removes, so a restart keeps them.
   webhookLast: () => join(root, ".claude", "webhook.last.json"),
@@ -278,7 +277,7 @@ const files = {
   webhookTold: () => join(root, ".claude", "webhook.told.json"),
   // The messages refused for a sender the private file does not name
   // (decisions.md#private-project-file): `{ count, firstAt, lastAt }`.
-  webhookRefused: () => join(root, ".claude", "webhook.refused.json"),
+  webhookRefused: (checkout = root) => join(checkout, ".claude", "webhook.refused.json"),
   // The refresh plans the owner's own assistant chat was told of
   // (decisions.md#merge-refreshes-the-rest).
   refreshesTold: () => join(root, ".claude", "refreshes.told.json"),
@@ -328,8 +327,8 @@ const files = {
   outbox: () => join(root, ".claude", "outbox"),
   outboxTimer: () => join(root, ".claude", "outbox-timer.json"),
   messageKey: () => join(root, ".claude", "message-key.pem"),
-  inbox: () => join(root, "plans", "inbox"),
-  inboxTold: () => join(root, ".claude", "inbox-told.json"),
+  inbox: (checkout = root) => join(checkout, "plans", "inbox"),
+  inboxTold: (checkout = root) => join(checkout, ".claude", "inbox-told.json"),
   // The timer of the look for chats on a permission prompt, `{ pid, at }`,
   // and the messages about held files the assistant chat has not been sent
   // yet, `untold: [{ message, tries }]` (decisions.md#prompt-never-waits).
@@ -10297,11 +10296,10 @@ export function list({ all = false, live, related = true, readers = null } = {})
   // (decisions.md#github-webhook), or with pull requests and the webhook's
   // secret.
   const issues = proj().found && hasIssues();
-  if (
-    issues ||
-    (proj().found && proj().land === "pull-request" && secret("WORKFLOW_WEBHOOK_SECRET"))
-  )
-    out.push(webhookLine());
+  if (hasGithubWebhook() || (issues && !takesMessages())) out.push(webhookLine());
+  // **Which listener takes other projects' messages**, where that line is not
+  // said (decisions.md#one-listener-a-machine).
+  else if (takesMessages()) out.push(messagesWebhookLine());
   // **A message for another project**, waiting or taken within the day
   // (decisions.md#another-projects-chat).
   out.push(...messagesLines());
@@ -13911,7 +13909,11 @@ function hook(mode, input) {
         proj().land === "pull-request"
           ? pullThenRun(
               pullChecks({
-                brought: Boolean(secret("WORKFLOW_WEBHOOK_SECRET") && webhookAlive()),
+                // One for messages alone brings nothing of GitHub's.
+                brought: Boolean(
+                  secret("WORKFLOW_WEBHOOK_SECRET") &&
+                  (webhookAlive() || { github: false }).github !== false,
+                ),
                 // With one executor every pull request of the queue is its own.
                 // A cap to one on this machine leaves the other numbers' pull requests theirs.
                 only:
@@ -14423,7 +14425,11 @@ function portAnswers(port, ms = 300) {
  * asking process does meanwhile can outlast all three seconds.
  */
 async function webhookListening() {
-  const record = webhookAlive();
+  return answering(webhookAlive());
+}
+
+/** `record`, of a listener whose pid is alive, when its port answers as above; else null. */
+async function answering(record) {
   if (!record?.port) return null;
   const from = Date.now();
   if (await portAnswers(record.port)) return record;
@@ -14437,16 +14443,142 @@ async function webhookListening() {
 
 /**
  * The record `seen` found stale, removed before another listener starts,
- * unless a listener wrote its own since (two starts racing).
+ * unless a listener wrote its own since (two starts racing): its checkout's,
+ * this one when `seen` names none, and the machine's.
  */
 function dropWebhookRecord(seen) {
-  const now = readJson(files.webhook());
-  if (!seen || !now || now.pid !== seen.pid || now.at !== seen.at) return;
-  try {
-    unlinkSync(files.webhook());
-  } catch {
-    // Gone already.
+  if (!seen) return;
+  for (const file of [files.webhook(seen.root), files.listener(seen.port)]) {
+    const now = readJson(file);
+    if (!now || now.pid !== seen.pid || now.at !== seen.at) continue;
+    try {
+      unlinkSync(file);
+    } catch {
+      // Gone already.
+    }
   }
+}
+
+/** Whether the project file at `dir` gives the name `name`. */
+function gives(dir, name) {
+  const there = project(dir);
+  return there.found && there.name === name;
+}
+
+/** The checkout the machine's list has under `name`, whatever its project file says now; "" with none. */
+function checkoutListed(name) {
+  const all = readJson(files.checkouts()) || {};
+  return (Object.hasOwn(all, name) && all[name]?.root) || "";
+}
+
+/** Every checkout on the machine's list whose project file still gives its name there. */
+const checkoutsListed = () =>
+  Object.keys(readJson(files.checkouts()) || {})
+    .map((name) => checkoutNamed(name))
+    .filter(Boolean);
+
+/** The checkout on this machine of the project `name`, whose queue has run here; else null. */
+export function checkoutNamed(name) {
+  const at = checkoutListed(name);
+  return at && gives(at, name) ? at : null;
+}
+
+/** Another checkout that holds this one's name on the machine's list, or "". */
+function namesake() {
+  const at = proj().found ? checkoutNamed(proj().name) : "";
+  if (!at || at === root) return "";
+  try {
+    // One checkout reached by two paths is one.
+    if (realpathSync(at) === realpathSync(root)) return "";
+  } catch {
+    // Not resolved: two paths are two checkouts.
+  }
+  return at;
+}
+
+/**
+ * **This checkout is on the machine's list**
+ * (decisions.md#one-listener-a-machine), where a listener finds the project a
+ * message names. A name another checkout holds is left alone while that
+ * one's project file still gives it.
+ */
+function noteCheckout() {
+  const { found, form, name } = proj();
+  if (!found || form === "compact" || checkoutListed(name) === root) return;
+  try {
+    update(files.checkouts(), (all) =>
+      namesake() ? undefined : { ...all, [name]: { root, at: Date.now() } },
+    );
+  } catch {
+    // A data folder that cannot be written: the next start notes it.
+  }
+}
+
+/** Whether this project takes other projects' messages: a full project with a line under `senders`. */
+function takesMessages() {
+  const { found, form, senders } = proj();
+  return found && form !== "compact" && Object.keys(senders).length > 0;
+}
+
+/** Whether this project has a GitHub webhook: pull requests and the webhook's secret. */
+const hasGithubWebhook = (env = process.env) =>
+  Boolean(proj().found && proj().land === "pull-request" && secret("WORKFLOW_WEBHOOK_SECRET", env));
+
+/** The records of this machine's listeners whose process is alive and a listener of the queue's. */
+function machineListeners() {
+  let names = [];
+  try {
+    names = readdirSync(data()).filter((name) => /^listener\.\d+\.json$/.test(name));
+  } catch {
+    // No data folder: no listener wrote one.
+  }
+  return names
+    .sort()
+    .map((name) => readJson(join(data(), name)))
+    .filter((one) => one?.pid && pidAlive(one.pid) && ourListener(one.pid));
+}
+
+/** The first listener alive on this machine, by its pid alone, whichever project's it is; or null. */
+const machineListener = () => machineListeners()[0] || null;
+
+/** The first of this machine's listeners whose port answers, or null. */
+async function machineListening() {
+  for (const record of machineListeners()) if (await answering(record)) return record;
+  return null;
+}
+
+/**
+ * **The listener that makes a start needless**, or null once the way is free
+ * for one (decisions.md#one-listener-a-machine): this checkout's own, unless
+ * an older copy started it or it takes messages alone where GitHub's
+ * deliveries are wanted now, when it is stopped; for messages `alone`, any
+ * listener of the machine's but an older copy's for messages alone, stopped
+ * too; for GitHub's, one of another project that takes
+ * messages alone gives up the port.
+ */
+async function servedBy(alone, env) {
+  const own = await webhookListening();
+  if (own) {
+    // A start with no secret in reach never stops the listener GitHub reaches.
+    if (alone && own.github !== false) return own;
+    const stopped =
+      (await replaceOlder(own)) || (!alone && own.github === false && (await stopListener(own)));
+    if (!stopped) return own;
+  }
+  if (alone) {
+    const any = await machineListening();
+    // GitHub's is replaced by its own project's start alone, which has its secret.
+    return any?.github === false && (await replaceOlder(any)) ? null : any;
+  }
+  const port = webhookPort(env);
+  const other = machineListeners().find((one) => one.port === port && one.github === false);
+  // Its port asked first: a pid taken since by another listener is not stopped.
+  if (other && other.root !== root) {
+    if (await answering(other)) await stopListener(other);
+    // A stale record is dropped, so the listener started next does not wait on it again.
+    else rmSync(files.listener(port), { force: true });
+  }
+  return null;
 }
 
 /**
@@ -14564,22 +14696,42 @@ export function webhookLine(record = webhookAlive(), last = readJson(files.webho
 }
 
 /**
+ * The webhook's line in a project that takes messages and has no GitHub
+ * webhook (decisions.md#one-listener-a-machine): its own listener, another
+ * project's that takes its messages, or none.
+ */
+export function messagesWebhookLine() {
+  const any = machineListener();
+  const own = webhookAlive() || (any?.root === root ? any : null);
+  // Started where the secret is in reach, it takes GitHub's too.
+  if (own && own.github !== false) return webhookLine(own);
+  if (own)
+    return `The webhook: listening on ${own.port} since ${hhmm(own.at)}, for other projects' messages alone.`;
+  if (any)
+    return `The webhook: ${any.project}'s, on ${any.port}, takes this project's messages from other machines.`;
+  return "The webhook: none on this machine, so no message from another machine reaches this project; plans webhook starts one.";
+}
+
+/**
  * **The listener is armed where it can listen**: in a project with `land:
  * pull-request` and the secret set, issues on or off, since a failed run on
  * a pull request reaches the assistant by it (decisions.md#github-webhook),
- * when none is alive, a detached `plans webhook --serve`. `plans start` and
- * the session's start call it; it says nothing.
+ * when none is alive, a detached `plans webhook --serve`; in any other that
+ * names `senders`, one for messages alone, when none is alive on the machine
+ * (decisions.md#one-listener-a-machine). First the checkout goes on the
+ * machine's list. `plans start` and the session's start call it; it says
+ * nothing.
  *
  * A live listener that an older copy of the plugin started is replaced by the
  * first start that finds it. `plans` says when the listener last heard GitHub,
  * and when none listens.
  */
 async function armWebhook(env = process.env) {
-  if (!proj().found || proj().land !== "pull-request" || !secret("WORKFLOW_WEBHOOK_SECRET", env))
-    return 0;
+  noteCheckout();
+  const github = hasGithubWebhook(env);
+  if (!github && !takesMessages()) return 0;
   const seen = readJson(files.webhook());
-  const alive = await webhookListening();
-  if (alive && !(await replaceOlder(alive))) return 0;
+  if (await servedBy(!github, env)) return 0;
   return spawnListener(seen, env);
 }
 
@@ -17315,17 +17467,24 @@ const REFUSED_KEPT = DAY_MS;
 /**
  * **A message refused for its sender is counted**
  * (decisions.md#private-project-file), with nothing of the request kept, as
- * sshd logs a refused key. A record no longer said is begun again.
+ * sshd logs a refused key, in `file`, the record of the project it was for. A
+ * record no longer said is begun again.
  */
-function countRefused(now) {
+function countRefused(now, file) {
   try {
-    const before = readJson(files.webhookRefused());
-    const going = before?.count && now - before.lastAt <= REFUSED_KEPT ? before : null;
-    writeJson(files.webhookRefused(), {
-      count: (going?.count || 0) + 1,
-      firstAt: going?.firstAt || now,
-      lastAt: now,
-    });
+    // Under its guard: two listeners may refuse for one project at once.
+    update(
+      file,
+      (before) => {
+        const going = before?.count && now - before.lastAt <= REFUSED_KEPT ? before : null;
+        return {
+          count: (going?.count || 0) + 1,
+          firstAt: going?.firstAt || now,
+          lastAt: now,
+        };
+      },
+      { wait: 500 },
+    );
   } catch {
     // Not counted: the sender is refused all the same.
   }
@@ -17337,18 +17496,33 @@ function countRefused(now) {
  * under `senders`, which is counted, a signature that does not verify, a
  * time five minutes off or an id that is not letters, digits and hyphens;
  * 413 for a body over the limit; else 202 with `takeMessage`'s JSON.
+ *
+ * **A message for another project on this machine is handed to its checkout**
+ * (decisions.md#one-listener-a-machine), judged here by that project's own
+ * `senders`, so a stranger's request starts no process; the answer is then a
+ * promise, 503 when that checkout did not take it. A project not on the
+ * machine's list is 401, as an unlisted sender is, and not counted.
  */
 export function answerMessage(headers, raw, { now = Date.now() } = {}) {
   let from = "";
+  let to;
   try {
     from = decodeURIComponent(String(headers["x-workflow-from"] || ""));
+    if (headers["x-workflow-to"] !== undefined)
+      to = decodeURIComponent(String(headers["x-workflow-to"]));
   } catch {
     return { status: 401 };
   }
+  const here_ = project(root);
+  // The list first, so of two checkouts of one name the one `plans check` says takes it.
+  const at =
+    to === undefined ? root : checkoutNamed(to) || (to === here_.name && here_.found ? root : null);
+  if (!at) return { status: 401 };
+  const receiver = at === root ? here_ : project(at);
   const id = String(headers["x-workflow-id"] || "");
-  const key = project(root).senders[from];
+  const key = receiver.senders[from];
   if (!key) {
-    countRefused(now);
+    countRefused(now, files.webhookRefused(at));
     return { status: 401 };
   }
   if (
@@ -17356,6 +17530,7 @@ export function answerMessage(headers, raw, { now = Date.now() } = {}) {
     !verifyMessage({
       key,
       from,
+      to,
       id,
       timestamp: headers["x-workflow-timestamp"],
       body: raw,
@@ -17366,14 +17541,59 @@ export function answerMessage(headers, raw, { now = Date.now() } = {}) {
     return { status: 401 };
   if (raw.length > MESSAGE_LIMIT) return { status: 413 };
   // The compact form has no assistant chat to tell: nothing is kept.
-  if (project(root).form === "compact") return { status: 409 };
+  if (receiver.form === "compact") return { status: 409 };
+  if (at !== root)
+    return takeThere(at, { from, id, text: raw }).then(({ answer }) =>
+      answer?.kept ? { status: 202, json: answer } : { status: 503 },
+    );
   return { status: 202, json: takeMessage({ from, id, text: raw.toString("utf8"), at: now }) };
 }
 
+/** How long, in ms, another checkout has to take a message: less than a sender waits for the answer. */
+const TAKE_TIMEOUT = 15_000;
+
+/**
+ * **A message kept in another checkout on this machine**, by `message --take`
+ * run there, which tells that project's assistant chat itself; nothing here
+ * is blocked meanwhile. `{ answer, cause }`: the child's JSON, or null, and
+ * why it kept nothing.
+ */
+function takeThere(at, { from, id, text }) {
+  const { CLAUDE_PROJECT_DIR: _dir, ...env } = process.env;
+  return new Promise((done) => {
+    const child = spawn(
+      process.execPath,
+      [join(here, "plan-queue.mjs"), "message", "--take", "--from", from, "--id", id],
+      { cwd: at, env: { ...env, WORKFLOW_ROOT: at }, stdio: ["pipe", "pipe", "ignore"] },
+    );
+    let out = "";
+    const end = (ended) => {
+      clearTimeout(timer);
+      let answer = null;
+      try {
+        answer = JSON.parse(out.trim().split("\n").at(-1));
+      } catch {
+        // No answer: `cause` says why.
+      }
+      done({ answer, cause: answer?.error || ended });
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      end(`no answer in ${TAKE_TIMEOUT / 1000} seconds`);
+    }, TAKE_TIMEOUT);
+    child.on("error", (error) => end(error.code || error.message));
+    child.on("close", (status, signal) => end(`it ended with ${status ?? signal}`));
+    child.stdout.setEncoding("utf8").on("data", (chunk) => (out += chunk));
+    // A child that ended without reading its input: its end says why.
+    child.stdin.on("error", () => {});
+    child.stdin.end(text);
+  });
+}
+
 /** The inbox's messages, oldest first, as `plans/inbox/<id>.md`. */
-function inboxMessages() {
+function inboxMessages(checkout = root) {
   try {
-    return readdirSync(files.inbox())
+    return readdirSync(files.inbox(checkout))
       .filter((name) => name.endsWith(".md") && MESSAGE_ID.test(name.slice(0, -3)))
       .sort()
       .map((name) => `plans/inbox/${name}`);
@@ -17383,9 +17603,9 @@ function inboxMessages() {
 }
 
 /** The inbox's messages the assistant chat was not told of. */
-function messagesUntold() {
-  const told = readJson(files.inboxTold()) || {};
-  return inboxMessages().filter((path) => !told[path]?.told);
+function messagesUntold(checkout = root) {
+  const told = readJson(files.inboxTold(checkout)) || {};
+  return inboxMessages(checkout).filter((path) => !told[path]?.told);
 }
 
 /** The line the assistant chat is given for a message: one row of the plan's words. */
@@ -17493,7 +17713,7 @@ function notSentWhy(result, target) {
     return `the checkout at ${target.at} did not take it (${result.cause})`;
   if (result.status === 0) return `its queue did not answer at ${target.at} (${result.cause})`;
   if (result.status === 401)
-    return `its queue refused it (HTTP 401): this project's public key is not under senders in that project's ${LOCAL_FILE}, the two machines' clocks are over five minutes apart, or that project runs a copy of the plugin too old to have the plans send command`;
+    return `its queue refused it (HTTP 401): this project's public key is not under senders in that project's ${LOCAL_FILE}, no project named ${target.name} has run its queue on that machine, the two machines' clocks are over five minutes apart, or the webhook there runs an older copy of the plugin than this one`;
   return `its queue answered HTTP ${result.status} and did not say it kept the message`;
 }
 
@@ -17522,6 +17742,7 @@ async function handOverOnce(message, { fetch = globalThis.fetch, now = Date.now(
     const result = await postMessage({
       address: target.at,
       from: here_.name,
+      to: message.to,
       id: message.id,
       body: message.text,
       privateKey: keyPair(files.messageKey()).privateKey,
@@ -17530,34 +17751,12 @@ async function handOverOnce(message, { fetch = globalThis.fetch, now = Date.now(
     });
     return result.ok ? result : { ok: false, why: notSentWhy(result, target) };
   }
-  const { CLAUDE_PROJECT_DIR: _dir, ...env } = process.env;
-  const ran = spawnSync(
-    process.execPath,
-    [join(here, "plan-queue.mjs"), "message", "--take", "--from", here_.name, "--id", message.id],
-    {
-      cwd: target.at,
-      env: { ...env, WORKFLOW_ROOT: target.at },
-      input: message.text,
-      encoding: "utf8",
-      timeout: MESSAGE_TIMEOUT,
-    },
-  );
-  let answer = null;
-  try {
-    answer = JSON.parse(
-      String(ran.stdout || "")
-        .trim()
-        .split("\n")
-        .at(-1),
-    );
-  } catch {
-    // No answer: said below.
-  }
+  const { answer, cause } = await takeThere(target.at, {
+    from: here_.name,
+    id: message.id,
+    text: message.text,
+  });
   if (answer?.kept) return { ok: true, kept: answer.kept, chat: answer.chat || "" };
-  const cause =
-    ran.error?.code === "ETIMEDOUT"
-      ? `no answer in ${MESSAGE_TIMEOUT / 1000} seconds`
-      : ran.error?.code || answer?.error || `it ended with ${ran.status ?? ran.signal}`;
   return { ok: false, why: notSentWhy({ cause }, target) };
 }
 
@@ -17589,7 +17788,7 @@ export async function sendCommand(
   if (!names.includes(to)) {
     const left = proj().local.left.includes("projects") ? ` ${leftWords("projects")}` : "";
     return {
-      said: `${to} is not under projects in ${LOCAL_FILE}. The projects named there: ${andList(names) || "none"}. The message was not kept. To send to it, add ${to} under projects in that file, with its checkout's path on this machine or its webhook's address. The file is ${join(root, LOCAL_FILE)}: it is this checkout's own and git ignores it, so nothing is committed.${left}`,
+      said: `${to} is not under projects in ${LOCAL_FILE}. The projects named there: ${andList(names) || "none"}. The message was not kept. To send to it, add ${to} under projects in that file, with its checkout's path on this machine or the address of a webhook on its machine. The file is ${join(root, LOCAL_FILE)}: it is this checkout's own and git ignores it, so nothing is committed.${left}`,
       status: 1,
     };
   }
@@ -17734,8 +17933,11 @@ export function messagesLines(now = Date.now()) {
 
 /**
  * **`plans webhook`**: with `--serve`, the listener itself; with `--stop`,
- * the listener ended; else a listener started when none is alive. With no
- * secret, one line and nothing runs. The listener asks GitHub what its app
+ * the listener ended; else a listener started when none is alive. In a
+ * project that names `senders` and has no GitHub webhook the listener takes
+ * messages alone (decisions.md#one-listener-a-machine), and is started only
+ * when none is alive on the machine; with neither that nor a secret, one line
+ * and nothing runs. The listener asks GitHub what its app
  * has and, while the app is not sent an event the queue reads, reads what
  * is unsent itself every `every` milliseconds.
  */
@@ -17752,11 +17954,14 @@ export async function webhookCommand(
     if (!(await stopListener(record))) return { said: webhookLine(record), status: 1 };
     return { said: "The webhook: stopped.", status: 0 };
   }
+  noteCheckout();
   const webhookSecret = secret("WORKFLOW_WEBHOOK_SECRET", env);
-  if (!webhookSecret) return { said: noSecretWords(env), status: 1 };
+  const alone = !hasGithubWebhook(env) && takesMessages();
+  if (!webhookSecret && !alone) return { said: noSecretWords(env), status: 1 };
+  const lineOf = (record) => (alone ? messagesWebhookLine() : webhookLine(record));
   const seen = readJson(files.webhook());
-  const alive = await webhookListening();
-  if (alive && !(await replaceOlder(alive))) return { said: webhookLine(alive), status: 0 };
+  const alive = await servedBy(alone, env);
+  if (alive) return { said: lineOf(alive), status: 0 };
   const port = webhookPort(env);
   if (!args.includes("--serve")) {
     // The listener writes its own record once it listens, so only the starter
@@ -17768,11 +17973,27 @@ export async function webhookCommand(
     let up = null;
     while (!(up = await webhookListening()) && Date.now() < until)
       await new Promise((done) => setTimeout(done, 100));
-    if (!up) return { said: `The webhook: none came up on ${port}.`, status: 1 };
-    return { said: webhookLine(up), status: 0 };
+    // Another project's start may have won the port meanwhile: its listener serves this one.
+    if (!up && alone) up = await machineListening();
+    if (!up) {
+      const hint = alone
+        ? ` When another program holds that port, ${setWhere("WORKFLOW_WEBHOOK_PORT", env)}`
+        : "";
+      return { said: `The webhook: none came up on ${port}.${hint}`, status: 1 };
+    }
+    return { said: lineOf(up), status: 0 };
   }
-  mkdirSync(files.githubInbox(), { recursive: true });
-  const record = { pid: process.pid, port, at: Date.now(), lastAt: 0, code: codeStamp() };
+  if (!alone) mkdirSync(files.githubInbox(), { recursive: true });
+  const record = {
+    pid: process.pid,
+    port,
+    at: Date.now(),
+    lastAt: 0,
+    code: codeStamp(),
+    github: !alone,
+  };
+  // The machine's record of it (decisions.md#one-listener-a-machine).
+  const { lastAt: _heard, ...listener } = { ...record, project: proj().name, root };
   // **The listener's history outlives its record**: the last delivery's time,
   // and when none listened, from the last listener's last sign of life to now.
   const last = readJson(files.webhookLast()) || {};
@@ -17789,6 +18010,7 @@ export async function webhookCommand(
   // once more after it, so a timer's read or a delivery is not lost to it.
   const lanes = { whole: { child: null, again: false }, inbox: { child: null, again: false } };
   const run = (args) => {
+    if (alone) return;
     const lane = lanes[args.length ? "inbox" : "whole"];
     if (lane.child) {
       lane.again = true;
@@ -17809,28 +18031,35 @@ export async function webhookCommand(
   };
   const work = () => run(["--inbox"]);
   // One `message --tell` at a time, run once more when asked while it runs.
-  const tells = { child: null, again: false };
-  const tellLane = () => {
-    if (tells.child) {
-      tells.again = true;
+  // for each checkout.
+  const tells = new Map();
+  const tellLane = (at = root) => {
+    if (!tells.has(at)) tells.set(at, { child: null, again: false });
+    const lane = tells.get(at);
+    if (lane.child) {
+      lane.again = true;
       return;
     }
-    tells.child = spawn(process.execPath, [fileURLToPath(import.meta.url), "message", "--tell"], {
-      cwd: root,
+    lane.child = spawn(process.execPath, [fileURLToPath(import.meta.url), "message", "--tell"], {
+      cwd: at,
       stdio: "ignore",
-      env: { ...env, WORKFLOW_ROOT: root },
+      env: { ...env, WORKFLOW_ROOT: at },
     });
-    tells.child.on("exit", () => {
-      tells.child = null;
-      if (tells.again) {
-        tells.again = false;
-        tellLane();
+    const ended = () => {
+      lane.child = null;
+      if (lane.again) {
+        lane.again = false;
+        tellLane(at);
       }
-    });
+    };
+    lane.child.on("exit", ended);
+    // A checkout gone since: told no more, and the listener stays up.
+    lane.child.on("error", () => (lane.child = null));
   };
   const server = listen({
     port,
-    secret: webhookSecret,
+    // Alone, a GitHub delivery is refused: with no secret none verifies.
+    secret: alone ? "" : webhookSecret,
     // Every verified delivery moves when GitHub last reached it; only one the
     // queue takes something from is written
     // (decisions.md#merge-refreshes-the-rest).
@@ -17844,10 +18073,12 @@ export async function webhookCommand(
     },
     after: work,
     // **A message from another project's queue** (decisions.md#another-projects-chat):
-    // answered at once, the assistant chat told by a child after it.
+    // answered at once, the assistant chat told by a child after it. One for
+    // another project is a promise, and its own checkout tells its chat.
     message: (headers, raw) => {
       const answer = answerMessage(headers, raw);
-      return answer.status === 202 ? { ...answer, after: tellLane } : answer;
+      if (answer instanceof Promise) return answer;
+      return answer.status === 202 ? { ...answer, after: () => tellLane() } : answer;
     },
   });
   // **What the app has**, asked of GitHub: "has", "lacks" (set on the record),
@@ -17887,6 +18118,11 @@ export async function webhookCommand(
   };
   server.on("listening", async () => {
     writeJson(files.webhook(), record);
+    try {
+      writeJson(files.listener(port), listener);
+    } catch {
+      // The checkout's own record stands, and the minute tries this one again.
+    }
     markAlive();
     // **Each minute**: the history's sign of life, the record written again
     // when it is gone, and a note no open assistant chat was sent yet sent
@@ -17929,12 +18165,16 @@ export async function webhookCommand(
       } catch {
         // A folder that cannot be written loses this minute's mark.
       }
-      try {
-        // Only where none stands: another listener's record is never written over.
-        writeFileSync(files.webhook(), JSON.stringify(record), { flag: "wx" });
-      } catch {
-        // It stands, or the folder cannot be written.
-      }
+      for (const [file, own] of [
+        [files.webhook(), record],
+        [files.listener(port), listener],
+      ])
+        try {
+          // Only where none stands: another listener's record is never written over.
+          writeFileSync(file, JSON.stringify(own), { flag: "wx" });
+        } catch {
+          // It stands, or the folder cannot be written.
+        }
       // **Issues turned on or off while it listens**: the app is asked again,
       // since their events are asked of it only while issues are on.
       const here = project(root);
@@ -17953,13 +18193,16 @@ export async function webhookCommand(
           reads();
         }
       }
-      // A message the assistant chat was not told of is told again.
-      try {
-        if (!tells.child && messagesUntold().length) tellLane();
-      } catch {
-        // An inbox that cannot be read is read at the next minute.
-      }
-      if (reading || lanes.inbox.child || !notesWaitingNow().length) return;
+      // A message the assistant chat was not told of is told again, in each
+      // project this listener takes messages for: one with no chat open runs
+      // nothing that would.
+      for (const at of new Set([root, ...checkoutsListed()]))
+        try {
+          if (!tells.get(at)?.child && messagesUntold(at).length) tellLane(at);
+        } catch {
+          // An inbox that cannot be read is read at the next minute.
+        }
+      if (alone || reading || lanes.inbox.child || !notesWaitingNow().length) return;
       const now = project(root);
       if (now.land !== "pull-request" || now.form === "compact") return;
       reading = true;
@@ -17972,6 +18215,8 @@ export async function webhookCommand(
       clearInterval(minute);
       if (timer) clearInterval(timer);
     });
+    // For messages alone, nothing is asked of GitHub.
+    if (alone) return;
     // What a container that was down missed, once, as `plans github` reads it.
     run([]);
     const first = await check();
@@ -19178,6 +19423,17 @@ function tokensCommand(read) {
   return tokensWords(numbers, told).join("\n");
 }
 
+/** What `plans check` says of another checkout with this one's name (decisions.md#one-listener-a-machine). */
+function namesakeFaults() {
+  const other = namesake();
+  const { name } = proj();
+  return other
+    ? [
+        `Two checkouts on this machine are named ${name}: ${root} and ${other}. A message from another machine for ${name} goes to ${other}. Give one of them another name in its .claude/workflow.md.`,
+      ]
+    : [];
+}
+
 /** `plans check`: the project file's faults, then the catalogues'. */
 function checkCommand() {
   const written = proj().written.executors;
@@ -19223,6 +19479,7 @@ function checkCommand() {
     ...siblingFaults(proj().written.projects, proj().written.senders).map(
       (line) => `${LOCAL_FILE}: ${line}`,
     ),
+    ...namesakeFaults(),
     ...agentSettingsFaults(),
   ];
   // Said, and no fault: the line changes nothing (decisions.md#machine-slot).

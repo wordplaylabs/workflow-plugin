@@ -849,8 +849,8 @@ export function noteFor(event, { first = false } = {}) {
  * 401 with nothing kept, anything but a POST 405. A POST with an
  * `x-workflow-from` header is a message from another project's queue
  * (decisions.md#another-projects-chat), never GitHub's: `message(headers,
- * raw)` gives `{ status, json, after }`, the answer and the work after it,
- * and with no `message` it is answered 401. The server, listening on `port`
+ * raw)` gives `{ status, json, after }`, the answer and the work after it, or
+ * a promise of it, and with no `message` it is answered 401. The server, listening on `port`
  * (of `host`, when given).
  */
 export function listen({ port, host, secret, keep, heard = () => {}, after = () => {}, message }) {
@@ -867,12 +867,12 @@ export function listen({ port, host, secret, keep, heard = () => {}, after = () 
       if (size > 26_000_000) request.destroy();
       else chunks.push(chunk);
     });
-    request.on("end", () => {
+    request.on("end", async () => {
       const raw = Buffer.concat(chunks);
       if (request.headers["x-workflow-from"] !== undefined) {
         let answer = { status: 401 };
         try {
-          if (message) answer = message(request.headers, raw);
+          if (message) answer = await message(request.headers, raw);
         } catch {
           answer = { status: 500 };
         }

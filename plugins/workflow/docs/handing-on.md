@@ -451,6 +451,34 @@ input (a here-document), the name as the `projects` key of
   short plan. Nothing is committed. Run `plans check` after, and, when
   you changed `daily`, `plans` too, which sets when it is next given.
 
+**Linking two projects**, so that each takes the other's messages. A
+queue takes messages from other machines at its machine's webhook, one
+small web server that `plans` starts by itself and that serves every
+project there.
+
+1. A new machine, once, by `<the owner>`: he routes an address of his
+   domain to port 8789 of that machine, or of its container when the
+   chats run in one; the port is another where the webhook's line in
+   `plans` names another. A machine whose webhook has an address already
+   needs nothing: that address serves every project on it.
+2. A new project needs no port and no address of its own. Its queue must
+   have run once on its machine since the plugin's update of 25 December
+   2026; the start of any chat of that project does it.
+3. For each of the two directions, a sender and a receiver. The sender's
+   assistant chat runs `plans send --key` and gives `<the owner>` the
+   line it prints. He asks the receiver's assistant chat to add that
+   line under `senders` in the receiver's `.claude/workflow.local.md`,
+   and `<Sender>: <the address of the sender's machine>`, the one he
+   routed in step 1, beginning `https://` or `http://`, under
+   `projects`, for the messages that go back; `<Sender>` is the name
+   that begins the printed line. That chat writes both and runs `plans
+   check`, then `plans webhook`, which starts the machine's webhook when
+   none runs. A sender whose checkout is on the receiver's own machine
+   is written under `projects` by that checkout's path, in place of an
+   address.
+4. The first message each way proves that way: `plans send` prints
+   `Sent to …`, or `Not sent to … yet` with the cause.
+
 **A send by name** is one `SendMessage` to a row that `ListAgents`,
 called in this turn, shows under the name `<Project> Assistant`,
 addressed as that name followed by the row's `[ref]`, the short id the

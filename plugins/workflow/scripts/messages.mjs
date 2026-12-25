@@ -74,31 +74,41 @@ export function keyPair(file) {
   return { privateKey, publicKey };
 }
 
-/** The bytes a signature covers: `v1:<timestamp>:<id>:<from>:` and the body. */
-function signed({ from, id, timestamp, body }) {
-  return Buffer.concat([Buffer.from(`v1:${timestamp}:${id}:${from}:`), Buffer.from(body)]);
+/**
+ * The bytes a signature covers. **A message names the project it is for**
+ * (decisions.md#one-listener-a-machine): with a `to`,
+ * `v2:<timestamp>:<id>:<from>:<to>:` and the body, both names encoded as the
+ * headers carry them, so no name holds the colon between them. With none, as
+ * an older sender signs, `v1:<timestamp>:<id>:<from>:` and the body.
+ */
+function signed({ from, to, id, timestamp, body }) {
+  const head =
+    to === undefined
+      ? `v1:${timestamp}:${id}:${from}:`
+      : `v2:${timestamp}:${id}:${encodeURIComponent(from)}:${encodeURIComponent(to)}:`;
+  return Buffer.concat([Buffer.from(head), Buffer.from(body)]);
 }
 
-/** The message's signature under `privateKey`, in base64url. */
-export function signMessage({ privateKey, from, id, timestamp, body }) {
-  return sign(null, signed({ from, id, timestamp, body }), privateKey).toString("base64url");
+/** The message's signature under `privateKey`, in base64url, for the project `to` when given. */
+export function signMessage({ privateKey, from, to, id, timestamp, body }) {
+  return sign(null, signed({ from, to, id, timestamp, body }), privateKey).toString("base64url");
 }
 
 /**
- * Whether `signature` (with or without its `v1=`) verifies under `key` (a
- * word or a key) and `timestamp`, in seconds, is within five minutes of
- * `now`, in ms.
+ * Whether `signature` (with or without its `v2=`, or `v1=` with no `to`)
+ * verifies under `key` (a word or a key) and `timestamp`, in seconds, is
+ * within five minutes of `now`, in ms.
  */
-export function verifyMessage({ key, from, id, timestamp, body, signature, now = Date.now() }) {
+export function verifyMessage({ key, from, to, id, timestamp, body, signature, now = Date.now() }) {
   const publicKey = typeof key === "string" ? publicKeyOf(key) : key;
   if (!publicKey || !/^\d+$/.test(String(timestamp))) return false;
   if (Math.abs(now / 1000 - Number(timestamp)) > MESSAGE_WINDOW) return false;
-  const word = String(signature || "").replace(/^v1=/, "");
+  const word = String(signature || "").replace(to === undefined ? /^v1=/ : /^v2=/, "");
   if (!/^[\w-]+$/.test(word)) return false;
   try {
     return verify(
       null,
-      signed({ from, id, timestamp, body }),
+      signed({ from, to, id, timestamp, body }),
       publicKey,
       Buffer.from(word, "base64url"),
     );
@@ -108,14 +118,15 @@ export function verifyMessage({ key, from, id, timestamp, body, signature, now =
 }
 
 /**
- * One signed POST of `body` to `address`: `{ ok: true, kept, chat }` on a
+ * One signed POST of `body` to `address`, for the project `to`: `{ ok: true, kept, chat }` on a
  * 2xx whose JSON holds `kept`; else `{ ok: false, status, cause }`, `status`
  * 0 with no answer and `cause` the error's own code (its words when it has none), or `no answer in 20
- * seconds`. The sender's name crosses encoded, so a header holds any name.
+ * seconds`. Both names cross encoded, so a header holds any name.
  */
 export async function postMessage({
   address,
   from,
+  to,
   id,
   body,
   privateKey,
@@ -130,9 +141,10 @@ export async function postMessage({
       headers: {
         "content-type": "text/plain; charset=utf-8",
         "x-workflow-from": encodeURIComponent(from),
+        ...(to === undefined ? {} : { "x-workflow-to": encodeURIComponent(to) }),
         "x-workflow-id": id,
         "x-workflow-timestamp": timestamp,
-        "x-workflow-signature": `v1=${signMessage({ privateKey, from, id, timestamp, body })}`,
+        "x-workflow-signature": `${to === undefined ? "v1" : "v2"}=${signMessage({ privateKey, from, to, id, timestamp, body })}`,
       },
       body,
       signal: AbortSignal.timeout(MESSAGE_TIMEOUT),

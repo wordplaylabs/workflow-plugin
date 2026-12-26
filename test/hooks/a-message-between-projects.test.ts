@@ -961,17 +961,31 @@ describe("a message between projects", () => {
       const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
       const machineRecord = (at: number) =>
         join(process.env.WORKFLOW_DATA as string, `listener.${at}.json`);
-      /** The listener of `root`, up on the test's own port; its record, `older` as an older copy's. */
-      const up = (root: string, older = true) => {
-        expect(plans(root, "webhook").status).toBe(0);
+      /** The listener of `root`, up on the test's own port or `at`; its record, `older` as an older copy's. */
+      const up = (
+        root: string,
+        older = true,
+        { at = port, more = {} }: { at?: number; more?: Record<string, string> } = {},
+      ) => {
+        const started = spawnSync("node", [join(here, "plan-queue.mjs"), "webhook"], {
+          encoding: "utf8",
+          env: untold(root, { ...more, WORKFLOW_WEBHOOK_PORT: String(at) }),
+        });
+        expect(started.status).toBe(0);
         const record = read(recordOf(root));
+        expect(record.port).toBe(at);
         if (older)
-          for (const file of [recordOf(root), machineRecord(port)])
+          for (const file of [recordOf(root), machineRecord(at)])
             writeFileSync(file, JSON.stringify({ ...read(file), code: record.code - 1000 }));
         return record;
       };
-      /** `root`'s own new listener, once it stands in place of `first`: it answers on `at` alone. */
-      const replacedOn = async (root: string, first: { pid: number }, at: number) => {
+      /** `root`'s own new listener, once it stands in place of `first`: it answers on `at`, with none on the machine but it and those on `others`. */
+      const replacedOn = async (
+        root: string,
+        first: { pid: number },
+        at: number,
+        others: number[] = [],
+      ) => {
         await vi.waitFor(() => {
           expect(existsSync(recordOf(root))).toBe(true);
           // Until the new one listens, the record has no pid.
@@ -982,7 +996,7 @@ describe("a message between projects", () => {
         const records = readdirSync(process.env.WORKFLOW_DATA as string).filter((name) =>
           name.startsWith("listener."),
         );
-        expect(records).toEqual([`listener.${at}.json`]);
+        expect(records.sort()).toEqual([at, ...others].map((one) => `listener.${one}.json`).sort());
         const sent = await fetch(`http://127.0.0.1:${at}/hook`, {
           method: "POST",
           headers: signedHeaders(privateKey, { to: "Lessons" }),
@@ -1079,8 +1093,10 @@ describe("a message between projects", () => {
         expect(read(recordOf(lessons))).not.toHaveProperty("secretsFile");
       });
 
+      // Other machines hold the port of a listener for messages alone, so a
+      // live one that is replaced keeps it, whatever port the start is told.
       it.each(["the environment", "the private file"])(
-        "takes the port %s gives, whatever the older one's was",
+        "takes its own project's older listener's port, whatever port %s gives",
         async (where) => {
           const lessons = taking("Lessons");
           const first = up(lessons);
@@ -1092,9 +1108,100 @@ describe("a message between projects", () => {
               ? { WORKFLOW_WEBHOOK_PORT: String(told) }
               : { WORKFLOW_SECRETS_FILE: ".claude/private.env" };
           expect(startsAt(lessons, untold(lessons, more)).status).toBe(0);
-          await replacedOn(lessons, first, told);
+          await replacedOn(lessons, first, port);
         },
       );
+
+      it("takes another project's older listener's port, whatever port it is told", async () => {
+        const lessons = taking("Lessons");
+        const home = taking("Home");
+        const first = up(home);
+        const told = { WORKFLOW_WEBHOOK_PORT: String(await freePort()) };
+        expect(startsAt(lessons, untold(lessons, told)).status).toBe(0);
+        await replacedOn(lessons, first, port);
+        expect(() => process.kill(first.pid, 0)).toThrow();
+      });
+
+      it("takes the port it is told where a listener died and left its record", async () => {
+        const lessons = taking("Lessons");
+        const first = up(lessons, false);
+        process.kill(first.pid, "SIGKILL");
+        await vi.waitFor(() => expect(() => process.kill(first.pid, 0)).toThrow(), 5000);
+        const told = await freePort();
+        const more = { WORKFLOW_WEBHOOK_PORT: String(told) };
+        expect(startsAt(lessons, untold(lessons, more)).status).toBe(0);
+        await replacedOn(lessons, first, told);
+      });
+
+      const secret = { WORKFLOW_WEBHOOK_SECRET: "s3cret" };
+      /** A project with a GitHub webhook, where a start is given `secret`. */
+      const withGithub = (name: string) => {
+        const root = taking(name);
+        writeFileSync(
+          join(root, ".claude", "workflow.md"),
+          `---\nname: ${name}\nbranch: test\nland: pull-request\n---\n`,
+        );
+        return root;
+      };
+
+      it("replaces its own older listener beside another project's GitHub one", async () => {
+        const lessons = taking("Lessons");
+        const first = up(lessons);
+        const home = withGithub("Home");
+        const second = await freePort();
+        const github = up(home, false, { at: second, more: secret });
+        expect(github.github).toBe(true);
+        expect(startsAt(lessons, untold(lessons)).status).toBe(0);
+        await replacedOn(lessons, first, port, [second]);
+        expect(() => process.kill(first.pid, 0)).toThrow();
+        expect(() => process.kill(github.pid, 0)).not.toThrow();
+      });
+
+      describe.each(["plans webhook", "a chat's start"])("for GitHub's, by %s", (by) => {
+        const start = (root: string) =>
+          by === "plans webhook"
+            ? spawnSync("node", [join(here, "plan-queue.mjs"), "webhook"], {
+                encoding: "utf8",
+                env: untold(root, secret),
+              })
+            : startsAt(root, untold(root, secret));
+
+        it("takes the port of another project's listener for messages alone", async () => {
+          const first = up(taking("Lessons"), false);
+          const home = withGithub("Home");
+          start(home);
+          await replacedOn(home, first, port);
+          expect(read(machineRecord(port))).toMatchObject({ project: "Home", github: true });
+          expect(() => process.kill(first.pid, 0)).toThrow();
+          const body = "{}";
+          const signature = createHmac("sha256", "s3cret").update(body).digest("hex");
+          const ping = await fetch(`http://127.0.0.1:${port}/`, {
+            method: "POST",
+            headers: { "x-hub-signature-256": `sha256=${signature}`, "x-github-event": "ping" },
+            body,
+          });
+          expect(ping.status).toBe(202);
+        });
+
+        it("stops no other's where its own inbox cannot be made", async () => {
+          const first = up(taking("Lessons"), false);
+          const home = withGithub("Home");
+          writeFileSync(join(home, ".claude", "github-inbox"), "");
+          start(home);
+          expect(() => process.kill(first.pid, 0)).not.toThrow();
+          expect(existsSync(recordOf(home))).toBe(false);
+        });
+
+        it("takes the port its own record names, and leaves that listener alone", async () => {
+          const first = up(taking("Lessons"), false);
+          const home = withGithub("Home");
+          const own = await freePort();
+          writeFileSync(recordOf(home), JSON.stringify({ port: own }));
+          start(home);
+          await replacedOn(home, first, own, [port]);
+          expect(() => process.kill(first.pid, 0)).not.toThrow();
+        });
+      });
 
       // Listens on nothing: this machine's own listener may be on 8789.
       it.each(["alive", "dead"])("after --stop of one %s, takes 8789", async (state) => {

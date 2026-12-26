@@ -12,7 +12,12 @@ project there.
    domain to port 8789 of that machine, or of its container when the
    chats run in one; the port is another where the webhook's line in
    `plans` names another. A machine whose webhook has an address already
-   needs nothing: that address serves every project on it.
+   needs nothing: that address serves every project on it. The webhook
+   stays on its port through the plugin's updates, whichever project's
+   chat starts first. To move it, run `plans webhook --stop` in the
+   project whose listener it is, which the webhook's line in the other
+   projects' `plans` names, then `plans webhook` in the project whose
+   setting gives the new port.
 2. A new project needs no port and no address of its own. Its queue must
    have run once on its machine since the plugin's update of 25 December
    2026; the start of any chat of that project does it.

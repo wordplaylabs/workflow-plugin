@@ -1317,7 +1317,10 @@ from which `plans gh` mints the app's token, and its webhook's secret
 and port, `WORKFLOW_WEBHOOK_SECRET` and `WORKFLOW_WEBHOOK_PORT` (when
 neither the environment nor the private file below gives a port, that of
 the listener a new one replaces, else of the last one this checkout ran,
-else 8789; `plans webhook --stop` forgets the last one). The app has Issues, Pull requests and Actions read and
+else of another project's listener for messages alone on the machine,
+else 8789; a listener for messages alone that replaces another such,
+still running, keeps its port, whatever port either gives; `plans
+webhook --stop` forgets the last one of its checkout). The app has Issues, Pull requests and Actions read and
 write and is subscribed to the events the webhook reads: Issues, Issue
 comment, Pull request, Pull request review, Pull request review comment
 and Workflow run; without Actions and Workflow run no failed run reaches the

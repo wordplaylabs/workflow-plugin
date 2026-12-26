@@ -1718,7 +1718,19 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   in the same project, the private file its record names, since a
   start whose environment named neither had moved a project's
   listener to 8789, and no message reached the project for 45
-  minutes.
+  minutes. The port of a listener for messages alone is the machine's,
+  since other machines hold it: whichever project's start for messages
+  alone replaces a live one keeps its port, whatever port that project
+  is told, as nginx's old and new processes take requests side by side
+  while its executable is upgraded
+  (https://nginx.org/en/docs/control.html), and a GitHub listener told
+  no port, with no record of its own, takes it.
+  Before, a project told another port moved the listener when it was
+  the first to start after an update, and senders to the old port
+  reached nobody. A GitHub listener's port stays its own project's,
+  whose setting names the port its GitHub App's address leads to, so a
+  machine set to two ports keeps two listeners; `plans webhook --stop`,
+  then `plans webhook`, moves one on purpose.
 - `machine-approved-once` **A project takes the messages of every
   project on a machine whose key its private file lists under
   `machines`, and sends to them at that machine's address; a machine

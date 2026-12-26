@@ -14435,10 +14435,13 @@ function setWhere(names, env = process.env, project = proj().name) {
  * `secretsFile` is the private file's full path: the environment's, else the
  * one this checkout's last record names while it exists; "" with neither.
  * `env` is the environment to read secrets with, that file in it, never one a
- * program for another checkout is given. `port` is the environment's or that
- * file's, else that of the listener this start `stopped`, else the last
- * record's, else 8789, so an update of the plugin moves no listener off the
- * port its deliveries reach. `last` is that record.
+ * program for another checkout is given. `last` is that record.
+ *
+ * `port` is the port the start takes. For GitHub's: the one told, by the
+ * environment or that file, else that of the listener this start `stopped`,
+ * else the last record's, else `otherwise`. For messages `alone` the live
+ * listener stopped comes before the one told: other machines hold its port,
+ * so an update of the plugin moves it for no project's setting.
  */
 export function listenerUses(env = process.env, given = {}) {
   const last = readJson(files.webhook());
@@ -14451,7 +14454,12 @@ export function listenerUses(env = process.env, given = {}) {
     last,
     secretsFile,
     env: reading,
-    port: (stopped = null) => told || recordedPort(stopped) || recordedPort(last) || 8789,
+    port: (stopped = null, { alone = false, otherwise = 8789 } = {}) =>
+      (alone && recordedPort(stopped)) ||
+      told ||
+      recordedPort(stopped) ||
+      recordedPort(last) ||
+      otherwise,
   };
 }
 
@@ -14661,14 +14669,17 @@ async function machineListening() {
  * **The listener that makes a start needless**, or null once the way is free
  * for one (decisions.md#one-listener-a-machine): this checkout's own, unless
  * an older copy started it or it takes messages alone where GitHub's
- * deliveries are wanted now, when it is stopped; for messages `alone`, any
- * listener of the machine's but an older copy's for messages alone, stopped
- * too; for GitHub's, one of another project that takes
- * messages alone gives up the port. `{ by, port, replaced }`: that listener, and
- * with none the port a start takes, worked out by `uses` (`listenerUses`)
- * from the listener stopped here, `replaced`.
+ * deliveries are wanted now, when it is stopped; for messages `alone`, with
+ * none of its own stopped, any listener of the machine's but an older copy's
+ * for messages alone, stopped too; for GitHub's, one of another project that
+ * takes messages alone is stopped when it is on the port this start takes, or
+ * gives its port, wherever it is, to a start that has none
+ * (`listenerUses`). `{ by, port, replaced }`: that listener, and with none the
+ * port a start takes, worked out by `uses` from the listener stopped here,
+ * `replaced`. `replacing`: the start that spawned this listener stopped a
+ * live one for it, so no other on the machine makes it needless.
  */
-async function servedBy(alone, uses) {
+async function servedBy(alone, uses, replacing = false) {
   let replaced = null;
   const own = await webhookListening();
   if (own) {
@@ -14681,16 +14692,26 @@ async function servedBy(alone, uses) {
     keepForNextStart(own);
   }
   if (alone) {
-    const any = await machineListening();
-    // GitHub's is replaced by its own project's start alone, which has its secret.
-    if (any && !(any.github === false && (await replaceOlder(any)))) return { by: any };
-    replaced ||= any;
-    return { by: null, port: uses.port(replaced), replaced };
+    if (!replaced && !replacing) {
+      const any = await machineListening();
+      // GitHub's is replaced by its own project's start alone, which has its secret.
+      if (any && !(any.github === false && (await replaceOlder(any)))) return { by: any };
+      replaced = any;
+    }
+    return { by: null, port: uses.port(replaced, { alone }), replaced };
   }
+  // Made before another project's listener is stopped: a checkout where it cannot be made stops none.
+  mkdirSync(files.githubInbox(), { recursive: true });
+  const others = machineListeners().filter((one) => one.github === false && one.root !== root);
+  if (!uses.port(replaced, { otherwise: 0 }))
+    for (const other of others)
+      // One that does not stop still holds its port.
+      if ((await answering(other)) && (await stopListener(other)))
+        return { by: null, port: other.port, replaced: other };
   const port = uses.port(replaced);
-  const other = machineListeners().find((one) => one.port === port && one.github === false);
+  const other = others.find((one) => one.port === port);
   // Its port asked first: a pid taken since by another listener is not stopped.
-  if (other && other.root !== root) {
+  if (other) {
     if (await answering(other)) await stopListener(other);
     // A stale record is dropped, so the listener started next does not wait on it again.
     else rmSync(files.listener(port), { force: true });
@@ -14767,12 +14788,17 @@ function keepForNextStart({ port, secretsFile }) {
  * `uses` read by what the next start needs (`keepForNextStart`), its port
  * that of the listener `replaced` when there was one; its pid. The port and
  * the private file go to it as options, not in the environment, which its
- * children for other checkouts inherit.
+ * children for other checkouts inherit; `--replacing` tells it that one was
+ * stopped for it (`servedBy`).
  */
 function spawnListener({ last, secretsFile }, { port, replaced }, env) {
   dropWebhookRecord(last);
   keepForNextStart({ port: (replaced || last)?.port, secretsFile: last?.secretsFile });
-  const options = ["--port", String(port), ...(secretsFile ? ["--secrets-file", secretsFile] : [])];
+  const options = [
+    ...["--port", String(port)],
+    ...(secretsFile ? ["--secrets-file", secretsFile] : []),
+    ...(replaced ? ["--replacing"] : []),
+  ];
   return detached(
     process.execPath,
     [fileURLToPath(import.meta.url), "webhook", "--serve", ...options],
@@ -18212,8 +18238,9 @@ export function messagesLines(now = Date.now()) {
  * when none is alive on the machine; with neither that nor a secret, one line
  * and nothing runs. The listener asks GitHub what its app
  * has and, while the app is not sent an event the queue reads, reads what
- * is unsent itself every `every` milliseconds. `given` is the port and the
- * private file a start hands the listener (`spawnListener`).
+ * is unsent itself every `every` milliseconds. `given` is the port, the
+ * private file and `replacing`, as a start hands them to the listener
+ * (`spawnListener`).
  */
 export async function webhookCommand(
   args = [],
@@ -18239,7 +18266,7 @@ export async function webhookCommand(
   const alone = !hasGithubWebhook(uses.env) && takesMessages();
   if (!webhookSecret && !alone) return { said: noSecretWords(uses.env), status: 1 };
   const lineOf = (record) => (alone ? messagesWebhookLine() : webhookLine(record));
-  const { by, port, replaced } = await servedBy(alone, uses);
+  const { by, port, replaced } = await servedBy(alone, uses, given.replacing);
   if (by) return { said: lineOf(by), status: 0 };
   if (!args.includes("--serve")) {
     // The listener writes its own record once it listens, so only the starter
@@ -18261,7 +18288,6 @@ export async function webhookCommand(
     }
     return { said: lineOf(up), status: 0 };
   }
-  if (!alone) mkdirSync(files.githubInbox(), { recursive: true });
   const record = {
     pid: process.pid,
     port,
@@ -20459,18 +20485,19 @@ const COMMANDS = [
     word: "webhook",
     usage:
       "plans webhook [--stop]  listen for the app's webhook on this container, or stop listening",
-    // The last three are `spawnListener`'s.
+    // All but `stop` are `spawnListener`'s.
     options: {
       stop: { type: "boolean" },
       serve: { type: "boolean" },
       port: { type: "string" },
       "secrets-file": { type: "string" },
+      replacing: { type: "boolean" },
     },
-    run: ({ values: { port, "secrets-file": secretsFile, ...flags } }) =>
+    run: ({ values: { port, "secrets-file": secretsFile, replacing, ...flags } }) =>
       webhookCommand(
         Object.keys(flags).map((name) => `--${name}`),
         process.env,
-        { given: { port, secretsFile } },
+        { given: { port, secretsFile, replacing } },
       ),
   },
   {

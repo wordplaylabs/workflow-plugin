@@ -4424,6 +4424,32 @@ else if (args[0] === "-p") {
       },
     );
 
+    // Its port is the one its GitHub App's address leads to, which the setting names.
+    it(
+      "an older GitHub listener is replaced on the port the start is told",
+      { timeout: 30_000 },
+      async () => {
+        expect(plans("webhook").status).toBe(0);
+        const first = record();
+        writeFileSync(
+          join(dir, ".claude", "webhook.json"),
+          JSON.stringify({ ...first, code: first.code - 1000 }),
+        );
+        const told = await freePort();
+        const again = spawnSync("node", [join(here, "plan-queue.mjs"), "webhook"], {
+          encoding: "utf8",
+          env: { ...env(), WORKFLOW_WEBHOOK_PORT: String(told) },
+        });
+        try {
+          expect(again.stdout).toMatch(new RegExp(`^The webhook: listening on ${told} since `));
+          expect(record()).toMatchObject({ port: told, github: true });
+          expect(() => process.kill(first.pid, 0)).toThrow();
+        } finally {
+          expect(plans("webhook", "--stop").stdout.trim()).toBe("The webhook: stopped.");
+        }
+      },
+    );
+
     // The record names the private file, so an update of the plugin replaces a
     // GitHub listener by a GitHub listener (decisions.md#one-listener-a-machine).
     it.each(["alive", "dead"])(

@@ -2,12 +2,30 @@
 // ones, so each knows and stops a timer the other set. No log variable is set
 // here, as test/hooks/helpers.ts does, so timers are really started; each is
 // killed by its own test.
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { startTimer, stopTimer, timerRuns } from "../plugins/workflow/scripts/plan-queue.mjs";
+import {
+  dailyDue,
+  startTimer,
+  stopTimer,
+  timerRuns,
+} from "../plugins/workflow/scripts/plan-queue.mjs";
+
+/** The checkout's copy of the plugin, and its queue script. */
+const plugin = fileURLToPath(new URL("../plugins/workflow", import.meta.url));
+const script = join(plugin, "scripts", "plan-queue.mjs");
 
 const ID = "9a000000-0000-0000-0000-000000000000";
 const TEN_MINUTES = 600_000;
@@ -143,5 +161,211 @@ describe("the queue's timers", () => {
     expect(logged("WORKFLOW_WARM_LOG", ["warm"])).toBe(`warm ${ID} at ${at}\n`);
     expect(logged("WORKFLOW_CHECK_LOG", ["check"])).toBe(`check at ${at}\n`);
     expect(logged("WORKFLOW_PROMPTS_LOG", ["prompts"])).toBe(`prompts at ${at}\n`);
+  });
+});
+
+/**
+ * An installed copy: a folder whose `scripts/plan-queue.mjs` is `code` (one that
+ * only waits by default), and an install record naming it.
+ */
+const installed = (code = `setTimeout(() => {}, ${TEN_MINUTES});\n`) => {
+  const copy = mkdtempSync(join(tmpdir(), "installed-copy-"));
+  mkdirSync(join(copy, "scripts"));
+  writeFileSync(join(copy, "scripts", "plan-queue.mjs"), code);
+  return { copy, record: record(copy) };
+};
+/** An install record naming `copy` for the plugin, as Claude Code writes one. */
+const record = (copy: string) => {
+  const path = join(mkdtempSync(join(tmpdir(), "record-")), "installed_plugins.json");
+  writeFileSync(
+    path,
+    JSON.stringify({ version: 2, plugins: { "workflow@workflow": [{ installPath: copy }] } }),
+  );
+  return path;
+};
+/** A project of the workflow's, `front` its project file's frontmatter. */
+const project = (front = "") => {
+  const dir = mkdtempSync(join(tmpdir(), "timers-project-"));
+  mkdirSync(join(dir, ".claude"));
+  writeFileSync(
+    join(dir, ".claude", "workflow.md"),
+    `---\nname: Runs\nbranch: test\n${front}---\n`,
+  );
+  return dir;
+};
+const state = (dir: string, name: string) => join(dir, ".claude", name);
+const readState = (dir: string, name: string) => JSON.parse(readFileSync(state(dir, name), "utf8"));
+/** The queue's script of `from` run in `dir` until it exits, `record` its install record. */
+const run = (from: string, dir: string, args: string[], installRecord: string) =>
+  new Promise<number>((resolve, reject) => {
+    const child = spawn("node", [from, ...args], {
+      stdio: "ignore",
+      env: {
+        ...process.env,
+        WORKFLOW_ROOT: dir,
+        CLAUDE_PROJECT_DIR: dir,
+        WORKFLOW_INSTALL_RECORD: installRecord,
+      },
+    });
+    pids.push(child.pid!);
+    const timer = setTimeout(() => reject(new Error(`${args.join(" ")} did not end`)), 60_000);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      resolve(child.pid!);
+    });
+  });
+/** `plans` in `dir`, by the checkout's copy. */
+const plans = (dir: string, installRecord: string) =>
+  spawnSync("node", [script], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: {
+      ...process.env,
+      WORKFLOW_ROOT: dir,
+      CLAUDE_PROJECT_DIR: dir,
+      WORKFLOW_INSTALL_RECORD: installRecord,
+    },
+  });
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+describe("a timer runs the installed copy", () => {
+  it("(a) When the install record names another copy than the one running, then each of the eight timers is started from the copy the record names", async () => {
+    const { copy, record: path } = installed();
+    const before = process.env.WORKFLOW_INSTALL_RECORD;
+    process.env.WORKFLOW_INSTALL_RECORD = path;
+    try {
+      const at = Date.now() + TEN_MINUTES;
+      for (const { word, rest } of TIMERS) {
+        const pid = startTimer(word, at, rest);
+        pids.push(pid!);
+        await shown(pid!);
+        expect(commandLine(pid!), word).toContain(
+          `${join(copy, "scripts", "plan-queue.mjs")} ${[word, "--timer", at, ...rest].join(" ")}`,
+        );
+      }
+    } finally {
+      process.env.WORKFLOW_INSTALL_RECORD = before;
+    }
+  });
+
+  it("(b) When a daily timer wakes in a copy the install record does not name, then the daily record's next timer runs the installed copy's script", async () => {
+    const older = join(mkdtempSync(join(tmpdir(), "older-plugin-")), "workflow");
+    cpSync(plugin, older, { recursive: true });
+    const dir = project("daily: /file-reports\n");
+    const now = Date.now();
+    await run(
+      join(older, "scripts", "plan-queue.mjs"),
+      dir,
+      ["daily", "--timer", String(now)],
+      record(plugin),
+    );
+    // The stand-in claude fails, so the give ends in a retry, armed by the installed copy.
+    const { timer } = readState(dir, "assistant.daily.json");
+    expect(timer.pid).toBeGreaterThan(0);
+    pids.push(timer.pid);
+    await shown(timer.pid);
+    expect(commandLine(timer.pid)).toContain(`${script} daily --timer ${timer.at}`);
+  });
+
+  it("(c) When a timer wakes in a copy the install record does not name, then the installed copy does its work in the same process, and the copy that woke does none", async () => {
+    const out = join(mkdtempSync(join(tmpdir(), "worked-")), "worked.json");
+    const { record: path } = installed(
+      `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(out)}, JSON.stringify({ pid: process.pid, args: process.argv.slice(2) }));\n`,
+    );
+    const dir = project();
+    const at = Date.now();
+    writeFileSync(state(dir, "assistant.check.json"), JSON.stringify({ at }));
+    const pid = await run(script, dir, ["check", "--timer", String(at)], path);
+    expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({
+      pid,
+      args: ["check", "--timer", String(at)],
+    });
+    // The checkout's queue check removes this record first: still there, it did nothing.
+    expect(readState(dir, "assistant.check.json")).toEqual({ at });
+  });
+
+  it("(d) When the installed copy cannot be loaded, then the timer that woke does its own work", async () => {
+    const { record: path } = installed(`throw new Error("a broken copy");\n`);
+    const dir = project();
+    const at = Date.now();
+    writeFileSync(state(dir, "assistant.check.json"), JSON.stringify({ at }));
+    await run(script, dir, ["check", "--timer", String(at)], path);
+    expect(existsSync(state(dir, "assistant.check.json"))).toBe(false);
+    // One that loads but refuses the word, as an older copy refuses one it lacks.
+    const refusing = installed(`process.exitCode = 2;\n`);
+    const later = Date.now();
+    writeFileSync(state(dir, "assistant.check.json"), JSON.stringify({ at: later }));
+    await run(script, dir, ["check", "--timer", String(later)], refusing.record);
+    expect(existsSync(state(dir, "assistant.check.json"))).toBe(false);
+  });
+
+  it("(e) When a daily timer sleeps in a copy the install record does not name, then the next plans stops it and starts one from the installed copy, for the same time, and the daily record names the new one", async () => {
+    const { copy, record: path } = installed();
+    // Given now, at a time of day three hours on, so the time armDaily wants
+    // next is hours away whatever the clock says.
+    const hour = (new Date().getHours() + 3) % 24;
+    const dir = project(`daily:\n  prompt: /file-reports\n  at: "${hour}:00"\n`);
+    const given = Date.now();
+    const at = dailyDue({ now: Date.now(), given, minutes: hour * 60 }).next;
+    const older = await olderTimer("daily", at, []);
+    const ended = gone(older);
+    writeFileSync(
+      state(dir, "assistant.daily.json"),
+      JSON.stringify({
+        given: { at: given, to: "Runs Assistant", how: "sent" },
+        timer: { pid: older.pid, at },
+      }),
+    );
+    plans(dir, path);
+    expect(await ended).toBe("SIGTERM");
+    const { timer } = readState(dir, "assistant.daily.json");
+    pids.push(timer.pid);
+    expect(timer.at).toBe(at);
+    expect(timer.pid).not.toBe(older.pid);
+    await shown(timer.pid);
+    expect(commandLine(timer.pid)).toContain(
+      `${join(copy, "scripts", "plan-queue.mjs")} daily --timer ${at}`,
+    );
+  });
+
+  it("(f) A timer due within a minute, a timer of the installed copy, and any timer while no install record names the plugin are left running", async () => {
+    const { copy, record: path } = installed();
+    const dir = project();
+    const soon = Date.now() + 30_000;
+    const later = Date.now() + TEN_MINUTES;
+    const due = await olderTimer("check", soon, []);
+    const own = spawn(
+      "node",
+      [join(copy, "scripts", "plan-queue.mjs"), "prompts", "--timer", String(later)],
+      {
+        stdio: "ignore",
+      },
+    );
+    pids.push(own.pid!);
+    await shown(own.pid!);
+    const left = await olderTimer("send", later, []);
+    const records = {
+      "assistant.check.json": { pid: due.pid, at: soon },
+      "prompts.look.json": { pid: own.pid, at: later },
+      "outbox-timer.json": { pid: left.pid, at: later },
+    };
+    for (const [name, value] of Object.entries(records))
+      writeFileSync(state(dir, name), JSON.stringify(value));
+    // The send timer is one of another copy, due in ten minutes: only the missing record leaves it.
+    plans(dir, join(tmpdir(), "no-record", "installed_plugins.json"));
+    expect(readState(dir, "outbox-timer.json")).toEqual(records["outbox-timer.json"]);
+    const { "outbox-timer.json": _send, ...named } = records;
+    rmSync(state(dir, "outbox-timer.json"));
+    plans(dir, path);
+    for (const [name, value] of Object.entries(named))
+      expect(readState(dir, name), name).toEqual(value);
+    for (const pid of [due.pid!, own.pid!, left.pid!]) expect(alive(pid), String(pid)).toBe(true);
   });
 });

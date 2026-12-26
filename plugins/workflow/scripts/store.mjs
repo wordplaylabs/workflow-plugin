@@ -1,6 +1,7 @@
 // **Where the plugin keeps its files, and how a script reads, writes and
-// locks one** (decisions.md#one-lock-one-update): the data directory, a JSON
-// file read or written whole, and the guard, a file a script creates beside a
+// locks one** (decisions.md#one-lock-one-update): the data directory, the copy
+// of the plugin Claude Code's install record names, a JSON file read or
+// written whole, and the guard, a file a script creates beside a
 // state file to lock it. Older copies of the plugin run beside this one and
 // read the same files, so no name, content or stale rule of a file changes
 // here without a plan saying how both versions live with it.
@@ -35,11 +36,37 @@ const GUARD_STALE = 10_000;
  */
 export function data(env = process.env, scriptDir = here) {
   if (env.WORKFLOW_DATA) return env.WORKFLOW_DATA;
-  const cached = /^(.*)[\\/]cache[\\/]([^\\/]+)[\\/]([^\\/]+)[\\/][^\\/]+[\\/]scripts$/.exec(
-    scriptDir,
-  );
+  const cached = CACHED.exec(scriptDir);
   if (cached) return join(cached[1], "data", `${cached[3]}-${cached[2]}`);
   return join(homedir(), ".claude", "plugins", "data", "workflow-workflow");
+}
+
+/** A scripts folder in the cache: `<plugins>`, `<marketplace>` and `<plugin>`. */
+const CACHED = /^(.*)[\\/]cache[\\/]([^\\/]+)[\\/]([^\\/]+)[\\/][^\\/]+[\\/]scripts$/;
+
+/**
+ * **The installed copy** (decisions.md#timer-runs-installed): the
+ * `installPath` Claude Code's install record gives this plugin, read as the
+ * terminal's `plans` reads it (`(json.plugins || json)[key]`, the first entry
+ * of a list), or null with no record, no entry or no path. From the cache the
+ * record is `<plugins>/installed_plugins.json` and the key
+ * `<plugin>@<marketplace>`; from anywhere else, a checkout say, the home
+ * folder's record and `workflow@workflow`. `WORKFLOW_INSTALL_RECORD`, the
+ * record's path, for the tests.
+ */
+export function installedCopy(env = process.env, scriptDir = here) {
+  const cached = CACHED.exec(scriptDir);
+  const record =
+    env.WORKFLOW_INSTALL_RECORD ||
+    (cached
+      ? join(cached[1], "installed_plugins.json")
+      : join(homedir(), ".claude", "plugins", "installed_plugins.json"));
+  const json = readJson(record);
+  if (!json || typeof json !== "object") return null;
+  const entries = json.plugins || json;
+  let entry = entries[cached ? `${cached[3]}@${cached[2]}` : "workflow@workflow"];
+  if (Array.isArray(entry)) entry = entry[0];
+  return typeof entry?.installPath === "string" && entry.installPath ? entry.installPath : null;
 }
 
 /** A file's JSON, or null. */

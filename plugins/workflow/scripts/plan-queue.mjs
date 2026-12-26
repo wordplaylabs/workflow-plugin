@@ -81,7 +81,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { connect } from "node:net";
 import { availableParallelism, constants, homedir, loadavg, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { agentsChoice, catalogueFiles, paragraphs, untiered } from "./catalogue.mjs";
 import { locations } from "./catalogue-context.mjs";
@@ -177,7 +177,16 @@ import { freshFlags, nextReview, reviewDue, tokensOf, tokensWords } from "./toke
 import { asksResult, reviewsOf, reviewsWords } from "./reviews.mjs";
 import { CAUSES, followsOf, recordBuilds, worthWords } from "./worth.mjs";
 import { keepPool, numbersWords, poolDir, poolFile, poolOf, poolPath, readPool } from "./pool.mjs";
-import { data, lock, pidAlive, readJson, sleep, update, writeJson } from "./store.mjs";
+import {
+  data,
+  installedCopy,
+  lock,
+  pidAlive,
+  readJson,
+  sleep,
+  update,
+  writeJson,
+} from "./store.mjs";
 
 export { data, machine, owner };
 
@@ -5467,8 +5476,11 @@ function commandOf(pid) {
  * plugin run beside this one and know a timer by `plan-queue.mjs <word>
  * --timer ` in its command line, so its command line never changes. Each
  * function that sets one writes its pid and time in a record of its own, and
- * has its own rule for leaving a running one alone. This is the pattern a
- * timer's command line matches, with `id` one session's.
+ * has its own rule for leaving a running one alone. **A timer runs the
+ * installed copy** (decisions.md#timer-runs-installed): its script is the one
+ * the install record names, whichever copy starts it, so the pattern names no
+ * folder. This is the pattern a timer's command line matches, with `id` one
+ * session's.
  */
 function timerPattern(word, id = "") {
   const session = id ? `.*${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}` : "";
@@ -5491,14 +5503,39 @@ function timerLog(word) {
   return WORKFLOW_STOP_LOG || null;
 }
 
-/** Starts a timer, `rest` the words after its time: its pid, or null in the tests (`timerLog`). */
+/**
+ * The installed copy's `plan-queue.mjs` (`installedCopy`), read afresh at each
+ * call as the terminal's `plans` reads it; null with no record naming the
+ * plugin, or a copy without the file.
+ */
+function installedScript() {
+  const copy = installedCopy();
+  if (!copy) return null;
+  const script = join(copy, "scripts", "plan-queue.mjs");
+  return existsSync(script) ? script : null;
+}
+
+/** Whether two paths are one file: resolved, or as written when one cannot be. */
+function sameFile(one, other) {
+  try {
+    return realpathSync(one) === realpathSync(other);
+  } catch {
+    return one === other;
+  }
+}
+
+/**
+ * Starts a timer, `rest` the words after its time: its pid, or null in the
+ * tests (`timerLog`). Its script is the installed copy's, or this copy's with
+ * none (decisions.md#timer-runs-installed).
+ */
 export function startTimer(word, at, rest = []) {
   const log = timerLog(word);
   if (log) appendFileSync(log, `${[word, ...rest].join(" ")} at ${at}\n`);
   if (log !== null) return null;
   return detached(
     process.execPath,
-    [join(here, "plan-queue.mjs"), word, "--timer", String(at), ...rest],
+    [installedScript() || join(here, "plan-queue.mjs"), word, "--timer", String(at), ...rest],
     // The timer runs as the command, so its root is said: this project's.
     { ...process.env, WORKFLOW_ROOT: root },
   );
@@ -5526,6 +5563,59 @@ export function timerRuns(word, record, id = "") {
   if (!record || record.pid === process.pid) return false;
   if (!record.pid) return timerLog(word) !== null;
   return timerPattern(word, id).test(commandOf(record.pid));
+}
+
+/**
+ * Whether the timer of `record`, `{ pid }`, is alive in another process and
+ * runs another copy than the installed one, by its command line
+ * (decisions.md#timer-runs-installed). False with no pid, as in the tests' log
+ * mode, and with no installed copy; `script`, the installed script when the
+ * caller has read it already.
+ */
+function timerStale(word, record, id = "", script = installedScript()) {
+  const pid = record?.pid;
+  if (!pid || pid === process.pid || !pidAlive(pid)) return false;
+  const line = commandOf(pid);
+  if (!script || !timerPattern(word, id).test(line)) return false;
+  let real = script;
+  try {
+    real = realpathSync(script);
+  } catch {
+    // Compared as written.
+  }
+  return ![script, real].some((path) => line.includes(`${path} ${word} --timer `));
+}
+
+/** Set once this process has passed its timer's work to the installed copy (`fireInstalled`). */
+const PASSED = Symbol.for("workflow.timer.passed");
+
+/**
+ * **A timer that wakes in another copy has the installed one do its work**
+ * (decisions.md#timer-runs-installed), in this process, so the pid its record
+ * names stays true: the installed script is imported, and its last line runs
+ * its own `main` on this process's arguments, the timer's, which finds `at`
+ * past and fires at once. `own()`, this copy's work, runs instead with no
+ * installed copy, when it is this file, when this process has passed its
+ * work on already (a mark in the process, never a variable its children
+ * inherit), when the import fails, and when the installed copy refuses the
+ * timer's word, as an older one does a word it lacks: every copy's `refuse`
+ * sets exit code 2 as its `main` runs, before the import resolves.
+ */
+function fireInstalled(own) {
+  const script = installedScript();
+  if (!script || globalThis[PASSED] || sameFile(script, fileURLToPath(import.meta.url)))
+    return own();
+  globalThis[PASSED] = true;
+  const before = process.exitCode;
+  import(pathToFileURL(script).href).then(
+    () => {
+      if (process.exitCode !== 2 || before === 2) return;
+      process.exitCode = before;
+      fireAt(0, own);
+    },
+    () => fireAt(0, own),
+  );
+  return undefined;
 }
 
 /**
@@ -6753,6 +6843,7 @@ export function start(paths, options = {}) {
   // **The listener is armed with a start** (decisions.md#github-webhook), and
   // the daily prompt's timer (decisions.md#daily-prompt).
   if (!options.dry) {
+    renewTimersSafely();
     armWebhook().catch(() => {});
     if (!options.daily) armDailySafely();
     armReportsSafely();
@@ -13469,6 +13560,9 @@ function hook(mode, input) {
   // **The compact form has no queue**: the maker is one chat, and the queue's
   // hooks do nothing (the catalogue's hooks run in both forms).
   if (proj().form === "compact") return;
+  // **A timer sleeping in another copy is started again**
+  // (decisions.md#timer-runs-installed), at a chat's start and at each stop.
+  if (mode === "session" || mode === "stop") renewTimersSafely();
   // **The session's start arms the webhook's listener**
   // (decisions.md#github-webhook).
   if (mode === "session") {
@@ -19705,7 +19799,9 @@ function listCommand({ values }) {
   const live = liveSessions({ reuse: true });
   if (liveAll && !liveSaved) sweepTemp({ live: liveIds(liveAll) });
   // **`plans` arms the daily prompt's timer** (decisions.md#daily-prompt),
-  // before its line says when.
+  // before its line says when, once a timer of another copy is replaced
+  // (decisions.md#timer-runs-installed).
+  renewTimersSafely();
   armDailySafely();
   armReportsSafely();
   armSendSafely();
@@ -20139,29 +20235,115 @@ function resumeCommand() {
   for (const kind of QUEUE_KINDS) {
     const deferred = readJson(files.deferred(kind));
     if (!deferred) continue;
-    // The leases' one timer, at the earliest of their own times.
-    if (kind === "handed") {
-      writeLeases(deferred.leases || {});
-      armed.push(deferredWords(readJson(files.deferred(kind)) || deferred));
-      continue;
-    }
-    // A timer at the later of its time and a minute from now.
-    defer(
-      deferred.until,
-      deferred.why,
-      deferred.paths || [],
-      deferred.replace || "",
-      agentOfDeferral(kind),
-      kind,
-      deferred.retired || "",
-      deferred.said || "",
-      deferred,
-    );
+    rearmDeferral(kind, deferred);
     armed.push(deferredWords(readJson(files.deferred(kind)) || deferred));
   }
   armDailySafely();
   armReportsSafely();
   return `The queue is running again.${armed.length ? ` Re-armed: ${armed.join("; ")}.` : ""}`;
+}
+
+/**
+ * A deferral's timer stopped and started again at its kept time: the leases'
+ * one timer at the earliest of their own times, any other at the later of its
+ * time and a minute from now.
+ */
+function rearmDeferral(kind, deferred) {
+  if (kind === "handed") {
+    writeLeases(deferred.leases || {});
+    return;
+  }
+  defer(
+    deferred.until,
+    deferred.why,
+    deferred.paths || [],
+    deferred.replace || "",
+    agentOfDeferral(kind),
+    kind,
+    deferred.retired || "",
+    deferred.said || "",
+    deferred,
+  );
+}
+
+/**
+ * **A timer sleeping in another copy is started again**
+ * (decisions.md#timer-runs-installed): each timer of the table below that
+ * `timerStale` finds is stopped and started from the installed copy for the
+ * time its record holds, under the record's guard, which reads it again.
+ * Nothing with no installed copy, since a copy that cannot read the record
+ * must not take another's timers for its own; nothing with no project file or
+ * in the compact form. Left: a timer due within a minute, which may be firing
+ * (a send cut off is made twice); the run giving the daily prompt or looking
+ * for reports at this moment; and the session's `end` and `warm`, which sleep
+ * an hour at most and are started again at each stop.
+ */
+function renewTimers(now = Date.now()) {
+  const script = installedScript();
+  if (!script) return;
+  projectRead = null;
+  if (!proj().found || proj().form === "compact") return;
+  const later = (at) => Number(at) - now > MINUTE;
+  for (const [word, read, patch, busy] of [
+    ["daily", readDaily, patchDaily, "giving"],
+    ["reports", readReports, patchReports, "looking"],
+  ]) {
+    const stands = ({ timer, [busy]: running }) =>
+      !timer || timer.pid === running || !later(timer.at) || !timerStale(word, timer, "", script);
+    if (stands(read())) continue;
+    replaceTimer({
+      word,
+      patch,
+      stands,
+      start: ({ timer }) => ({ pid: startTimer(word, timer.at), at: timer.at }),
+    });
+  }
+  for (const [word, file] of [
+    ["check", files.assistantCheck()],
+    ["prompts", files.promptsLook()],
+    ["send", files.outboxTimer()],
+  ]) {
+    const stale = (record) =>
+      Boolean(record?.at) && later(record.at) && timerStale(word, record, "", script);
+    if (!stale(readJson(file))) continue;
+    // A new timer whose record cannot be written is killed, as `replaceTimer` does.
+    let pid = null;
+    try {
+      update(file, (record) => {
+        if (!stale(record)) return undefined;
+        stopTimer(word, record.pid);
+        pid = startTimer(word, record.at);
+        return { ...record, pid };
+      });
+    } catch (error) {
+      if (pid) stopTimer(word, pid);
+      throw error;
+    }
+  }
+  // A deferral under the lease table's guard, read again, so a lease written
+  // meanwhile is kept; a guard held elsewhere leaves it to the next run.
+  for (const kind of QUEUE_KINDS) {
+    const stale = (deferred) =>
+      Boolean(deferred) && later(deferred.until) && timerStale("start", deferred, "", script);
+    if (!stale(readJson(files.deferred(kind)))) continue;
+    const release = lock(`${files.deferred(kind)}.guard`, { wait: 0 });
+    if (!release) continue;
+    try {
+      const deferred = readJson(files.deferred(kind));
+      if (stale(deferred)) rearmDeferral(kind, deferred);
+    } finally {
+      release();
+    }
+  }
+}
+
+/** `renewTimers`, whose failure stops nothing: the next run renews. */
+function renewTimersSafely() {
+  try {
+    renewTimers();
+  } catch {
+    // A record that cannot be read or written.
+  }
 }
 
 /** The options of `plans start`, typed or on a deferred start's command line. */
@@ -20577,7 +20759,7 @@ export function main(args = process.argv.slice(2), input) {
   if (!row) return refuse(`unknown command "${word}"`);
   if (row.fire && rest[0] === "--timer") {
     const at = Number(rest[1]);
-    return fireAt(at, () => row.fire(rest.slice(2), at));
+    return fireAt(at, () => fireInstalled(() => row.fire(rest.slice(2), at)));
   }
   if (!row.run) return refuse("warm is the keep-warm timer's: warm --timer <at> <session id>");
   const read = row.options ? readOptions(row.options, rest) : rest;

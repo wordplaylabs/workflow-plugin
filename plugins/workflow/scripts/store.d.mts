@@ -1,4 +1,8 @@
 export function data(env?: Record<string, string | undefined>, scriptDir?: string): string;
+export function installedCopy(
+  env?: Record<string, string | undefined>,
+  scriptDir?: string,
+): string | null;
 export function readJson<T = unknown>(path: string): T | null;
 export function writeJson(path: string, value: unknown, options?: { mode?: number }): void;
 export function pidAlive(pid?: number | null): boolean;

@@ -1217,6 +1217,17 @@ ask whether it runs and stop it. The text `plans help` prints is made
 from the table's rows.
 (decisions.md#one-timer-one-table)
 
+**A timer runs the installed copy of the plugin.** The installed
+copy is the folder Claude Code's install record
+(`~/.claude/plugins/installed_plugins.json`) names for the plugin at
+that moment. Every timer is started with its script. One whose wait
+ends in another copy has the installed one do its work in the
+timer's own process. One still waiting in another copy at a chat's
+start or stop, at `plans` or at `plans start` is stopped and started
+again for the time it was set for. With no record naming the
+plugin, a timer runs the copy that started it.
+(decisions.md#timer-runs-installed)
+
 **The reports that read the chat logs share `scripts/chat-logs.mjs`.** A
 chat log is the file in which Claude Code keeps one chat. The commands
 `plans cost`, `plans times`, `plans tokens`, `plans worth` and `plans

@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { lock, update } from "../plugins/workflow/scripts/store.mjs";
+import { installedCopy, lock, update } from "../plugins/workflow/scripts/store.mjs";
 
 /**
  * **One lock and one guarded update** (`store.mjs`,
@@ -199,5 +199,52 @@ describe("the daily prompt's state file", () => {
     expect(ran).toEqual({ code: 0, out: "false\n" });
     expect(text(file)).toBe('{"given":1}');
     expect(text(`${file}.guard`)).toBe(String(process.pid));
+  });
+});
+
+describe("the installed copy", () => {
+  /** An install record at `path`, written as Claude Code writes one. */
+  const record = (path: string, plugins: unknown) => {
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, JSON.stringify({ version: 2, plugins }));
+    return path;
+  };
+  const elsewhere = "/opt/checkout/plugins/workflow/scripts";
+
+  it("When a copy runs from the cache, then the record beside the cache names it by plugin and marketplace", () => {
+    const plugins = join(dir, "plugins");
+    record(join(plugins, "installed_plugins.json"), {
+      "workflow@workflow": [{ installPath: "/not/this/one" }],
+      "workflow@market": [{ installPath: "/the/installed/copy" }],
+    });
+    const scripts = join(plugins, "cache", "market", "workflow", "1.2.3", "scripts");
+    expect(installedCopy({}, scripts)).toBe("/the/installed/copy");
+  });
+
+  it("When the variable names a record, then a copy outside the cache reads it by workflow@workflow", () => {
+    const path = join(dir, "record.json");
+    writeFileSync(path, JSON.stringify({ "workflow@workflow": { installPath: "/copy" } }));
+    expect(installedCopy({ WORKFLOW_INSTALL_RECORD: path }, elsewhere)).toBe("/copy");
+  });
+
+  it("When the entry is a list, then its first is the installed copy", () => {
+    const path = record(join(dir, "record.json"), {
+      "workflow@workflow": [{ installPath: "/first" }, { installPath: "/second" }],
+    });
+    expect(installedCopy({ WORKFLOW_INSTALL_RECORD: path }, elsewhere)).toBe("/first");
+  });
+
+  it("When the record is missing or not JSON, then there is no installed copy", () => {
+    const path = join(dir, "record.json");
+    expect(installedCopy({ WORKFLOW_INSTALL_RECORD: path }, elsewhere)).toBeNull();
+    writeFileSync(path, "{ not json");
+    expect(installedCopy({ WORKFLOW_INSTALL_RECORD: path }, elsewhere)).toBeNull();
+  });
+
+  it("When no entry names the plugin, or its entry has no path, then there is no installed copy", () => {
+    const path = record(join(dir, "record.json"), { "other@workflow": [{ installPath: "/x" }] });
+    expect(installedCopy({ WORKFLOW_INSTALL_RECORD: path }, elsewhere)).toBeNull();
+    record(path, { "workflow@workflow": [{ scope: "user" }] });
+    expect(installedCopy({ WORKFLOW_INSTALL_RECORD: path }, elsewhere)).toBeNull();
   });
 });

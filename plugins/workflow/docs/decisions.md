@@ -2510,6 +2510,25 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   on; the refusal of an unknown one keeps the queue's own words. Taken
   out as unused: `plans full`, and the answer to the scheduled prompt
   that assistant chats set themselves until 10 December.
+- `timer-runs-installed` **A timer does its work with the copy of
+  the plugin the install record names at that moment, and one
+  sleeping in another copy is replaced.** (Javi, 26 December) A
+  daily timer set on 17 December gave each day's prompt and started
+  the next day's timer from its own copy through every update since,
+  and newer copies, finding it running, started none: a chat that
+  should have opened in Paseo opened through Remote Control. A timer
+  is started from the installed copy, read at each start as the
+  `plans` wrapper reads it at each call (`plans-in-the-terminal`).
+  One that wakes in another copy loads the installed one into its
+  own process, since its record and the queue's checks know it by
+  its pid. One found sleeping in another copy is stopped and started
+  again for the same time, as Bazel's client stops a server of
+  another version (https://bazel.build/run/client-server); Gradle
+  leaves a daemon of another version to end when idle, which a
+  timer that starts its own successor never is. One due within a
+  minute is left to fire, and a session's own timers, which sleep an
+  hour at most. A copy loaded from a folder follows the record too;
+  with no record, a timer runs the copy that started it.
 - `rule-told-once` **A step's whole text is in one file, the one the
   agent that takes it reads; the handbook gives each rule once, in a
   few lines, and names that file; what a script does with no agent

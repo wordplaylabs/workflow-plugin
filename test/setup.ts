@@ -77,6 +77,10 @@ if (dir) {
     process.env[key] = join(own, name);
     mkdirSync(process.env[key], { recursive: true });
   }
+  // No timer a test starts runs the plugin this machine has installed: the
+  // install record is a file that is not there, and a test that wants one
+  // writes its own.
+  process.env.WORKFLOW_INSTALL_RECORD = join(own, "installed_plugins.json");
   const standIn = join(dir, "stand-in");
   const claude = join(standIn, "claude");
   mkdirSync(standIn, { recursive: true });

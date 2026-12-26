@@ -10,9 +10,10 @@ You review one plan's diff in a project, with eyes that did not write it.
 The executor gives you the plan's path and the commit the plan started
 from, `<start>`; read the diff with `git diff <start>...HEAD` and the plan
 whole: the commits before it on the branch are other plans', already
-reviewed. Given several plans, each with its commit, they are a group:
-read each plan whole and its commit alone (`git show <commit>`), check
-each commit against its own plan, and name the plan with each gap.
+reviewed. Given several plans, each with the commit that holds its
+work, they are a group: read each plan whole and that commit alone (`git
+show <commit>`), check it against its own plan, and say which plan each
+gap you report is in.
 You change nothing: no edit, no commit, no test run. Write every command
 in plain `sh`: Claude Code stops to ask a person about zsh's own forms
 (`${(f)x}`), and nobody answers.

@@ -14429,8 +14429,35 @@ function setWhere(names, env = process.env, project = proj().name) {
   return `set ${names} in ~/.config/workflow/${file}.env on the host, then rebuild the container.`;
 }
 
-/** The port the listener takes: `WORKFLOW_WEBHOOK_PORT`, else 8789. */
-const webhookPort = (env = process.env) => Number(secret("WORKFLOW_WEBHOOK_PORT", env)) || 8789;
+/**
+ * **What a start of the listener uses** (decisions.md#one-listener-a-machine):
+ * `given`, the options a start hands the listener it spawns, first.
+ * `secretsFile` is the private file's full path: the environment's, else the
+ * one this checkout's last record names while it exists; "" with neither.
+ * `env` is the environment to read secrets with, that file in it, never one a
+ * program for another checkout is given. `port` is the environment's or that
+ * file's, else that of the listener this start `stopped`, else the last
+ * record's, else 8789, so an update of the plugin moves no listener off the
+ * port its deliveries reach. `last` is that record.
+ */
+export function listenerUses(env = process.env, given = {}) {
+  const last = readJson(files.webhook());
+  const named = given.secretsFile || env.WORKFLOW_SECRETS_FILE;
+  const kept = last?.secretsFile;
+  const secretsFile = named ? resolve(root, named) : kept && existsSync(kept) ? kept : "";
+  const reading = secretsFile ? { ...env, WORKFLOW_SECRETS_FILE: secretsFile } : env;
+  const told = Number(given.port) || Number(secret("WORKFLOW_WEBHOOK_PORT", reading));
+  return {
+    last,
+    secretsFile,
+    env: reading,
+    port: (stopped = null) => told || recordedPort(stopped) || recordedPort(last) || 8789,
+  };
+}
+
+/** The port a listener's record gives, 0 when it is none a socket can take, as in one edited by hand. */
+const recordedPort = (record) =>
+  Number.isInteger(record?.port) && record.port > 0 && record.port < 65536 ? record.port : 0;
 
 /**
  * Whether the project file turns issues on: its `## Issues` heading, read
@@ -14637,23 +14664,30 @@ async function machineListening() {
  * deliveries are wanted now, when it is stopped; for messages `alone`, any
  * listener of the machine's but an older copy's for messages alone, stopped
  * too; for GitHub's, one of another project that takes
- * messages alone gives up the port.
+ * messages alone gives up the port. `{ by, port, replaced }`: that listener, and
+ * with none the port a start takes, worked out by `uses` (`listenerUses`)
+ * from the listener stopped here, `replaced`.
  */
-async function servedBy(alone, env) {
+async function servedBy(alone, uses) {
+  let replaced = null;
   const own = await webhookListening();
   if (own) {
     // A start with no secret in reach never stops the listener GitHub reaches.
-    if (alone && own.github !== false) return own;
+    if (alone && own.github !== false) return { by: own };
     const stopped =
       (await replaceOlder(own)) || (!alone && own.github === false && (await stopListener(own)));
-    if (!stopped) return own;
+    if (!stopped) return { by: own };
+    replaced = own;
+    keepForNextStart(own);
   }
   if (alone) {
     const any = await machineListening();
     // GitHub's is replaced by its own project's start alone, which has its secret.
-    return any?.github === false && (await replaceOlder(any)) ? null : any;
+    if (any && !(any.github === false && (await replaceOlder(any)))) return { by: any };
+    replaced ||= any;
+    return { by: null, port: uses.port(replaced), replaced };
   }
-  const port = webhookPort(env);
+  const port = uses.port(replaced);
   const other = machineListeners().find((one) => one.port === port && one.github === false);
   // Its port asked first: a pid taken since by another listener is not stopped.
   if (other && other.root !== root) {
@@ -14661,7 +14695,7 @@ async function servedBy(alone, env) {
     // A stale record is dropped, so the listener started next does not wait on it again.
     else rmSync(files.listener(port), { force: true });
   }
-  return null;
+  return { by: null, port, replaced };
 }
 
 /**
@@ -14712,13 +14746,38 @@ async function stopListener(record) {
   return true;
 }
 
-/** Starts a detached listener, removing first the stale record `seen`; its pid. */
-function spawnListener(seen, env) {
-  dropWebhookRecord(seen);
-  return detached(process.execPath, [fileURLToPath(import.meta.url), "webhook", "--serve"], {
-    ...env,
-    WORKFLOW_ROOT: root,
-  });
+/**
+ * **What the next start needs outlives a listener**: the port and the private
+ * file of one stopped or found dead, left in this checkout's record with no
+ * pid until a new one listens and writes its own, so a start that fails, or
+ * another beside it, takes the same. Never over a record that stands; only
+ * `--stop` leaves none.
+ */
+function keepForNextStart({ port, secretsFile }) {
+  if (!recordedPort({ port }) && !secretsFile) return;
+  try {
+    writeFileSync(files.webhook(), JSON.stringify({ port, secretsFile }), { flag: "wx" });
+  } catch {
+    // One stands, or the folder cannot be written.
+  }
+}
+
+/**
+ * Starts a detached listener on `port`, replacing first the stale record
+ * `uses` read by what the next start needs (`keepForNextStart`), its port
+ * that of the listener `replaced` when there was one; its pid. The port and
+ * the private file go to it as options, not in the environment, which its
+ * children for other checkouts inherit.
+ */
+function spawnListener({ last, secretsFile }, { port, replaced }, env) {
+  dropWebhookRecord(last);
+  keepForNextStart({ port: (replaced || last)?.port, secretsFile: last?.secretsFile });
+  const options = ["--port", String(port), ...(secretsFile ? ["--secrets-file", secretsFile] : [])];
+  return detached(
+    process.execPath,
+    [fileURLToPath(import.meta.url), "webhook", "--serve", ...options],
+    { ...env, WORKFLOW_ROOT: root },
+  );
 }
 
 /**
@@ -14811,11 +14870,11 @@ export function messagesWebhookLine() {
  */
 async function armWebhook(env = process.env) {
   noteCheckout();
-  const github = hasGithubWebhook(env);
+  const uses = listenerUses(env);
+  const github = hasGithubWebhook(uses.env);
   if (!github && !takesMessages()) return 0;
-  const seen = readJson(files.webhook());
-  if (await servedBy(!github, env)) return 0;
-  return spawnListener(seen, env);
+  const start = await servedBy(!github, uses);
+  return start.by ? 0 : spawnListener(uses, start, env);
 }
 
 /**
@@ -18153,34 +18212,39 @@ export function messagesLines(now = Date.now()) {
  * when none is alive on the machine; with neither that nor a secret, one line
  * and nothing runs. The listener asks GitHub what its app
  * has and, while the app is not sent an event the queue reads, reads what
- * is unsent itself every `every` milliseconds.
+ * is unsent itself every `every` milliseconds. `given` is the port and the
+ * private file a start hands the listener (`spawnListener`).
  */
 export async function webhookCommand(
   args = [],
   env = process.env,
-  { fetch = globalThis.fetch, every = APP_RECHECK, tell = MINUTE } = {},
+  { fetch = globalThis.fetch, every = APP_RECHECK, tell = MINUTE, given = {} } = {},
 ) {
   if (args.includes("--stop")) {
     // A record whose port answers nothing is stale, its pid perhaps another
-    // process's: nothing is killed, and the next start removes the record.
+    // process's: nothing is killed, and the record goes, so the next start
+    // takes no port from it. A listener too busy to answer keeps its own.
+    const seen = readJson(files.webhook());
     const record = await webhookListening();
-    if (!record) return { said: "The webhook: none was running.", status: 0 };
+    if (!record) {
+      if (!(seen?.pid && pidAlive(seen.pid) && ourListener(seen.pid))) dropWebhookRecord(seen);
+      return { said: "The webhook: none was running.", status: 0 };
+    }
     if (!(await stopListener(record))) return { said: webhookLine(record), status: 1 };
     return { said: "The webhook: stopped.", status: 0 };
   }
   noteCheckout();
-  const webhookSecret = secret("WORKFLOW_WEBHOOK_SECRET", env);
-  const alone = !hasGithubWebhook(env) && takesMessages();
-  if (!webhookSecret && !alone) return { said: noSecretWords(env), status: 1 };
+  const uses = listenerUses(env, given);
+  const webhookSecret = secret("WORKFLOW_WEBHOOK_SECRET", uses.env);
+  const alone = !hasGithubWebhook(uses.env) && takesMessages();
+  if (!webhookSecret && !alone) return { said: noSecretWords(uses.env), status: 1 };
   const lineOf = (record) => (alone ? messagesWebhookLine() : webhookLine(record));
-  const seen = readJson(files.webhook());
-  const alive = await servedBy(alone, env);
-  if (alive) return { said: lineOf(alive), status: 0 };
-  const port = webhookPort(env);
+  const { by, port, replaced } = await servedBy(alone, uses);
+  if (by) return { said: lineOf(by), status: 0 };
   if (!args.includes("--serve")) {
     // The listener writes its own record once it listens, so only the starter
     // removes a stale one: two starts racing never remove the winner's.
-    spawnListener(seen, env);
+    spawnListener(uses, { port, replaced }, env);
     // Two seconds for its record, then the check's three to answer; `sleep`
     // blocks the loop a connect needs.
     const until = Date.now() + 2000;
@@ -18191,7 +18255,7 @@ export async function webhookCommand(
     if (!up && alone) up = await machineListening();
     if (!up) {
       const hint = alone
-        ? ` When another program holds that port, ${setWhere("WORKFLOW_WEBHOOK_PORT", env)}`
+        ? ` When another program holds that port, ${setWhere("WORKFLOW_WEBHOOK_PORT", uses.env)}`
         : "";
       return { said: `The webhook: none came up on ${port}.${hint}`, status: 1 };
     }
@@ -18205,6 +18269,8 @@ export async function webhookCommand(
     lastAt: 0,
     code: codeStamp(),
     github: !alone,
+    // The private file's path, never a value from it, for the next start.
+    ...(uses.secretsFile ? { secretsFile: uses.secretsFile } : {}),
   };
   // The machine's record of it (decisions.md#one-listener-a-machine).
   const { lastAt: _heard, ...listener } = { ...record, project: proj().name, root };
@@ -18233,7 +18299,7 @@ export async function webhookCommand(
     lane.child = spawn(process.execPath, [fileURLToPath(import.meta.url), "github", ...args], {
       cwd: root,
       stdio: "ignore",
-      env: { ...env, WORKFLOW_ROOT: root },
+      env: { ...uses.env, WORKFLOW_ROOT: root },
     });
     lane.child.on("exit", () => {
       lane.child = null;
@@ -18257,6 +18323,8 @@ export async function webhookCommand(
     lane.child = spawn(process.execPath, [fileURLToPath(import.meta.url), "message", "--tell"], {
       cwd: at,
       stdio: "ignore",
+      // The environment this listener was started with: a port or a path
+      // taken from this project's record is not another checkout's.
       env: { ...env, WORKFLOW_ROOT: at },
     });
     const ended = () => {
@@ -18304,9 +18372,9 @@ export async function webhookCommand(
   let asked = null;
   const check = async () => {
     try {
-      const id = secret("WORKFLOW_APP_ID", env);
-      const key = secret("WORKFLOW_APP_KEY", env);
-      const repo = repoHere(spawnSync, env, false);
+      const id = secret("WORKFLOW_APP_ID", uses.env);
+      const key = secret("WORKFLOW_APP_KEY", uses.env);
+      const repo = repoHere(spawnSync, uses.env, false);
       if (!id || !key || !repo) return "none";
       const [owner, name] = repo.split("/");
       // Issues read afresh, as the timer reads `land`: their events are asked only where they are on.
@@ -18384,7 +18452,10 @@ export async function webhookCommand(
         [files.listener(port), listener],
       ])
         try {
-          // Only where none stands: another listener's record is never written over.
+          // Only where none stands: another listener's record is never written
+          // over. One with no pid is no listener's (`keepForNextStart`).
+          const stands = readJson(file);
+          if (stands && !stands.pid) unlinkSync(file);
           writeFileSync(file, JSON.stringify(own), { flag: "wx" });
         } catch {
           // It stands, or the folder cannot be written.
@@ -20388,8 +20459,19 @@ const COMMANDS = [
     word: "webhook",
     usage:
       "plans webhook [--stop]  listen for the app's webhook on this container, or stop listening",
-    options: { stop: { type: "boolean" }, serve: { type: "boolean" } },
-    run: ({ values }) => webhookCommand(Object.keys(values).map((name) => `--${name}`)),
+    // The last three are `spawnListener`'s.
+    options: {
+      stop: { type: "boolean" },
+      serve: { type: "boolean" },
+      port: { type: "string" },
+      "secrets-file": { type: "string" },
+    },
+    run: ({ values: { port, "secrets-file": secretsFile, ...flags } }) =>
+      webhookCommand(
+        Object.keys(flags).map((name) => `--${name}`),
+        process.env,
+        { given: { port, secretsFile } },
+      ),
   },
   {
     word: "github",

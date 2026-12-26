@@ -4424,6 +4424,66 @@ else if (args[0] === "-p") {
       },
     );
 
+    // The record names the private file, so an update of the plugin replaces a
+    // GitHub listener by a GitHub listener (decisions.md#one-listener-a-machine).
+    it.each(["alive", "dead"])(
+      "a start without the private file's name reads it from the record of an older listener, %s",
+      { timeout: 30_000 },
+      async (state) => {
+        const file = join(dir, ".claude", "private.env");
+        writeFileSync(
+          file,
+          `WORKFLOW_WEBHOOK_SECRET=fr0m-the-file\nWORKFLOW_WEBHOOK_PORT=${port}\nWORKFLOW_APP_ID=app-id-in-file\n`,
+        );
+        const { WORKFLOW_WEBHOOK_SECRET: _s, WORKFLOW_WEBHOOK_PORT: _p, ...untold } = env();
+        const start = (mode: string, more: Record<string, string> = {}) =>
+          spawnSync("node", [join(here, "plan-queue.mjs"), mode], {
+            encoding: "utf8",
+            env: { ...untold, CLAUDE_PROJECT_DIR: dir, ...more },
+            input: JSON.stringify({
+              session_id: "webhook-start",
+              source: "startup",
+              hook_event_name: "SessionStart",
+            }),
+          });
+        try {
+          const named = { WORKFLOW_SECRETS_FILE: ".claude/private.env" };
+          expect(start("webhook", named).status).toBe(0);
+          const first = record();
+          expect(first).toMatchObject({ port, github: true, secretsFile: file });
+          const machines = join(process.env.WORKFLOW_DATA as string, `listener.${port}.json`);
+          expect(JSON.parse(readFileSync(machines, "utf8")).secretsFile).toBe(file);
+          for (const one of [join(dir, ".claude", "webhook.json"), machines])
+            expect(readFileSync(one, "utf8")).not.toMatch(/fr0m-the-file|app-id-in-file/);
+          if (state === "alive")
+            writeFileSync(
+              join(dir, ".claude", "webhook.json"),
+              JSON.stringify({ ...first, code: first.code - 1000 }),
+            );
+          else {
+            process.kill(first.pid, "SIGKILL");
+            await vi.waitFor(() => expect(() => process.kill(first.pid, 0)).toThrow(), 5000);
+          }
+          expect(start("session").status).toBe(0);
+          // Until the new one listens, the record has no pid.
+          await vi.waitFor(() => expect(record().pid ?? first.pid).not.toBe(first.pid), 15_000);
+          expect(record()).toMatchObject({ port, github: true, secretsFile: file });
+          const ping = await fetch(`http://127.0.0.1:${port}/`, {
+            method: "POST",
+            body: "{}",
+            headers: {
+              "X-Hub-Signature-256": sign("fr0m-the-file", "{}"),
+              "X-GitHub-Event": "ping",
+            },
+          });
+          expect(ping.status).toBe(202);
+        } finally {
+          expect(plans("webhook", "--stop").stdout.trim()).toBe("The webhook: stopped.");
+          rmSync(file, { force: true });
+        }
+      },
+    );
+
     // One listener a machine takes messages; GitHub's takes the port from one
     // for messages alone (decisions.md#one-listener-a-machine).
     it.each(["webhook", "session"])(

@@ -1714,6 +1714,11 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   An unknown project is refused as an unlisted sender is
   (`private-project-file`). A listener for messages alone gives
   its port to a GitHub listener, which takes the same messages.
+  A listener that replaces an older one takes over its port, and,
+  in the same project, the private file its record names, since a
+  start whose environment named neither had moved a project's
+  listener to 8789, and no message reached the project for 45
+  minutes.
 - `machine-approved-once` **A project takes the messages of every
   project on a machine whose key its private file lists under
   `machines`, and sends to them at that machine's address; a machine

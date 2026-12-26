@@ -949,6 +949,251 @@ describe("a message between projects", () => {
         await new Promise((done) => taken.close(done));
       }
     });
+
+    // An update of the plugin moves no listener off the port its deliveries
+    // reach (decisions.md#one-listener-a-machine).
+    describe("a start told no port", { timeout: 60_000 }, () => {
+      /** `env` with no port and no private file named. */
+      const untold = (root: string, more: Record<string, string> = {}) => {
+        const { WORKFLOW_WEBHOOK_PORT: _port, ...rest } = env(root);
+        return { ...rest, ...more };
+      };
+      const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
+      const machineRecord = (at: number) =>
+        join(process.env.WORKFLOW_DATA as string, `listener.${at}.json`);
+      /** The listener of `root`, up on the test's own port; its record, `older` as an older copy's. */
+      const up = (root: string, older = true) => {
+        expect(plans(root, "webhook").status).toBe(0);
+        const record = read(recordOf(root));
+        if (older)
+          for (const file of [recordOf(root), machineRecord(port)])
+            writeFileSync(file, JSON.stringify({ ...read(file), code: record.code - 1000 }));
+        return record;
+      };
+      /** `root`'s own new listener, once it stands in place of `first`: it answers on `at` alone. */
+      const replacedOn = async (root: string, first: { pid: number }, at: number) => {
+        await vi.waitFor(() => {
+          expect(existsSync(recordOf(root))).toBe(true);
+          // Until the new one listens, the record has no pid.
+          expect(read(recordOf(root)).pid ?? first.pid).not.toBe(first.pid);
+          expect(existsSync(machineRecord(at))).toBe(true);
+        }, 15_000);
+        expect(read(recordOf(root)).port).toBe(at);
+        const records = readdirSync(process.env.WORKFLOW_DATA as string).filter((name) =>
+          name.startsWith("listener."),
+        );
+        expect(records).toEqual([`listener.${at}.json`]);
+        const sent = await fetch(`http://127.0.0.1:${at}/hook`, {
+          method: "POST",
+          headers: signedHeaders(privateKey, { to: "Lessons" }),
+          body: "Hello",
+        });
+        expect(sent.status).toBe(202);
+      };
+
+      it("takes the port of its own project's older listener", async () => {
+        const lessons = taking("Lessons");
+        const first = up(lessons);
+        expect(startsAt(lessons, untold(lessons)).status).toBe(0);
+        await replacedOn(lessons, first, port);
+        expect(() => process.kill(first.pid, 0)).toThrow();
+      });
+
+      it("takes the port of one that died and left its record", async () => {
+        const lessons = taking("Lessons");
+        const first = up(lessons, false);
+        process.kill(first.pid, "SIGKILL");
+        await vi.waitFor(() => expect(() => process.kill(first.pid, 0)).toThrow(), 5000);
+        expect(startsAt(lessons, untold(lessons)).status).toBe(0);
+        await replacedOn(lessons, first, port);
+      });
+
+      it("that fails leaves the port and the private file to the next", async () => {
+        const lessons = taking("Lessons");
+        const first = up(lessons, false);
+        const file = join(lessons, ".claude", "private.env");
+        writeFileSync(file, "");
+        writeFileSync(recordOf(lessons), JSON.stringify({ ...first, secretsFile: file }));
+        process.kill(first.pid, "SIGKILL");
+        await vi.waitFor(() => expect(() => process.kill(first.pid, 0)).toThrow(), 5000);
+        // Another program holds the port for a while.
+        const taken = createServer();
+        await new Promise<void>((done) => taken.listen(port, done));
+        try {
+          const said = await new Promise((done) =>
+            execFile(
+              "node",
+              [join(here, "plan-queue.mjs"), "webhook"],
+              { encoding: "utf8", env: untold(lessons) },
+              (_error, out) => done(out),
+            ),
+          );
+          expect(said).toContain(`The webhook: none came up on ${port}.`);
+        } finally {
+          await new Promise((done) => taken.close(done));
+        }
+        expect(read(recordOf(lessons))).toEqual({ port, secretsFile: file });
+        expect(startsAt(lessons, untold(lessons)).status).toBe(0);
+        await replacedOn(lessons, first, port);
+        expect(read(recordOf(lessons)).secretsFile).toBe(file);
+      });
+
+      it("takes no port from a record that no socket can take", async () => {
+        const lessons = taking("Lessons");
+        const queue = await queueAt(lessons);
+        for (const wrong of [65536, -1, 1.5, "x"]) {
+          writeFileSync(recordOf(lessons), JSON.stringify({ pid: 0, port: wrong }));
+          expect(queue.listenerUses(untold(lessons)).port()).toBe(8789);
+        }
+      });
+
+      it("--stop leaves the record of a listener too busy to answer", async () => {
+        const lessons = taking("Lessons");
+        const first = up(lessons, false);
+        process.kill(first.pid, "SIGSTOP");
+        try {
+          // A stopped process still accepts connections in the system's queue,
+          // so its record names a port where nothing answers.
+          const silent = { ...first, port: await freePort() };
+          writeFileSync(recordOf(lessons), JSON.stringify(silent));
+          expect(plans(lessons, "webhook", "--stop").stdout).toBe(
+            "The webhook: none was running.\n",
+          );
+          expect(read(recordOf(lessons))).toEqual(silent);
+        } finally {
+          process.kill(first.pid, "SIGCONT");
+          writeFileSync(recordOf(lessons), JSON.stringify(first));
+        }
+      });
+
+      it("takes the port of another project's older listener, and not its private file", async () => {
+        const lessons = taking("Lessons");
+        const home = taking("Home");
+        const first = up(home);
+        const theirs = join(home, ".claude", "private.env");
+        writeFileSync(theirs, "");
+        const kept = machineRecord(port);
+        writeFileSync(kept, JSON.stringify({ ...read(kept), secretsFile: theirs }));
+        expect(startsAt(lessons, untold(lessons)).status).toBe(0);
+        await replacedOn(lessons, first, port);
+        expect(read(recordOf(lessons))).not.toHaveProperty("secretsFile");
+      });
+
+      it.each(["the environment", "the private file"])(
+        "takes the port %s gives, whatever the older one's was",
+        async (where) => {
+          const lessons = taking("Lessons");
+          const first = up(lessons);
+          const told = await freePort();
+          const file = join(lessons, ".claude", "private.env");
+          writeFileSync(file, `WORKFLOW_WEBHOOK_PORT=${told}\n`);
+          const more: Record<string, string> =
+            where === "the environment"
+              ? { WORKFLOW_WEBHOOK_PORT: String(told) }
+              : { WORKFLOW_SECRETS_FILE: ".claude/private.env" };
+          expect(startsAt(lessons, untold(lessons, more)).status).toBe(0);
+          await replacedOn(lessons, first, told);
+        },
+      );
+
+      // Listens on nothing: this machine's own listener may be on 8789.
+      it.each(["alive", "dead"])("after --stop of one %s, takes 8789", async (state) => {
+        const lessons = taking("Lessons");
+        const first = up(lessons, false);
+        const queue = await queueAt(lessons);
+        expect(queue.listenerUses(untold(lessons)).port()).toBe(port);
+        if (state === "dead") {
+          process.kill(first.pid, "SIGKILL");
+          await vi.waitFor(() => expect(() => process.kill(first.pid, 0)).toThrow(), 5000);
+        }
+        plans(lessons, "webhook", "--stop");
+        expect(queue.listenerUses(untold(lessons)).port()).toBe(8789);
+      });
+
+      /** Node's options that have each `message` child write what it was given to the folder. */
+      const watched = () => {
+        const dir = temp("message-env-");
+        const preload = join(dir, "preload.cjs");
+        writeFileSync(
+          preload,
+          `const mode = process.argv.find((one) => one === "--take" || one === "--tell");
+if (process.argv.includes("message") && mode) {
+  const { WORKFLOW_ROOT, WORKFLOW_WEBHOOK_PORT, WORKFLOW_SECRETS_FILE } = process.env;
+  const seen = JSON.stringify({ WORKFLOW_ROOT, WORKFLOW_WEBHOOK_PORT, WORKFLOW_SECRETS_FILE });
+  const file = ${JSON.stringify(dir)} + "/" + mode.slice(2) + ".json";
+  require("node:fs").writeFileSync(file + "." + process.pid, seen);
+  require("node:fs").renameSync(file + "." + process.pid, file);
+}
+`,
+        );
+        return { dir, options: { NODE_OPTIONS: `--require ${preload}` } };
+      };
+
+      it("gives another checkout neither the port nor the path of a record", async () => {
+        const lessons = taking("Lessons");
+        const home = taking("Home");
+        const file = join(home, ".claude", "private.env");
+        writeFileSync(file, `WORKFLOW_WEBHOOK_PORT=${port}\n`);
+        const { dir, options } = watched();
+        const list = join(process.env.WORKFLOW_DATA as string, "checkouts.json");
+        writeFileSync(list, JSON.stringify({ Lessons: { root: lessons, at: 1 } }));
+        const first = up(home);
+        const own = read(recordOf(home));
+        writeFileSync(recordOf(home), JSON.stringify({ ...own, secretsFile: file }));
+        expect(startsAt(home, untold(home, options)).status).toBe(0);
+        await vi.waitFor(() => {
+          expect(existsSync(recordOf(home))).toBe(true);
+          expect(read(recordOf(home)).pid ?? first.pid).not.toBe(first.pid);
+        }, 15_000);
+        expect(read(recordOf(home))).toMatchObject({ port, secretsFile: file });
+        const sent = await fetch(`http://127.0.0.1:${port}/hook`, {
+          method: "POST",
+          headers: signedHeaders(privateKey, { to: "Lessons" }),
+          body: "Hello",
+        });
+        expect(sent.status).toBe(202);
+        expect(read(join(dir, "take.json"))).toEqual({ WORKFLOW_ROOT: lessons });
+      });
+
+      it.each(["a record", "the environment"])(
+        "a chat told again there has what %s gave only when the environment did",
+        async (where) => {
+          const lessons = taking("Lessons");
+          const home = taking("Home");
+          const list = join(process.env.WORKFLOW_DATA as string, "checkouts.json");
+          writeFileSync(list, JSON.stringify({ Lessons: { root: lessons, at: 1 } }));
+          (await queueAt(lessons)).takeMessage({
+            from: "Garden",
+            id: "20261219T221500-0000000c",
+            text: "Hi",
+          });
+          const file = join(home, ".claude", "private.env");
+          writeFileSync(file, "");
+          const gave = { WORKFLOW_WEBHOOK_PORT: String(port), WORKFLOW_SECRETS_FILE: file };
+          if (where === "a record")
+            writeFileSync(recordOf(home), JSON.stringify({ pid: 0, port, secretsFile: file }));
+          const { dir, options } = watched();
+          const queue = await queueAt(home);
+          const { server } = await queue.webhookCommand(
+            ["--serve"],
+            untold(home, { ...options, ...(where === "a record" ? {} : gave) }),
+            { tell: 200 },
+          );
+          try {
+            const told = join(dir, "tell.json");
+            await vi.waitFor(() => expect(existsSync(told)).toBe(true), 15_000);
+            expect(read(told)).toEqual({
+              WORKFLOW_ROOT: lessons,
+              ...(where === "a record" ? {} : gave),
+            });
+            expect(read(recordOf(home))).toMatchObject({ port, secretsFile: file });
+          } finally {
+            await new Promise((done) => server.close(done));
+            rmSync(recordOf(home), { force: true });
+          }
+        },
+      );
+    });
   });
 
   // Each machine is a data folder, a label and a port of its own, and its

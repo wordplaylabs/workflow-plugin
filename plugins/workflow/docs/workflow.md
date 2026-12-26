@@ -1314,8 +1314,10 @@ dotfiles; its value is in no file, and `gh auth status` says when it
 expires. A project with issues carries its app's id and private key the
 same way, `WORKFLOW_APP_ID` and `WORKFLOW_APP_KEY` (the PEM's text),
 from which `plans gh` mints the app's token, and its webhook's secret
-and port, `WORKFLOW_WEBHOOK_SECRET` and `WORKFLOW_WEBHOOK_PORT` (8789
-when unset). The app has Issues, Pull requests and Actions read and
+and port, `WORKFLOW_WEBHOOK_SECRET` and `WORKFLOW_WEBHOOK_PORT` (when
+neither the environment nor the private file below gives a port, that of
+the listener a new one replaces, else of the last one this checkout ran,
+else 8789; `plans webhook --stop` forgets the last one). The app has Issues, Pull requests and Actions read and
 write and is subscribed to the events the webhook reads: Issues, Issue
 comment, Pull request, Pull request review, Pull request review comment
 and Workflow run; without Actions and Workflow run no failed run reaches the

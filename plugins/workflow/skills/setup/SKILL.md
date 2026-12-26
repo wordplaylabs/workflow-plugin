@@ -383,7 +383,8 @@ key (and the webhook's secret and port) go in
 `~/.config/workflow/<project>.env` on the host, a dotenv file only its
 owner reads, holding `WORKFLOW_APP_ID`, `WORKFLOW_APP_KEY` (the PEM's
 text, in double quotes), and for the webhook `WORKFLOW_WEBHOOK_SECRET`
-and `WORKFLOW_WEBHOOK_PORT` (8789 when left out); until they are there
+and `WORKFLOW_WEBHOOK_PORT` (when left out, the port of the last
+listener this checkout ran, or 8789 with none); until they are there
 the GitHub App is off and everything else works; once they are, a
 rebuild of the container reads them, since an editor that saves by
 renaming leaves the container on the old file (Javi, 6 November).
@@ -451,7 +452,8 @@ One line each, from the counts you can take (each plugin's `skills/` and
   - `GitHub App: not set; plans gh says what to register.`
 - With an Issues heading, one `Webhook:` line:
   - `Webhook: secret and port reach this container.`, when the secret is
-    set, read the same way; the port is 8789 when neither has it.
+    set, read the same way; with no port in the shell or that file, it is
+    that of the last listener this checkout ran, or 8789 with none.
   - `Webhook: not set; plans webhook says what to turn on.`
 - When a run again took the Issues heading out, by No or by ending
   without pull requests (step 4), one line:

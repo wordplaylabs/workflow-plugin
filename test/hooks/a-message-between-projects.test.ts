@@ -1307,7 +1307,7 @@ describe("a message between projects", () => {
       const { CLAUDE_PLUGIN_OPTION_MACHINE: _label, ...unnamed } = envOn(shed, garden);
       const { stdout } = spawnSync("node", [join(here, "plan-queue.mjs"), "machine"], {
         encoding: "utf8",
-        env: unnamed,
+        env: { ...unnamed, HOME: temp("unnamed-home-") },
       });
       expect(stdout.split("\n").at(-2)).toMatch(
         /^This machine is named by its hostname, \S+, and its key and the projects named for it are kept under that name: under another name it has a new key and names no project, and is approved again\. The plugin's "machine" option names the machine; set it before the machine is approved\.$/,

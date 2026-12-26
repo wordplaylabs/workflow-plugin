@@ -29,7 +29,9 @@ const HOUR = 3_600_000;
 /**
  * A tool result over this many characters is a long one, counted when it is
  * one file read or one command's output: not a plan's reading, a doc of an
- * installed plugin's, or a shell call's that runs several commands.
+ * installed plugin's, or a shell call's that runs several commands, nor the
+ * reading of an output Claude Code saved to a file when the call that was
+ * saved read a plan or a plugin's doc.
  */
 const LONG = 20_000;
 /**
@@ -360,7 +362,8 @@ export function commandsIn(command) {
  * `.meta.json`): its turns, one per assistant message id with its last
  * entry's usage (`<synthetic>` passed over), the start parts and the queue's
  * listing it was given, its tool results, each `{ at, chars, counted }`
- * (`counted` false for what `LONG` leaves out), and its builds (`segments`): a
+ * (`counted` false for what `LONG` leaves out, the reading of a saved output
+ * whose call read a plan or a plugin's doc among them), and its builds (`segments`): a
  * plan from the call that wrote its Building, Planning or Resumed line (a
  * Resumed line's with `resumed`), or, with none, from the plan its first
  * prompt names (`Build plans/<x>.md.`, `Resume plans/<x>.md`), each with the
@@ -387,6 +390,9 @@ export function readTranscript(path, meta = null) {
   const asks = new Map();
   const turnOf = new Map();
   const calls = new Map();
+  // The files Claude Code saved a long output to, for a call that read a
+  // plan or a plugin's doc: reading one is told as that call was.
+  const saved = [];
   const pushes = [];
   let compacted = false;
   // The compactions so far: the stretch a turn or an announcement is in.
@@ -460,7 +466,7 @@ export function readTranscript(path, meta = null) {
           resumed: line === "Resumed",
           turn: one.turns.length - 1,
           alone: part.name === "Read" || (part.name === "Bash" && commands === 1),
-          told: !!plan || PLUGIN_DOC.test(names),
+          told: !!plan || PLUGIN_DOC.test(names) || saved.some((file) => names.includes(file)),
         });
         turn.commands += commands;
         // Subagents ask nothing: only a chat's own log is read for questions.
@@ -502,6 +508,8 @@ export function readTranscript(path, meta = null) {
           chars: resultSize(part.content),
           counted: call.alone && !call.told,
         });
+        const persisted = entry.toolUseResult?.persistedOutputPath;
+        if (call.told && typeof persisted === "string" && persisted) saved.push(persisted);
         if (call.marks && !part.is_error && segment?.plan !== call.marks) {
           segment = {
             plan: call.marks,

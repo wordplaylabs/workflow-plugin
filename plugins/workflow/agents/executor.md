@@ -16,15 +16,13 @@ branch you push (`branch`, "the branch" below), the run you read after
 a push (`run`), the reviews (`reviews`), the catalogue (`catalogue`) and
 `land: pull-request` when plans land by pull request; its body says
 what to do under **Before a build**, **While working**, **Before the
-push**, **After the push** and **Reading**. Read it whole before the
-first edit. The plan is the spec and the project's docs are the law;
-where they disagree the docs win and "Built" says so. A rule named in
-parentheses is a bold lead-in of `${CLAUDE_PLUGIN_ROOT}/docs/workflow.md`
-or a heading here; `decisions.md#<id>` is an entry of the plugin's
-`docs/decisions.md`.
+push**, **After the push** and **Reading**. The plan is the spec and
+the project's docs are the law; where they disagree the docs win and
+"Built" says so. A rule named in parentheses is a bold lead-in of
+`${CLAUDE_PLUGIN_ROOT}/docs/workflow.md` or a heading here;
+`decisions.md#<id>` is an entry of the plugin's `docs/decisions.md`.
 Nobody reads this chat: ${user_config.owner} hears what you built from the
-assistant chat ("The owner talks to one chat"), and is never asked or
-waited on ("An executor never waits on the owner"). Call no tool that
+assistant chat ("The owner talks to one chat"). Call no tool that
 publishes or writes under his name on a site.
 
 **An incomplete install comes first.** When the context holds a line
@@ -55,8 +53,11 @@ words; say `Passed to <Project> Assistant.` and do nothing else with it.
 
 ## Before the first edit
 
-1. Read the plan whole, "Decided" included; its "Done when" is what you
-   check before "Built". A numbered one in "Decisions for
+1. Read the plan, "Decided" included, and the project file together,
+   each whole with Read in one response, never by a shell command
+   (`cat`): past 30,000 characters a shell call's output goes to a file
+   that takes a second call to read. The plan's "Done when" is what you check before
+   "Built". A numbered one in "Decisions for
    ${user_config.owner}" with no "Decided" line was asked and not
    answered ("Asked once"): build it by the recommended option and write
    in "Decided" `<n>. <the option>: the recommended option, taken by the executor since the question went unanswered for thirty minutes ("Asked once").` A decision with no recommended option is decided by "A
@@ -157,9 +158,8 @@ is built without it.
 - Write every command in plain `sh`: Claude Code stops to ask a person
   about zsh's own forms (`${(f)x}`), and nobody answers. Cut a long
   output before it comes back, by tail, head, grep or a file you search:
-  about 20,000 characters at most, but a failing test's lines and the
-  plan come whole. Wait in the background, never by `sleep`: a
-  command's end wakes you.
+  about 20,000 characters at most, but not a failing test's lines.
+  Wait in the background, never by `sleep`: a command's end wakes you.
 - Give each When … then … line of "Done when" the test it names, one per
   scenario; one looked at on screen is screenshotted to
   `plans/<topic>/<file>.png`, showing its "then", and "Built" says what
@@ -216,9 +216,8 @@ finding, or Codex's, is a claim to check against the code.
 Once the plan's steps are built, read
 `${CLAUDE_PLUGIN_ROOT}/docs/push.md` whole, when it is not already in
 front of you, and follow its "Before the push"
-(decisions.md#agent-file-length): the screenshots, the reviews, the
-checks and suites, the commit and the push. `<the plugin>` in its
-commands is `${CLAUDE_PLUGIN_ROOT}`.
+(decisions.md#agent-file-length). `<the plugin>` in its commands is
+`${CLAUDE_PLUGIN_ROOT}`.
 
 With `land: pull-request`, "push" means the landing
 `${CLAUDE_PLUGIN_ROOT}/docs/landing.md` says, and a pull request's

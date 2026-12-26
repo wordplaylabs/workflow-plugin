@@ -1578,6 +1578,13 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   plan less the plan's own reading, 0.51 a built plan here. A week of
   fewer than four builds is not measured, since two results would flag
   it, and a flag told before such a week is not told as new after it.
+  The reading of an output that Claude Code saved to a file counts as
+  the call that was saved would (Javi, 26 December): not at all when
+  that call read a plan or a plugin's doc. Past 30,000 characters a
+  shell call's output goes under `tool-results/` with 2,000 shown, and
+  in a second project's week of 19 December 8 of 23 long results were a
+  plan read back from such a file, which the count already meant to
+  leave out. Any other saved output read whole is counted.
   Known limit: a command left uncut inside a chained call is not seen,
   up to those 30,000 characters.
 - `listing-given-once` **The prompt hook gives the queue's listing
@@ -1625,7 +1632,15 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   rule says to wait in the background. The figure for long output is a
   command's, and the plan is read whole: an executor that read its plan
   through `head -c 20000` to keep under it took a second call for the
-  rest. Known limit: nothing checks a build's turns as it runs; the
+  rest. The plan and the project file are each read with Read, in one
+  response, never by a shell command (Javi, 26 December): Claude Code's
+  own instructions have a file read with Read and not `cat`, and 8
+  times in a second project's 37 builds of the week of 19 December a
+  plan printed by `cat` or `sed`, in 6 of them joined with the project
+  file, passed 30,000 characters, was saved to a file with 2,000
+  characters shown, and was read from that file in a second call. The
+  executor's file made room for the rule by losing two repeats.
+  Known limit: nothing checks a build's turns as it runs; the
   weekly review is the check.
 - `kept-warm` **The queue keeps warm a chat waiting in the middle of
   its work: an executor with its build under way, and the open

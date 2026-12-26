@@ -4998,6 +4998,47 @@ exec sh -c "$*"
       expect([call, longOf([call], 0).n]).toEqual([call, n]);
   });
 
+  it("plans tokens leaves out the reading of a saved output whose call read a plan", () => {
+    const folder = temp("tokens-saved-");
+    const path = join(folder, "ex.jsonl");
+    const cached = "/home/x/.claude/plugins/cache/workflow/workflow/31b38722d4dd";
+    const file = (name: string) => join(folder, "ex", "tool-results", `${name}.txt`);
+    const read = (file_path: string) => ({ name: "Read", input: { file_path } });
+    const bash = (command: string) => ({ name: "Bash", input: { command } });
+    const at = (n: number) => `2026-11-27T10:${String(n).padStart(2, "0")}`;
+    // Each call with the file its output was saved to, if any; a reading's
+    // result is over 20,000 characters, a saved call's is the 2,300 shown.
+    const calls: [object, string | null][] = [
+      [bash("cat plans/a.md && cat .claude/workflow.md && git status --porcelain"), "b1"],
+      [read(file("b1")), null],
+      [bash(`F=${file("b1")}; sed -n '242,$p' $F`), null],
+      [bash(`cat ${cached}/docs/landing.md ${cached}/docs/push.md`), "b2"],
+      [read(file("b2")), null],
+      [bash(`cat ${file("b1")}`), "b3"],
+      [read(file("b3")), null],
+      // Counted: what was saved read no plan, or nothing saved the file.
+      [bash("cat README.md && cat bin/x"), "b4"],
+      [read(file("b4")), null],
+      [bash("npm test"), "b5"],
+      [bash(`cat ${file("b5")}`), null],
+      [read(file("b9")), null],
+    ];
+    tokensLog(path, [
+      { type: "agent-setting", agentSetting: "workflow:executor" },
+      ...calls.flatMap(([call, saved], i) => [
+        turnAt(`r${i}`, `${at(i)}:00Z`, {}, [{ type: "tool_use", id: `l${i}`, ...call }]),
+        saved
+          ? {
+              ...resultAt(`${at(i)}:30Z`, `l${i}`, "x".repeat(2_300)),
+              toolUseResult: { stdout: "", persistedOutputPath: file(saved) },
+            }
+          : resultAt(`${at(i)}:30Z`, `l${i}`, "x".repeat(20_001)),
+      ]),
+    ]);
+    const week = [new Date(2026, 10, 26).getTime(), new Date(2026, 11, 3).getTime()] as const;
+    expect(priced(readTranscript(path)!, ...week).long).toBe(3);
+  });
+
   it("plans tokens counts a shell call by the commands it runs and any other tool call as one", () => {
     const folder = temp("tokens-commands-");
     const bash = (id: string, command: string) => ({

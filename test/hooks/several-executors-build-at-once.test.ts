@@ -4671,7 +4671,8 @@ exec sh -c "$*"
       "By kind: context read again from the cache 3%, new context written to the cache 4%, what the agents wrote 6%, the first turn of each chat, which loads its instructions, 87%, context paid for again after a pause of over an hour 0%, compactions (a long chat summarized to shorten it) 0%.",
       "By agent, each one's figure counting the agents it started: executors $1.12 (56%), planners $0.89 (44%), the assistant $0.00 (0%).",
       "Pauses and compactions: executors' chats never paused over an hour and then paid for their whole context again; planners' chats never did; the assistant's chat never did. The assistant's chat was never compacted. The queue never sent a quiet chat a message to keep its context stored.",
-      "Per plan: $1.12 to build (the average of 1 plan pushed), $0.89 to plan (the average of 1 plan written).",
+      // The build is counted whole: its turn after the week too, $0.042.
+      "Per plan: $1.16 to build (the average of 1 plan pushed), $0.89 to plan (the average of 1 plan written).",
       "Questions put to Javi: none.",
       "What the review watches; a line is flagged when its number is on the wrong side of its limit:",
     ]);
@@ -4683,6 +4684,105 @@ exec sh -c "$*"
     expect(wrong.stderr.split("\n")[0]).toBe('plans: unknown option "--from"');
     expect(tokens("--since", "2026-02-30").status).toBe(2);
     expect(tokens("--since", "2026-12-02", "--until", "2026-11-26").status).toBe(2);
+  });
+
+  it("plans tokens counts a build whole in the week of its first push", () => {
+    const folder = temp("tokens-whole-");
+    // Each turn writes 100,000 tokens of new context: $0.80.
+    const turn = (id: string, at: string, uses: object[] = []) =>
+      turnAt(id, at, { cache_creation_input_tokens: 100_000 }, uses);
+    const building = (id: string, plan: string) => ({
+      type: "tool_use",
+      id,
+      name: "Edit",
+      input: {
+        file_path: `/x/plans/${plan}.md`,
+        old_string: "# A\n",
+        new_string: "# A\n\n## Building, 9 December 2026, session x\n",
+      },
+    });
+    const push = (id: string) => ({
+      type: "tool_use",
+      id,
+      name: "Bash",
+      input: { command: "git push origin HEAD:test" },
+    });
+    const executor = { type: "agent-setting", agentSetting: "workflow:executor" };
+    // Its Building line the day before the week, its push in it.
+    tokensLog(join(folder, "a.jsonl"), [
+      executor,
+      turn("a1", "2026-12-09T22:00:00Z"),
+      turn("a2", "2026-12-09T22:05:00Z", [building("t1", "a")]),
+      resultAt("2026-12-09T22:05:01Z", "t1", "ok"),
+      turn("a3", "2026-12-10T01:00:00Z", [push("t2")]),
+      resultAt("2026-12-10T01:00:05Z", "t2", "To x\n   1..2  HEAD -> test"),
+    ]);
+    // Its reviewer, started before the week: 20,000 tokens, $0.16.
+    tokensLog(join(folder, "a", "subagents", "agent-r1.jsonl"), [
+      turnAt(
+        "s1",
+        "2026-12-09T23:00:00Z",
+        { cache_creation_input_tokens: 20_000 },
+        [],
+        "claude-opus-5-5",
+        true,
+      ),
+    ]);
+    writeFileSync(
+      join(folder, "a", "subagents", "agent-r1.meta.json"),
+      JSON.stringify({ agentType: "workflow:reviewer", description: "Review diff against plan" }),
+    );
+    // A build begun in the week and not pushed: in no plan's cost.
+    tokensLog(join(folder, "b.jsonl"), [
+      executor,
+      turn("b1", "2026-12-11T09:00:00Z", [building("t3", "b")]),
+      resultAt("2026-12-11T09:00:01Z", "t3", "ok"),
+      turn("b2", "2026-12-11T09:05:00Z"),
+    ]);
+    const week = { since: "2026-12-10", until: "2026-12-16" };
+    const one = tokensOf([folder], week);
+    expect(one.pushed).toBe(1);
+    expect(one.build).toBeCloseTo(3 * 0.8 + 0.16, 6);
+    expect(one.buildSpread).toBe(0);
+    // A second build, of $0.80: the spread is their sample standard deviation.
+    tokensLog(join(folder, "c.jsonl"), [
+      executor,
+      {
+        type: "user",
+        timestamp: "2026-12-12T09:00:00Z",
+        message: { content: "Build plans/c.md." },
+      },
+      turn("c1", "2026-12-12T09:00:00Z", [push("t4")]),
+      resultAt("2026-12-12T09:00:05Z", "t4", "To x\n   1..2  HEAD -> test"),
+    ]);
+    // A copy of that chat holds its push again: counted once.
+    writeFileSync(join(folder, "c-copy.jsonl"), readFileSync(join(folder, "c.jsonl")));
+    // A plan first pushed before the week and pushed again in it: left out.
+    tokensLog(join(folder, "d.jsonl"), [
+      executor,
+      {
+        type: "user",
+        timestamp: "2026-12-09T09:00:00Z",
+        message: { content: "Build plans/d.md." },
+      },
+      turn("d1", "2026-12-09T09:00:00Z", [push("t5")]),
+      resultAt("2026-12-09T09:00:05Z", "t5", "To x\n   1..2  HEAD -> test"),
+      turn("d2", "2026-12-10T09:00:00Z"),
+    ]);
+    tokensLog(join(folder, "e.jsonl"), [
+      executor,
+      {
+        type: "user",
+        timestamp: "2026-12-11T09:00:00Z",
+        message: { content: "Build plans/d.md." },
+      },
+      turn("e1", "2026-12-11T09:00:00Z", [push("t6")]),
+      resultAt("2026-12-11T09:00:05Z", "t6", "To x\n   1..2  HEAD -> test"),
+    ]);
+    const two = tokensOf([folder], week);
+    expect(two.pushed).toBe(2);
+    expect(two.build).toBeCloseTo((2.56 + 0.8) / 2, 6);
+    expect(two.buildSpread).toBeCloseTo((2.56 - 0.8) / Math.SQRT2, 6);
   });
 
   it("plans tokens counts a stopped build and a pick-up, not the builds finished after", () => {
@@ -5328,14 +5428,37 @@ exec sh -c "$*"
     const unsentWeek = weekOf({ ...long, told: false }, 10, null);
     expect([unsentWeek.standing, unsentWeek.fresh]).toEqual([[], []]);
     expect(weekOf(unsentWeek, 17, 0.8).fresh).toEqual(["longAlone"]);
-    // A week with no plan pushed, after a review: said so, not "no review before" (Codex C9).
-    expect(tokensWords({ ...numbers, pushed: 0, build: 0 }, { review })).toContain(
-      "within its limit  the cost to build a plan against the review before, of 26 November: no plan was pushed in one of the two weeks (limit: up 15%).",
-    );
-    // Up 20% is past its limit.
-    const dearer = tokensWords({ ...numbers, build: 10.08 }, { review });
-    expect(dearer).toContain(
+    // Up 20%, a rise of $1.68, with a small spread: past its limit and past chance.
+    const at = new Date(2026, 11, 3, 9).getTime();
+    const dearer = { ...numbers, build: 10.08, buildSpread: 1 };
+    expect(tokensWords(dearer, { review })).toContain(
       "flagged  the cost to build a plan against the review before, of 26 November: up 20% (limit: up 15%). The fix would be in the workflow plugin.",
+    );
+    expect(nextReview({ reviews: [before] }, dearer, at).flags).toContain("buildChange");
+    // The same 20% with a spread of $11 in both weeks: twice the standard error,
+    // $2.28, is more than the rise. The review before kept no spread, so this
+    // week's is taken for it.
+    const spread = { ...numbers, build: 10.08, buildSpread: 11 };
+    const chance =
+      "within its limit  the cost to build a plan against the review before, of 26 November: up 20%, no more than chance gives with 186 plans now and 186 before, so not flagged (limit: up 15%).";
+    expect(tokensWords(spread, { review })).toContain(chance);
+    expect(nextReview({ reviews: [before] }, spread, at).flags).not.toContain("buildChange");
+    // With the review before's own spread of $0, twice the error is $1.61: flagged.
+    const steady = { ...before, numbers: { ...before.numbers, buildSpread: 0 } };
+    expect(nextReview({ reviews: [steady] }, spread, at).flags).toContain("buildChange");
+    // Under 4 plans pushed in either week: not compared, and not flagged (Codex C9).
+    const few =
+      "within its limit  the cost to build a plan against the review before, of 26 November: not compared: one of the two weeks had under 4 plans (limit: up 15%).";
+    expect(tokensWords({ ...dearer, pushed: 3 }, { review })).toContain(few);
+    const fewBefore = { ...before, numbers: { ...before.numbers, pushed: 3 } };
+    expect(tokensWords(dearer, { review: { reviews: [fewBefore] } })).toContain(few);
+    expect(nextReview({ reviews: [fewBefore] }, dearer, at).flags).not.toContain("buildChange");
+    // A rise of 15%, $3 to $3.45, is not past 15% (Codex C5).
+    const three = { ...before, numbers: { ...before.numbers, build: 3 } };
+    expect(
+      tokensWords({ ...numbers, build: 3.45, buildSpread: 0 }, { review: { reviews: [three] } }),
+    ).toContain(
+      "within its limit  the cost to build a plan against the review before, of 26 November: up 15% (limit: up 15%).",
     );
   });
 

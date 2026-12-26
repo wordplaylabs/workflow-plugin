@@ -32,7 +32,10 @@ const HOUR = 3_600_000;
  * installed plugin's, or a shell call's that runs several commands.
  */
 const LONG = 20_000;
-/** A week of fewer built plans than this does not measure the long results: two would flag it. */
+/**
+ * A week of fewer built plans than this does not measure the long results (two
+ * would flag it), nor is its cost to build a plan compared with another week's.
+ */
 const FEW_BUILDS = 4;
 /**
  * A plan's path, and the path of a doc of an installed plugin (in the plugin
@@ -713,6 +716,37 @@ export function unbuiltOf(row, stops = []) {
   return [...spent].reduce((sum, i) => sum + (row.turnCost[i] || 0), 0);
 }
 
+/**
+ * Each build an executor's chat (`main`) pushed, `[{ plan, at, cost }]`: `at`
+ * the time of its first push's turn; `cost` every turn of the chat from the
+ * build's start (the chat's first turn, for its first build) to the next
+ * build's start or the chat's end, whatever day it ran, and the whole cost of
+ * each of the chat's subagents (`subs`, their transcripts) whose first turn
+ * falls in that span of time (decisions.md#token-review).
+ *
+ * Known limits: a build with no push (stopped for a change, or left for
+ * another chat) is in no plan's cost, and the `unbuilt` signal counts it; a
+ * chat last written before the week is not read, as for every number.
+ */
+export function buildsOf(main, subs = []) {
+  const { turns, segments } = main;
+  const { turnCost } = priced(main, 0, Infinity);
+  const helpers = subs
+    .filter((sub) => sub.turns.length)
+    .map((sub) => ({ at: sub.turns[0].at, cost: priced(sub, 0, Infinity).cost }));
+  return segments.flatMap((segment, i) => {
+    if (segment.pushTurn < 0) return [];
+    const from = i ? segment.start : 0;
+    const to = segments[i + 1]?.start ?? turns.length;
+    const startAt = i ? (turns[from]?.at ?? Infinity) : -Infinity;
+    const endAt = turns[to]?.at ?? Infinity;
+    let cost = 0;
+    for (let k = from; k < to; k++) cost += turnCost[k] || 0;
+    for (const sub of helpers) if (sub.at >= startAt && sub.at < endAt) cost += sub.cost;
+    return [{ plan: segment.plan, at: turns[segment.pushTurn].at, cost }];
+  });
+}
+
 /** Which of the queue's own subagents a subagent's file is, by its meta. */
 export function subKind(meta) {
   const what = `${meta?.description || ""} ${meta?.name || ""}`;
@@ -728,7 +762,10 @@ export function subKind(meta) {
  * included, in the transcripts of `dirs` (`*.jsonl`, and each session's
  * `<id>/subagents/agent-*.jsonl`, a subagent counted with the agent that
  * started it): `{ since, until, transcripts, total, kinds, agents, pushed,
- * planned, build, plan, signals, counts, pauses, compactions, warm }`, `signals` each
+ * planned, build, buildSpread, plan, signals, counts, pauses, compactions,
+ * warm }`, `pushed` the plans first pushed in the week, `build` the average of
+ * their whole builds (`buildsOf`) and `buildSpread` the builds' sample
+ * standard deviation, `signals` each
  * signal's number but the last, which needs the review before (`signalsOf`);
  * the last three by agent, each `{ n, cost }` (`priced`'s). `since` is seven days
  * before `now`'s day by default, `until` the day before it.
@@ -742,11 +779,12 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
   for (const path of dirs.flatMap((dir) => logsIn(dir, from))) {
     const main = readTranscript(path);
     if (!main?.turns.length) continue;
-    const row = { ...priced(main, from, end), role: main.role, one: main };
+    const row = { ...priced(main, from, end), role: main.role, one: main, subs: [] };
     if (row.turns) rows.push(row);
     for (const { path: subPath, meta } of subagentsOf(path)) {
       const sub = readTranscript(subPath, meta);
       if (!sub?.turns.length) continue;
+      row.subs.push(sub);
       const subRow = priced(sub, from, end);
       if (subRow.turns) rows.push({ ...subRow, role: main.role, sub: subKind(meta), one: sub });
     }
@@ -774,13 +812,26 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
     );
   const mains = (role) => rows.filter((r) => r.role === role && r.sub === undefined);
   const inWeek = (at) => at >= from && at < end;
-  const pushed = new Set(
-    mains("executor").flatMap((r) =>
-      r.one.segments
-        .filter((s) => s.pushTurn >= 0 && inWeek(r.one.turns[s.pushTurn]?.at))
-        .map((s) => s.plan),
-    ),
-  );
+  // Each plan first pushed in the week, its whole build: every chat's build of
+  // it added together, a push a copied chat holds again counted once, and a
+  // plan first pushed before the week, in a chat read, left out.
+  const byPush = new Map();
+  for (const r of mains("executor"))
+    for (const one of buildsOf(r.one, r.subs)) {
+      const key = `${one.plan} ${one.at}`;
+      if (!(byPush.get(key)?.cost >= one.cost)) byPush.set(key, one);
+    }
+  const byPlan = new Map();
+  for (const { plan, at, cost } of byPush.values()) {
+    const one = byPlan.get(plan) || { at, cost: 0 };
+    byPlan.set(plan, { at: Math.min(one.at, at), cost: one.cost + cost });
+  }
+  const builds = [...byPlan].filter(([, one]) => inWeek(one.at));
+  const pushed = new Set(builds.map(([plan]) => plan));
+  const costs = builds.map(([, one]) => one.cost);
+  const build = costs.length ? sum(costs, (c) => c) / costs.length : 0;
+  const buildSpread =
+    costs.length > 1 ? Math.sqrt(sum(costs, (c) => (c - build) ** 2) / (costs.length - 1)) : 0;
   const planned = new Set(
     mains("planner").flatMap((r) => r.one.segments.filter((s) => !s.fromPrompt).map((s) => s.plan)),
   );
@@ -834,7 +885,8 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
     agents,
     pushed: pushed.size,
     planned: planned.size,
-    build: pushed.size ? agents.executor / pushed.size : 0,
+    build,
+    buildSpread,
     plan: planned.size ? agents.planner / planned.size : 0,
     signals,
     // The two sums the `commands` signal is divided from, and the questions put
@@ -872,34 +924,60 @@ export function pastLimit(signal, value) {
 
 /**
  * Each signal's number and whether it is flagged: `[{ key, value, flagged }]`
- * in `SIGNALS`' order, the last against `before`'s cost to build a plan (a
- * review's numbers, or none). A number not measured is not flagged.
+ * in `SIGNALS`' order, `buildChange` against `before`'s cost to build a plan (a
+ * review's numbers, or none) by `buildChangeOf`. A number not measured is not
+ * flagged.
  */
 export function signalsOf(numbers, before = null) {
-  const change =
-    before?.build && numbers.build ? (100 * (numbers.build - before.build)) / before.build : null;
   return SIGNALS.map((signal) => {
-    const value = signal.key === "buildChange" ? change : numbers.signals[signal.key];
+    if (signal.key === "buildChange")
+      return { key: signal.key, ...buildChangeOf(signal, numbers, before) };
+    const value = numbers.signals[signal.key];
     return { key: signal.key, value, flagged: pastLimit(signal, value) };
   });
+}
+
+/**
+ * The cost to build a plan against the review before's, `{ value, flagged,
+ * chance }`: the change in percent, not measured with no review before or with
+ * fewer than `FEW_BUILDS` plans pushed in either week; flagged when past the
+ * limit and the rise in dollars is over twice its standard error, from both
+ * weeks' `pushed` and `buildSpread`, the review before's spread taken as this
+ * week's when it kept none (decisions.md#token-review). `chance`, the two
+ * weeks' builds, marks a change past the limit that is not flagged.
+ */
+function buildChangeOf(signal, numbers, before) {
+  const [n1, n0] = [numbers.pushed || 0, before?.pushed || 0];
+  if (!before?.build || !numbers.build || n1 < FEW_BUILDS || n0 < FEW_BUILDS)
+    return { value: null, flagged: false };
+  const rise = numbers.build - before.build;
+  // To the ninth place, so a rise of 15 percent is not past 15 by a rounding.
+  const value = Number(((100 * rise) / before.build).toFixed(9));
+  if (!pastLimit(signal, value)) return { value, flagged: false };
+  const s1 = numbers.buildSpread || 0;
+  const s0 = before.buildSpread ?? s1;
+  if (rise > 2 * Math.sqrt((s1 * s1) / n1 + (s0 * s0) / n0)) return { value, flagged: true };
+  return { value, flagged: false, chance: { now: n1, before: n0 } };
 }
 
 const percent = (n) => `${Math.round(n)}%`;
 const plans = (n) => `${n} plan${n === 1 ? "" : "s"}`;
 
 /** One signal's line. */
-function signalLine(signal, { value, flagged }, before) {
+function signalLine(signal, { value, flagged, chance }, before) {
   const head = `${flagged ? "flagged" : "within its limit"}  ${signal.name}`;
   if (signal.unit === "change") {
     const of = before ? `, of ${dayWords(before.at)}` : "";
     if (value === null)
       return before
-        ? `${head}${of}: no plan was pushed in one of the two weeks (limit: up ${signal.limit}%).`
+        ? `${head}${of}: not compared: one of the two weeks had under ${FEW_BUILDS} plans (limit: up ${signal.limit}%).`
         : `${head}: no review before this one yet (limit: up ${signal.limit}%).`;
     const said =
       Math.round(value) === 0
         ? "the same"
         : `${value > 0 ? "up" : "down"} ${Math.abs(Math.round(value))}%`;
+    if (chance)
+      return `${head}${of}: ${said}, no more than chance gives with ${chance.now} plans now and ${chance.before} before, so not flagged (limit: up ${signal.limit}%).`;
     return `${head}${of}: ${said} (limit: up ${signal.limit}%).${flagged ? ` ${WHERE[signal.where]}` : ""}`;
   }
   if (signal.unit === "tokens") {

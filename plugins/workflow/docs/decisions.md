@@ -1521,7 +1521,18 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   $2,211 and this plugin's $547. A subagent is counted with the chat
   that started it, a fifth of that week. The last twelve reviews'
   numbers are kept, so a week is compared with the one before once its
-  transcripts are gone. `plans tokens` prints the last review's week and
+  transcripts are gone. The cost to build a plan is each plan's whole
+  build, counted in the week of its first push. Dividing a week's dollars
+  by its pushes had charged a week of 37 builds for builds pushed the day
+  after it, $0.42 of a rise of $1.81. The rise is flagged only past 15
+  percent and past twice its standard error, worked out from the two
+  weeks' builds, their number and how far their costs lie apart, and
+  never with fewer than 4 builds in either week (Javi, 26 December): a
+  percentage alone flags what a benchmark tracker calls noise
+  (bencher.dev/docs/explanation/thresholds), and a second project's four
+  weeks gave $4.49, $6.26, $3.91 and $5.72, the last rise its executors'
+  106 container stacks against 44, with the cost of every other turn
+  unchanged. `plans tokens` prints the last review's week and
   says when it is not the latest, since one was read as the week after
   three fixes and was the week before them. Tool names are counted once
   between two compactions and at their length as read, not as JSON at

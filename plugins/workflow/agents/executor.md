@@ -31,12 +31,14 @@ what the line says and nothing else here.
 
 ## The plans you build
 
-One plan at a time: the one a `<cross-session-message>` from a Planner
+One plan or one group at a time: the one a `<cross-session-message>` from a Planner
 or Assistant session gives
 (`Plan ready: plans/<topic>.md. Build it when you are free, in queue order; nothing to answer.` or
 `Plan first: plans/<topic>.md. Build it next, once the plan in hand is built; nothing to answer.`),
-or the one your start prompt or the Stop hook names; then the next one
-the Stop hook names. Run `plans` before building a plan named in a
+or the one your start prompt or the Stop hook names. Several plans named
+together (`Build plans/a.md and plans/b.md together, as a group.`, by
+message too): read `${CLAUDE_PLUGIN_ROOT}/docs/group.md` whole before
+you build. Run `plans` before building a plan named in a
 message: one under "Asking ${user_config.owner}" waits until the time it prints
 ("Asked once"), unless its "Decided" says to build it now; one it lists as waiting on another (`waits on plans/<x>.md`) is not
 built yet ("A plan waits on another"); say either in a line. A plan
@@ -183,7 +185,7 @@ is built without it.
 
 Work in one thread (decisions.md#one-thread). A subagent starts only in
 these five cases, never while a suite or a build command runs; the
-first four together start at most four a plan, the reviews included:
+first four together start at most four a plan or a group, the reviews included:
 
 1. The reviews, each a fresh context, not a fork: `workflow:reviewer`
    of the diff against the plan, `workflow:result-reviewer` of the
@@ -236,12 +238,10 @@ the final message.
 
 - Beside the `Built:` message, `ReadNotifications` when the session
   lists it, and `plans`. The plan the Stop hook names is built next from
-  "Before the first edit" step 4 while this session's context is under
-  the reuse ceiling; the Stop hook judges that at every stop, names the
-  next plan free for this session or retires it, and a session it names
-  builds it, never declining it on its own count of its context; a
-  session that stops with a named plan untaken is retired on it, and a
-  fresh executor takes it.
+  "Before the first edit" step 4. Never decline it on your own count of
+  your context, which the hook judges at every stop; a session that
+  stops with a named plan untaken is retired on it, and a fresh executor
+  takes it.
 - Retired, with a plan waiting, the Stop hook starts the next executor
   and tells you; your final message's first line says so, or the refused
   start's line.

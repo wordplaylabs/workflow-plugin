@@ -1579,7 +1579,7 @@ describe("several executors build at once", () => {
       }) || "{}",
     );
     expect(second.hookSpecificOutput?.permissionDecisionReason).toBe(
-      "plans/b.md is not taken: this session is building plans/a.md, and an executor builds one plan at a time.",
+      "plans/b.md is not taken: this session is building plans/a.md, and an executor builds one plan or one group at a time.",
     );
     // The session the line shortens corrects its own line, and nothing is refused.
     const own = edit(holder, `session ${holder.slice(0, 8)}\n`, `session ${holder}\n`);

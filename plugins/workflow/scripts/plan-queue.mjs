@@ -418,7 +418,7 @@ const WAITING_STATES = ["brief", "planning", "ready", "planned", "handed"];
 
 /** The queue's own status lines, dated, never a plan's "## Building it" section. */
 const STATUS_HEADING =
-  /^## (?:Planning, |Building, |Resumed, |Stopped, |(?:Ended|Held) on a permission prompt, |Handing over\b)/;
+  /^## (?:Planning, |Building, |Resumed, |Stopped, |(?:Ended|Held) on a permission prompt, |Handing over\b|Taken out of a group, )/;
 /** Those of them that hold the call a permission prompt was about (`promptEdit`). */
 const PROMPT_HEADING = /^## (?:Ended|Held) on a permission prompt, /;
 /** A plan's dated header line, as `stateOf` reads it: its kind and its day. */
@@ -434,8 +434,8 @@ const HEADER_LINE = new RegExp(`${PLAN_HEADER.source}|${BRIEF_HEADER.source}`);
 /**
  * **A plan's text without the queue's status sections**
  * (decisions.md#plan-state-in-file): each Planning, Building, Resumed,
- * Stopped, Ended or Held on a permission prompt, or Handing over line with its
- * body, up to the next `## ` or the header line. A
+ * Stopped, Ended or Held on a permission prompt, Handing over, or Taken out of a
+ * group line with its body, up to the next `## ` or the header line. A
  * hand-over written between the title and the header pushed the header past
  * the lines `stateOf` reads, and the plan fell out of every list.
  */
@@ -907,7 +907,8 @@ function sessionIdSource(sessionId) {
  * or twice in a row at one step. A held twin, a plan still asking and a short
  * plan not handed on are ready or planned here, and marked where the plans are
  * read together (`linkTwins`, `askingIn`, `heldPlans`). `prompted` marks a
- * file held on a permission prompt, whatever its state (`promptedOf`).
+ * file held on a permission prompt, whatever its state (`promptedOf`), and
+ * `takenOut` a plan taken out of its group (`takenOutOf`), otherwise ready.
  */
 export function stateOf(text, { mtime = 0, live = null } = {}) {
   // **A plan is a plan before it is a brief**: its header is read first, and
@@ -958,6 +959,7 @@ export function stateOf(text, { mtime = 0, live = null } = {}) {
     issue: issueOf(text),
     twin: twinOf(text),
     prompted: promptedOf(text),
+    takenOut: takenOutOf(text),
   };
   // Dropped before built: nobody writes both, and the drop is the last word.
   if (dropped) return { ...plan, state: "dropped", ...dropped };
@@ -1030,6 +1032,8 @@ export function stateOf(text, { mtime = 0, live = null } = {}) {
       branch: branch ? branch[0] : "",
       step: step ? step[1].trim() : "",
       tree: /^executor-\d+$/.test(tree) ? tree : "",
+      // The rest of its group, as `groupedEdit` names it.
+      group: /^This plan was built in a group with (.+?), whose /m.exec(section)?.[1] || "",
     };
   }
   // A date that does not parse (NaN) is no date on or after the queue's start.
@@ -1095,6 +1099,17 @@ export function stoppedOf(text = "") {
  */
 export function promptedOf(text = "") {
   const m = /^## Held on a permission prompt, ([^,\n]+)/m.exec(withoutFences(text));
+  return m ? { day: m[1].trim() } : null;
+}
+
+/**
+ * **A plan's `## Taken out of a group, <date>` section**
+ * (decisions.md#group-loses-its-failing-plan), written by the executor of a
+ * group whose checks the plan failed, outside a fenced block: `{ day }`; null
+ * with none. The plan is ready, and built alone (`groupFor`).
+ */
+export function takenOutOf(text = "") {
+  const m = /^## Taken out of a group, ([^,\n]+)/m.exec(withoutFences(text));
   return m ? { day: m[1].trim() } : null;
 }
 
@@ -1688,11 +1703,17 @@ export function statusOf(row) {
 /** `statusOf` a chat that stands on a permission prompt. */
 const ON_PROMPT = "waiting for input, permission prompt";
 
+/** The plans of `plans` session `sessionId` is building: one, or every one of a group. */
+const buildingOf = (plans, sessionId) =>
+  plans.filter((plan) => plan.state === "building" && sameSession(plan.session, sessionId));
+
 /**
  * The live sessions of a kind (`executor` or `planner`), each with where it
  * works (`checkout` or a worktree's name), its branch, whether it holds the
  * lock, whether it is retired, and the plan its Building line (an
- * executor's) or the brief its Planning line (a planner's) names.
+ * executor's) or the brief its Planning line (a planner's) names; `builds`, every
+ * plan an executor's Building line is in, a group's all
+ * (decisions.md#plans-built-together).
  */
 export function sessionsOf(
   kind,
@@ -1741,6 +1762,8 @@ export function sessionsOf(
               ?.path) ||
           (kind === "planner" && inHand(state, { checkout })[0]) ||
           "",
+        builds:
+          kind === "executor" ? buildingOf(plans, row.sessionId).map((plan) => plan.path) : [],
         // When its end timer fires, if it is left quiet.
         endsAt: state?.end?.at || 0,
         // The keep-warm messages sent it in a row (decisions.md#kept-warm).
@@ -1945,7 +1968,11 @@ export function describeSession(one) {
     one.where === "checkout"
       ? "in the checkout"
       : `in ${one.where}${one.branch ? ` on ${one.branch}` : ""}`,
-    one.on ? `building ${one.on}` : "",
+    one.builds?.length > 1
+      ? `building ${andList(one.builds)} together`
+      : one.on
+        ? `building ${one.on}`
+        : "",
     // "running browser", "waiting for browser" (decisions.md#resource-slots).
     ...(one.holding || []),
     keptWords(one),
@@ -3627,6 +3654,12 @@ function asStuck(held) {
   return held ? { ...held, why: "asked" } : null;
 }
 
+/** The connectors turned `off` that the first of `paths` to name one needs, and that plan's path. */
+function neededBy(paths, off) {
+  const needsFor = paths.find((path) => serversNamed(planText(path), off).length) || paths[0];
+  return { needs: serversNamed(planText(needsFor), off), needsFor };
+}
+
 /** Why an executor started without connector `server` is retired before plan `path`. */
 function neededWhy(server, path) {
   return `it was started without the connector ${server}, which ${path} needs. The queue starts a new executor on that plan by itself, with the connector on; there is nothing for you to do`;
@@ -3792,11 +3825,16 @@ export function decideStop({
   const taken = pool.filter(({ verdict }) => verdict.reuse);
   const paths = taken.map(({ plan }) => plan.path);
   const why = taken[0].verdict.why;
+  const named = andList(taken.map(({ plan }) => annotate(plan)));
   return {
     refuse: true,
     told: paths,
     kept: { paths, why },
-    reason: `A plan is waiting and this session can take it: ${taken.map(({ plan }) => annotate(plan)).join(", ")} (${why}). Build it next.`,
+    // More than one is a group (`groupFor`, decisions.md#plans-built-together).
+    reason:
+      taken.length > 1
+        ? `Plans are waiting and this session can take them as a group: ${named} (${why}). Build them together next.`
+        : `A plan is waiting and this session can take it: ${named} (${why}). Build it next.`,
   };
 }
 
@@ -4280,11 +4318,11 @@ export function promptEdit(
 }
 
 /** What the assistant chat is told of a file held on a permission prompt. */
-function promptMessage(path, { who, agent, command, tool, by }) {
+function promptMessage([path, ...others], { who, agent, command, tool, by }) {
   const asked = command
     ? `The command Claude Code asked about, from ${promptBy(by)}:\n\n${promptCall({ command, tool })}`
     : "The command could not be read from the chat's transcript.";
-  return `Prompt: ${path}.\n${who} stood on a permission prompt a second time while it worked on this file, and the queue ended it. No chat is started on the file while its section "Held on a permission prompt" stands. ${asked}\n\nFollow "Hiccups" in your agent file: write into the file how the next chat gets the same result without that command, take the section out and run ${promptStart(path, agent)}; tell ${owner()} only if the file is held again.`;
+  return `Prompt: ${path}.\n${who} stood on a permission prompt a second time while it worked on this file, and the queue ended it. No chat is started on the file while its section "Held on a permission prompt" stands. ${asked}\n\nFollow "Hiccups" in your agent file: write into the file how the next chat gets the same result without that command, take the section out${others.length ? ` there and in ${andList(others)}, built with it as a group,` : ""} and run ${promptStart(path, agent)}; tell ${owner()} only if the file is held again.`;
 }
 
 /**
@@ -4299,6 +4337,25 @@ export function goneEdit(text, { sessionId, branch = "", tree = "", day = today(
     `## Handing over, ${day}, by the queue\n\nStep in hand: unknown, session ${sessionId}'s process was not running when a start looked${where}. Read the branch's commits for what it did.\n`,
   );
 }
+
+/**
+ * A hand-over `edit` that, for a plan built in a group, says with which plans, so
+ * the executor resuming it finds their commits on the branch
+ * (decisions.md#plans-built-together), one resumed alone too. `edit` itself with
+ * no `others`.
+ */
+function groupedEdit(edit, others) {
+  if (!others.length) return edit;
+  const note = `This plan was built in a group with ${andList(others)}, whose work may be in the same worktree. Before going on, read "Cut off" in the plugin's docs/group.md.`;
+  return (text, where, path) =>
+    edit(text, where, path).replace(
+      /^(## Handing over[^\n]*\n\nStep in hand: [^\n]*\n)/m,
+      (section) => `${section}\n${note}\n`,
+    );
+}
+
+/** The paths of `plans` but `path`: the rest of a plan's group. */
+const restOf = (plans, path) => plans.map((plan) => plan.path).filter((one) => one !== path);
 
 /**
  * What the Stop hook writes into a plan its session still holds when it
@@ -5064,11 +5121,17 @@ export function sweepTemp({ dir = tmpdir(), live = [], now = Date.now(), age = D
   return removed;
 }
 
-/** An executor's first prompt: the plans, or the handed plan to resume. */
-export function startPrompt(path, plans) {
-  const handed = plans.find((plan) => plan.state === "handed" && plan.path === path);
-  if (handed) return `Resume ${handed.path} from its "Handing over" section.`;
-  return `Build ${path}.`;
+/**
+ * An executor's first prompt: the plan, or the plans of a group (`groupFor`),
+ * to build, or to resume when they were handed over.
+ */
+export function startPrompt(paths, plans) {
+  const handed = plans.some((plan) => plan.state === "handed" && plan.path === paths[0]);
+  if (paths.length < 2)
+    return handed ? `Resume ${paths[0]} from its "Handing over" section.` : `Build ${paths[0]}.`;
+  return handed
+    ? `Resume ${andList(paths)}, one group, from their "Handing over" sections.`
+    : `Build ${andList(paths)} together, as a group.`;
 }
 
 /**
@@ -6142,32 +6205,83 @@ function endSession(
   // again so nothing it wrote while stopping is lost, and the queue resumes it
   // now: the lock released, a fresh executor or planner started in its place.
   release(sessionId);
-  let text = plan.text;
-  try {
-    text = readFileSync(plan.file, "utf8");
-  } catch {
-    // Gone: nothing to hand over.
-    return { ended: true, line };
-  }
   const where = { sessionId, branch: branchOf(row.cwd), tree: treeNameOf(row.cwd) };
   const agent = plan.state === "planning" ? "planner" : "executor";
-  if (prompt) {
-    const edit = promptEdit(text, { ...where, ...prompt, path: plan.path });
-    replaceFile(plan.file, edit.text);
-    if (edit.held)
-      return {
-        ended: true,
-        line: `${line} ${plan.path} is held, and the assistant is told.`,
-        told: { path: plan.path, message: promptMessage(plan.path, { who, agent, ...prompt }) },
-      };
-  } else writeFileSync(plan.file, endedEdit(text, where));
-  const started = start([plan.path], { replace: sessionId, agent });
+  // Every plan of a group its executor was building
+  // (decisions.md#plans-built-together): the queue does not know whose work the
+  // prompt was about, so each carries the command to avoid.
+  const held = [];
+  const edit = (text, by, path) => {
+    if (!prompt) return endedEdit(text, by);
+    const one = promptEdit(text, { ...by, ...prompt, path });
+    if (one.held) held.push(path);
+    return one.text;
+  };
+  const edits = groupEdits(
+    agent === "executor" ? buildingOf(plans, sessionId) : [plan],
+    where,
+    edit,
+  );
+  // Gone: nothing to hand over.
+  if (!edits.length) return { ended: true, line };
+  const unwritten = writeTogether(edits);
+  if (unwritten) return { ended: true, line: `${line} Not handed over: ${unwritten}.` };
+  const over = edits.map((one) => one.plan.path);
+  if (held.length)
+    return {
+      ended: true,
+      line: `${line} ${andList(held)} ${held.length === 1 ? "is" : "are"} held, and the assistant is told.`,
+      told: { path: held[0], message: promptMessage(held, { who, agent, ...prompt }) },
+    };
+  const started = start([over[0]], { replace: sessionId, agent });
   return {
     ended: true,
     // An executor started on the plan: the net starts none beside it.
     ...(agent === "executor" ? { handed: true } : {}),
-    line: `${line} ${plan.path} is handed over.\n${started}`,
+    line: `${line} ${andList(over)} ${over.length === 1 ? "is" : "are"} handed over.\n${started}`,
   };
+}
+
+/**
+ * The hand-overs, for `writeTogether`, of every plan of `building`, one or a
+ * group's, but `but`: by `edit` on each text as it reads now. One gone is left out.
+ */
+function groupEdits(building, where, edit, but = "") {
+  return building.flatMap((plan) => {
+    if (plan.path === but) return [];
+    try {
+      const before = readFileSync(plan.file, "utf8");
+      const after = groupedEdit(edit, restOf(building, plan.path))(before, where, plan.path);
+      return [{ plan, before, after }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/**
+ * Writes every edit (`{ plan, before, after }`), each by a file beside the plan
+ * renamed over it, or none: one that fails puts the ones written back. The words
+ * for a failure, "" when all are written.
+ */
+function writeTogether(edits) {
+  const written = [];
+  for (const edit of edits) {
+    try {
+      replaceFile(edit.plan.file, edit.after);
+      written.push(edit);
+    } catch (error) {
+      for (const done of written) {
+        try {
+          replaceFile(done.plan.file, done.before);
+        } catch {
+          // Left handed: a later stop or start reads it so.
+        }
+      }
+      return `the hand-over of ${edit.plan.path} could not be written (${firstLine(error)})`;
+    }
+  }
+  return "";
 }
 
 /**
@@ -6303,7 +6417,7 @@ function changeCommand(args = []) {
   // not written one yet, which holds its claim and builds nothing else.
   const taken = readClaims(plans, live)[path];
   const elsewhere = (id) =>
-    plans.some((p) => p.path !== path && p.state === "building" && sameSession(p.session, id));
+    buildingOf(plans, id).some((p) => p.path !== path && !groupedWith(taken, p.path));
   const row =
     live.find((one) =>
       plan.state === "building"
@@ -6349,6 +6463,14 @@ function changeCommand(args = []) {
     };
   }
   if (row) noteChanged(row.name);
+  // The rest of its group goes on without it (decisions.md#plans-built-together).
+  let failed = "";
+  if (row) {
+    const by = { sessionId: row.sessionId, ...where };
+    failed = writeTogether(groupEdits(buildingOf(plans, row.sessionId), by, goneEdit, path));
+    dropClaimsOf(row.sessionId, live);
+  }
+  const rest = failed ? ` The rest of its group is not handed over: ${failed}.` : "";
   const net = () => {
     unclaim(path, mine);
     const started = startOnReady();
@@ -6388,7 +6510,7 @@ function changeCommand(args = []) {
     };
   }
   return {
-    said: `Stopped ${path}${who ? `: ${who} is ended` : ""}. No executor will take the plan until you run plans start on it. First write the change into the plan's file and take out the "Stopped" section this command has just written into that file, then run: plans start ${path}${net()}`,
+    said: `Stopped ${path}${who ? `: ${who} is ended` : ""}. No executor will take the plan until you run plans start on it. First write the change into the plan's file and take out the "Stopped" section this command has just written into that file, then run: plans start ${path}${rest}${net()}`,
     status: 0,
   };
 }
@@ -6796,8 +6918,7 @@ export function start(paths, options = {}) {
   // there, is passed over by the next start, which may read the sessions
   // before the new chat is listed; a chat started here is at work beside the
   // next start, listed or not, and a plan started here is held from it as
-  // claimed, so it leases at most one plan of a topic, or of the day's
-  // fixes; the session replaced and the owner's word go with the first start.
+  // claimed, so it leases at most one plan of a topic; the session replaced and the owner's word go with the first start.
   // A start that gives its plan back, judged again once it holds it or its
   // plan or number taken by another start at that moment, is passed by the
   // next start, which goes on to the next free plan, reading a Building line
@@ -6810,10 +6931,7 @@ export function start(paths, options = {}) {
   let said = startHere(paths, { ...options, out, lately });
   // The paths handed on: those started, and those given unless the start
   // was refused or gave its plan back (/code-review).
-  const handed = [
-    ...(out.refused || out.gaveBack ? [] : paths),
-    ...(out.started?.path ? [out.started.path] : []),
-  ];
+  const handed = [...(out.refused || out.gaveBack ? [] : paths), ...(out.started?.paths || [])];
   const kind = options.agent === "planner" || options.agent === "assistant" ? "" : "executor";
   if (options.timer && kind && !options.dry) {
     const started = [];
@@ -6824,7 +6942,7 @@ export function start(paths, options = {}) {
     for (let i = 1; i < paths.length + proj().executors; i++) {
       if (out.started) {
         going.push(out.started.name);
-        started.push(out.started.path);
+        started.push(...out.started.paths);
         if (out.started.number) passed.push(out.started.number);
       } else if (out.refused) passed.push(out.refused);
       else if (out.gaveBack) given.push(out.gaveBack);
@@ -6835,7 +6953,7 @@ export function start(paths, options = {}) {
       if (!rest.length) break;
       out = {};
       said = `${said}\n${startHere(rest, { ...next, passed, going, leased: started, again: true, out, lately })}`;
-      if (out.started?.path) handed.push(out.started.path);
+      if (out.started) handed.push(...out.started.paths);
     }
   }
   // **A plan that corrects a built one** says so (decisions.md#worth-by-trial).
@@ -7054,6 +7172,76 @@ export function freePlans(plans, { claims = {}, own = {} } = {}) {
     }
     return { ...plan, waitsOn: null };
   });
+}
+
+/** The plans' paths a line names. */
+const pathsNamed = (line = "") => line.match(/plans\/[\w.-]+\.md/g) || [];
+
+/** The most plans one executor builds as a group: about four (Javi, 26 December 2026). */
+const GROUP = 4;
+
+/**
+ * The area a plan is of: the first glob of the project's `areas` that holds
+ * every code file it changes, at least one; "" with none.
+ */
+function areaOf(files, areas = []) {
+  const code = files.filter((file) => !PROSE.test(file));
+  if (!code.length) return "";
+  return (
+    areas.find((area) => {
+      const pattern = globToRegExp(area);
+      return code.every((file) => pattern.test(file));
+    }) || ""
+  );
+}
+
+/**
+ * The area plan `plan` may be grouped under, "" when it is built alone: it is
+ * small (a fix with `land: pull-request`, else a short plan), ready, waits on no
+ * plan, was neither put first nor taken out of a group, has no issue, and
+ * changes no file on a `sensitive` path.
+ */
+function groupArea(plan, { land, areas, sensitive = [] }) {
+  if (!areas?.length || plan.state !== "ready" || plan.waitsOn) return "";
+  if (plan.first || plan.issue || plan.takenOut) return "";
+  const small =
+    land === "pull-request"
+      ? plan.lands?.kind === "fix" && !plan.lands.now
+      : plan.kind === "Short plan";
+  if (!small) return "";
+  const files = changedFiles(plan.text);
+  if (sensitive.some((glob) => files.some((file) => globToRegExp(glob).test(file)))) return "";
+  return areaOf(files, areas);
+}
+
+/**
+ * **Small plans of one area are built together**
+ * (decisions.md#plans-built-together): the plans handed out with `plan`, itself
+ * first. `plans` are the free ones, in the queue's order: the others of `plan`'s
+ * area (`groupArea`) join it, `GROUP` in all, and no group waits to fill. A plan
+ * handed over is resumed with every other whose hand-over names its worktree and
+ * its branch, or, with the branch unread as in the middle of a rebase, that its
+ * own names as of its group, whatever the project's areas say now. `project` gives `areas`,
+ * `land` and `sensitive`.
+ */
+export function groupFor(plan, plans, project) {
+  const others = plans.filter((one) => one.path !== plan.path && !one.waitsOn);
+  if (plan.state === "handed") {
+    if (!plan.tree) return [plan];
+    const branch = plan.branch === "(unknown)" ? "" : plan.branch;
+    const named = pathsNamed(plan.group);
+    const together = (one) =>
+      branch ? one.branch === branch : named.includes(one.path) && one.branch === plan.branch;
+    return [
+      plan,
+      ...others.filter(
+        (one) => one.state === "handed" && !one.stuck && one.tree === plan.tree && together(one),
+      ),
+    ];
+  }
+  const area = groupArea(plan, project);
+  if (!area) return [plan];
+  return [plan, ...others.filter((one) => groupArea(one, project) === area)].slice(0, GROUP);
 }
 
 /**
@@ -7329,7 +7517,9 @@ function dropClaimsOf(sessionId, live) {
  * the latest in the table, read under the guard, so no two share a time and
  * the order of two claims never changes once written; a hold continued keeps
  * its `started` and `number` too, so a session taking its own claim again
- * within the span keeps it (Codex C5). `release`, keys `from` holds that go in
+ * within the span keeps it (Codex C5). `group`, the paths handed out together,
+ * so the session may write its Building line in each (`takenWords`); `along`, the
+ * others of them that `from` holds, handed over in the same write. `release`, keys `from` holds that go in
  * the same write, as a start lets its number's slot go with the hand-over
  * (Codex C2); `wait`, how long the guard is waited for.
  */
@@ -7344,6 +7534,8 @@ function claim(
     launched = false,
     started = 0,
     number = 0,
+    group = [],
+    along = [],
     release = [],
     wait = 3000,
   },
@@ -7379,7 +7571,12 @@ function claim(
       ...(launched ? { launched: true } : {}),
       ...(started ? { started } : {}),
       ...(number ? { number } : {}),
+      ...(group.length > 1 ? { group } : {}),
     };
+    // The rest of the group, held by the same start, in this one write.
+    const { number: _number, ...same } = table[path];
+    for (const key of along)
+      if (from && table[key]?.holder === from) table[key] = { ...same, at: table[key].at };
     for (const key of release) if (from && table[key]?.holder === from) delete table[key];
     claimed = true;
     return table;
@@ -7844,8 +8041,9 @@ export function topicQueued(plans, topic, but = "") {
 }
 
 /**
- * **`plans reviews <start> <plan>`** (decisions.md#reviews-by-size): which
- * of the project's reviews the build of `plan` runs, from the commit `start`
+ * **`plans reviews <start> <plan> [<plan> …]`** (decisions.md#reviews-by-size):
+ * which of the project's reviews the build of `plan`, or of the plans of a group
+ * as one build (decisions.md#group-is-one-build), runs, from the commit `start`
  * its branch was taken at, in the one line the executor follows and "Built"
  * carries. The diff is read where the command runs, the executor's worktree,
  * when that is the queue's checkout or one of its worktrees; else in the
@@ -7855,7 +8053,7 @@ export function topicQueued(plans, topic, but = "") {
  * `Result review:` line adds the result review (decisions.md#result-review).
  * `{ said, status }`; refusals are `main`'s.
  */
-function reviewsCommand([start, plan]) {
+function reviewsCommand([start, ...given]) {
   const here = (() => {
     const top = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd: process.cwd(),
@@ -7865,13 +8063,17 @@ function reviewsCommand([start, plan]) {
     const dir = top.status === 0 ? top.stdout.trim() : "";
     return dir && checkoutOf(dir) === root ? dir : root;
   })();
-  const path = queuePath(plan);
-  let planText = null;
-  try {
-    planText = readFileSync(resolve(root, path), "utf8");
-  } catch {
-    // Unread: every review runs, and the line says why.
-  }
+  const plans = given.map(queuePath).map((path) => {
+    try {
+      const text = readFileSync(resolve(root, path), "utf8");
+      // The plan asks for the result review by a line above its first section
+      // (decisions.md#result-review); an unread plan asks for none.
+      return { path, text, asked: asksResult(headOf(text)) };
+    } catch {
+      // Unread: every review runs, and the line says why.
+      return { path, text: null, asked: false };
+    }
+  });
   // The checkout's globs and the worktree's together: a build adds a glob to
   // a list in its own commit and is sorted by it, and one that drops a glob,
   // or leaves its file unreadable, loosens nothing (/code-review).
@@ -7880,18 +8082,14 @@ function reviewsCommand([start, plan]) {
   const result = reviewsOf({
     root: here,
     start,
-    planText,
+    plans,
     project: { reviews: proj().reviews, ui: both("ui"), sensitive: both("sensitive") },
-    // The plan asks for the result review by a line above its first section
-    // (decisions.md#result-review); an unread plan asks for none.
-    asked: planText != null && asksResult(headOf(planText)),
     // A trial leaves a review out of some builds by lot
     // (decisions.md#worth-by-trial); the day is `dailyNow`'s, so a test sets it.
     trial: proj().trial,
-    plan: path,
     today: dayOf(dailyNow()),
   });
-  return { said: reviewsWords(result, { start, plan: path }), status: 0 };
+  return { said: reviewsWords(result, { start }), status: 0 };
 }
 
 /**
@@ -8344,8 +8542,9 @@ function startHere(
         sessionId: plan.session,
         where,
         before: plan.text,
-        text: goneEdit(plan.text, where),
+        edit: groupedEdit(goneEdit, restOf(buildingOf(read, plan.session), plan.path)),
       };
+      gone[plan.path].text = gone[plan.path].edit(plan.text, where);
     }
     if (Object.keys(gone).length)
       read = readPlans(
@@ -8547,30 +8746,46 @@ function startHere(
     sessionAt = Boolean(taker.session);
     // A usage reset's start deferred again keeps every plan it still has.
     if (timer) batch = paths;
-    paths = [pick.path];
+    // With the small plans of its area, or the rest of a group handed over
+    // (decisions.md#plans-built-together).
+    const group = groupFor(
+      pick,
+      free.filter((p) => !p.waitsOn && !claims[p.path]),
+      proj(),
+    );
+    paths = group.map((p) => p.path);
     // An idle chat with room is sent the plan by message, as a planner is a
     // brief; a timer's start, which nobody watches, starts a fresh one.
     const chat = taker.session;
     if (chat && /^idle\b/.test(chat.status || "") && !timer && !net && !pausedSince()) {
       // A chat started without a connector the plan names is not sent it (Codex C2).
-      const needs = serversNamed(pick.text || "", startedWithout(chat.name));
-      const room = needs.length
-        ? { reuse: false, why: neededWhy(needs[0], pick.path) }
+      const off = startedWithout(chat.name);
+      const needing = group.find((p) => serversNamed(p.text || "", off).length);
+      const room = needing
+        ? { reuse: false, why: neededWhy(serversNamed(needing.text, off)[0], needing.path) }
         : mayReuse({
             usage: chat.usage,
-            shared: sharedWith(pick.path, pick.text, chat, chat.seen),
+            shared: Math.max(...group.map((p) => sharedWith(p.path, p.text, chat, chat.seen))),
             inputs: reuseNow(),
             kind: "executor",
             fallback: proj().reuse.executor,
           });
       if (room.reuse) {
         const who = `${chat.name} [${String(chat.sessionId).slice(0, 8)}]`;
-        const line = pick.first
-          ? `Plan first: ${pick.path}. Build it next, once the plan in hand is built; nothing to answer.`
-          : `Plan ready: ${pick.path}. Build it when you are free, in queue order; nothing to answer.`;
-        if (!dry && !claim(pick.path, { holder: chat.sessionId, name: chat.name, live }))
+        const take = (path) =>
+          claim(path, { holder: chat.sessionId, name: chat.name, live, group: paths });
+        if (!dry && !take(pick.path))
           return claimedWords(pick.path, readJson(files.claims())?.[pick.path] || {}, live);
-        messaged = `${who} in executor-${number} is idle with room for ${pick.path} (${room.why}): send it the plan with SendMessage, one message: ${line} It has until ${hhmm(Date.now() + ANSWER_WINDOW)} to take it; then a fresh executor is started on it.`;
+        // One another start takes at this moment is left to it.
+        if (!dry) paths = [pick.path, ...paths.slice(1).filter(take)];
+        const several = paths.length > 1;
+        const line = several
+          ? startPrompt(paths, plans)
+          : pick.first
+            ? `Plan first: ${pick.path}. Build it next, once the plan in hand is built; nothing to answer.`
+            : `Plan ready: ${pick.path}. Build it when you are free, in queue order; nothing to answer.`;
+        const it = several ? "them" : "it";
+        messaged = `${who} in executor-${number} is idle with room for ${andList(paths)} (${room.why}): send it the plan${several ? "s" : ""} with SendMessage, one message: ${line} It has until ${hhmm(Date.now() + ANSWER_WINDOW)} to take ${it}; then a fresh executor is started on ${it}.`;
       }
     }
   }
@@ -8765,10 +8980,7 @@ function startHere(
                     ),
               // The connectors the plan names that the chat was started without.
               ...(kind === "executor" && paths.length
-                ? {
-                    needs: serversNamed(planText(paths[0]), startedWithout(one.name)),
-                    needsFor: paths[0],
-                  }
+                ? neededBy(paths, startedWithout(one.name))
                 : {}),
             })),
     brief: kind === "executor" ? "" : paths[0] || "",
@@ -8881,7 +9093,7 @@ function startHere(
   const pastWords = decision.past
     ? `${owner()} said to start it ("${said}"), past: ${decision.past}`
     : "";
-  const prompt =
+  let prompt =
     kind === "planner"
       ? plannerPrompt(paths[0])
       : kind === "assistant"
@@ -8896,7 +9108,7 @@ function startHere(
             : isNote(paths[0])
               ? githubPrompt(paths[0])
               : assistantPrompt(paths[0])
-        : startPrompt(paths[0], plans);
+        : startPrompt(paths, plans);
   // **The agent file's effort, on the command line**: a settings
   // file's effort for the model outranks the frontmatter, and the user
   // settings set Opus to medium for the assistant; the command line outranks both.
@@ -9005,7 +9217,6 @@ function startHere(
   // once never share one; the assistant has one name and its own slot.
   const name =
     (kind !== "assistant" && holdName(kind, liveNames({ fresh: true }))) || decision.name;
-  const args = argsFor(name);
   // **A stale idle session is replaced**: retired and its lock released
   // before the launch, so the new executor's first prompt finds the lock
   // free; a launch that fails gives both back.
@@ -9037,7 +9248,7 @@ function startHere(
     const now = onDisk(path);
     if (now === null || !buildingIds(now).some((id) => sameSession(id, one.sessionId)))
       return false;
-    if (now !== one.before) Object.assign(one, { before: now, text: goneEdit(now, one.where) });
+    if (now !== one.before) Object.assign(one, { before: now, text: one.edit(now, one.where) });
     writeFileSync(join(root, path), one.text);
     return true;
   });
@@ -9056,8 +9267,15 @@ function startHere(
   // retired: its claim orders two handed plans (decisions.md#plan-waits-on).
   // A retired session's plan is free to any start until then: the first to
   // claim it has it.
-  const before = tree && replace ? (readJson(files.claims()) || {})[paths[0]] : null;
-  const back = before && holdsClaim(before, replace, live) ? before : undefined;
+  // So with each plan of a group.
+  const before = tree && replace ? readJson(files.claims()) || {} : {};
+  const back = Object.fromEntries(
+    paths
+      .filter((path) => before[path] && holdsClaim(before[path], replace, live))
+      .map((path) => [path, before[path]]),
+  );
+  // Lets go of a plan this start holds, its claim put back as it was.
+  const letGo = (path) => unclaim(path, starter, { back: back[path], to: replace });
   // Gives back what this start took: its name, unless the launch failed
   // (`keepName`), the replaced sessions' state and lock, an executor's plan
   // claim, put back as it was, but to no retired session, and its number's
@@ -9072,14 +9290,19 @@ function startHere(
       if (lock?.sessionId === old.sessionId) writeJson(files.lock(number), lock);
     }
     if (tree && claims) {
-      unclaim(paths[0], starter, { back, to: replace });
+      paths.forEach(letGo);
       unclaim(`slot:${number}`, starter);
     }
     for (const [path, one] of handed)
       if (onDisk(path) === one.text) writeFileSync(join(root, path), one.before);
   };
   if (tree) {
-    const plan = claim(paths[0], { holder: starter, name, live, from: back ? replace : "" });
+    const group = paths;
+    const take = (path) =>
+      claim(path, { holder: starter, name, live, from: back[path] ? replace : "", group });
+    const plan = take(paths[0]);
+    // A plan of the group that another start took at this moment is left to it.
+    if (plan) paths = [paths[0], ...paths.slice(1).filter(take)];
     const slot = plan && claim(`slot:${number}`, { holder: starter, name, live });
     // A start that took the number's slot once another let it go reads the
     // other's claim naming the number (Codex C1).
@@ -9109,18 +9332,23 @@ function startHere(
         Object.fromEntries(
           Object.entries(current.others).filter(([, one]) => (one.holder === starter) === mine),
         );
-      const was = plans.find((p) => p.path === paths[0]);
-      const fresh = now.find((p) => p.path === paths[0]);
-      const still = freePlans(now, {
+      const freeNow = freePlans(now, {
         claims: holding(split(false)),
         own: { ...current.own, ...split(true) },
-      }).find((p) => p.path === paths[0]);
-      // No longer ready or handed, or handed over since the read, when the
-      // worktree and prompt were chosen; a path the read finds no plan in, or
-      // an old one, is taken as named.
-      const taken = fresh
-        ? fresh.state !== "old" && (!still || Boolean(was && fresh.state !== was.state))
-        : Boolean(was && was.state !== "old");
+      });
+      const judged = (path) => {
+        const was = plans.find((p) => p.path === path);
+        const fresh = now.find((p) => p.path === path);
+        const still = freeNow.find((p) => p.path === path);
+        // No longer ready or handed, or handed over since the read, when the
+        // worktree and prompt were chosen; a path the read finds no plan in, or
+        // an old one, is taken as named.
+        const taken = fresh
+          ? fresh.state !== "old" && (!still || Boolean(was && fresh.state !== was.state))
+          : Boolean(was && was.state !== "old");
+        return { fresh, still, taken };
+      };
+      const { fresh, still, taken } = judged(paths[0]);
       if (still?.waitsOn || taken) {
         giveBack();
         out.gaveBack = paths[0];
@@ -9134,6 +9362,15 @@ function startHere(
         if (fresh?.askingIn) return askingWords(fresh);
         return `${paths[0]} or executor-${number} was taken by another start at this moment; plans shows the queue.`;
       }
+      // Another plan of the group that no longer stands is let go, and the rest start.
+      const [first, ...rest] = paths;
+      const stands = rest.filter((path) => {
+        const one = judged(path);
+        return !one.still?.waitsOn && !one.taken;
+      });
+      for (const path of rest) if (!stands.includes(path)) letGo(path);
+      paths = [first, ...stands];
+      prompt = startPrompt(paths, plans);
     }
   }
   // **A planner's brief is reserved before the launch**, under the lease
@@ -9189,7 +9426,7 @@ function startHere(
   let noPaseo = refuses();
   const byPaseo = noPaseo === "" ? launchPaseo(name, prompt) : null;
   if (typeof byPaseo === "string") noPaseo = byPaseo;
-  const seen = byPaseo?.id ? byPaseo : launch(args, name, kind, tree || root, known);
+  const seen = byPaseo?.id ? byPaseo : launch(argsFor(name), name, kind, tree || root, known);
   // A launch not confirmed leaves the cold chat as it is; the next start judges again.
   if (cold && !seen?.id) rmSync(files.assistantAfter(), { force: true });
   if (kind === "assistant") unclaim("slot:assistant", starter);
@@ -9312,6 +9549,8 @@ function startHere(
       launched: !row && Boolean(seen?.launched) && Boolean(id),
       started: Date.now(),
       number,
+      group: paths,
+      along: paths.slice(1),
       release: [`slot:${number}`],
       // A guard left by a dead writer is taken after ten seconds.
       wait: 12_000,
@@ -9326,11 +9565,11 @@ function startHere(
       const guard = `.claude/${basename(files.claims())}.guard being held past twelve seconds`;
       if (stopped) {
         giveBack({ claims: false });
-        return `${name} was not started: ${paths[0]} could not be handed to it, ${guard}; it was stopped, and plans shows the queue.`;
+        return `${name} was not started: ${andList(paths)} could not be handed to it, ${guard}; it was stopped, and plans shows the queue.`;
       }
       return id
-        ? `${name} was started on ${paths[0]}, but it could not be handed to it, ${guard}, and it could not be stopped: end it with plans end ${id.slice(0, 8)} --now.`
-        : `${name} may have started on ${paths[0]}, which could not be handed to it, ${guard}; claude agents could not be read, so it is not confirmed: plans shows the queue once it lists the chats.`;
+        ? `${name} was started on ${andList(paths)}, but it could not be handed to it, ${guard}, and it could not be stopped: end it with plans end ${id.slice(0, 8)} --now.`
+        : `${name} may have started on ${andList(paths)}, which could not be handed to it, ${guard}; claude agents could not be read, so it is not confirmed: plans shows the queue once it lists the chats.`;
     }
   }
   // The deferrals keep the paths this start did not take, and their timers.
@@ -9435,7 +9674,7 @@ function startHere(
   // A planner started by the assistant, with nothing to replace, still ends
   // the retired planners' chats: the next planner starting is their cut-off.
   if (kind === "planner") stopRetiredPlanners(live, { except: replace });
-  out.started = { name, path: paths[0], number: tree ? number : 0 };
+  out.started = { name, paths, number: tree ? number : 0 };
   const what = paths.length
     ? `was started on: ${paths.join(", ")}${tree ? `, in ${basename(tree)}` : ""}`
     : daily
@@ -10673,7 +10912,7 @@ export function list({ all = false, live, related = true, readers = null } = {})
         p.waitsOn ? `waits on ${p.waitsOn.path} (${p.waitsOn.why})` : "",
         p.waitsTree ? `waits on executor-${p.waitsTree}, where it was built` : "",
         p.claim
-          ? `${p.claim.name || String(p.claim.holder).slice(0, 8)} takes it, since ${hhmm(p.claim.at)}`
+          ? `${p.claim.name || String(p.claim.holder).slice(0, 8)} takes it${p.claim.group ? " in a group" : ""}, since ${hhmm(p.claim.at)}`
           : "",
         p.asks && !p.stopped ? "unanswered, the executor decides" : "",
         p.stuck ? "stuck, the assistant takes it" : "",
@@ -12365,32 +12604,16 @@ function handOverHeld(plans, sessionId, input, why, live = null) {
     for (const plan of held) {
       const before = readFileSync(plan.file, "utf8");
       if (!holds(before, stateOf(before, { live }))) continue;
-      edits.push({ plan, before, after: retiredEdit(before, where) });
+      const edit = groupedEdit(retiredEdit, restOf(held, plan.path));
+      edits.push({ plan, before, after: edit(before, where) });
     }
   } catch (error) {
     return { paths: [], failed: `a plan could not be read again (${firstLine(error)})` };
   }
-  const written = [];
-  for (const edit of edits) {
-    try {
-      replaceFile(edit.plan.file, edit.after);
-      written.push(edit);
-    } catch (error) {
-      for (const done of written) {
-        try {
-          replaceFile(done.plan.file, done.before);
-        } catch {
-          // Left handed: a later stop reads it so.
-        }
-      }
-      return {
-        paths: [],
-        failed: `the hand-over of ${edit.plan.path} could not be written (${firstLine(error)})`,
-      };
-    }
-  }
+  const failed = writeTogether(edits);
+  if (failed) return { paths: [], failed };
   return {
-    paths: written.filter((one) => !stateOf(one.after).stuck).map((one) => one.plan.path),
+    paths: edits.filter((one) => !stateOf(one.after).stuck).map((one) => one.plan.path),
     failed: "",
   };
 }
@@ -12490,30 +12713,34 @@ function firstDropped(input) {
   return `${path} is first (${firstWords({ first }).replace(/^first /, "")}): keep its line, ${line}, above the first ## section. Only ${owner()}'s word takes it out: plans first --undo ${path}.`;
 }
 
+/** Whether claim `one` was made for a group that `path` is in too (`groupFor`). */
+const groupedWith = (one, path) => Boolean(one?.group?.includes(path));
+
 /** The refusal of a second plan to a session building one. */
 function oneAtATime(path, other) {
-  return `${path} is not taken: this session is building ${other}, and an executor builds one plan at a time.`;
+  return `${path} is not taken: this session is building ${other}, and an executor builds one plan or one group at a time.`;
 }
 
 /**
  * **A Building line is refused on a plan that is not this session's to
  * take**: one built already, one another live session is building or holds a
- * claim on, one that waits on another. The plans as read before the line; ""
- * when it may take it.
+ * claim on, one that waits on another, a second one but of the group the
+ * session was given (decisions.md#plans-built-together). The plans as read
+ * before the line; "" when it may take it.
  */
 function takenWords(path, plans, live, sessionId) {
   const plan = plans.find((p) => p.path === path);
   if (!plan) return "";
   if (plan.state === "built") return `${path} is built already: its "Built" section stands.`;
-  const mine = plans.find(
-    (p) => p.state === "building" && sameSession(p.session, sessionId) && p.path !== path,
+  const { others, own } = claimsFor(plans, live, sessionId);
+  const mine = buildingOf(plans, sessionId).find(
+    (p) => p.path !== path && !groupedWith(own[path], p.path),
   );
   if (mine) return oneAtATime(path, mine.path);
   if (live && plan.state === "building" && !sameSession(plan.session, sessionId)) {
     const name = live?.find((row) => row.sessionId === plan.session)?.name;
     return claimedWords(path, { holder: plan.session, name, at: plan.mtime || Date.now() });
   }
-  const { others, own } = claimsFor(plans, live, sessionId);
   if (others[path]) return claimedWords(path, others[path], live);
   // A handed plan resumed stays handed, so it goes before the other handed
   // plans as `freePlans` gave it to its start.
@@ -13798,7 +14025,11 @@ function hook(mode, input) {
     const hold = (paths) => {
       const state = readState(sessionId);
       const held = [...new Set([...(state.held || []), ...paths])];
-      if (held.length !== (state.held || []).length) writeJson(statePath, { ...state, held });
+      // Taken, it was not declined: taken out of its group and named again, it
+      // is judged as new (`decideStop`).
+      const told = (state.told || []).filter((path) => !paths.includes(path));
+      if (held.length !== (state.held || []).length || told.length !== (state.told || []).length)
+        writeJson(statePath, { ...state, held, told });
     };
     // A Building line written by a shell command: found by reading the plans
     // after the fact, since no tool hook could refuse it. **On a plan still
@@ -13846,6 +14077,7 @@ function hook(mode, input) {
         // A plan put first ahead (decisions.md#plan-put-first) is read with the
         // sessions in hand only.
         const queued = live ? asStood : [];
+        const ours = claimsFor(asStood, live, sessionId).own;
         for (const plan of unjudged) {
           const asking = heldFromBuilding(plan.path, plan.text, live, { mtime: hookTime(plan) });
           const ahead = asking
@@ -13855,11 +14087,11 @@ function hook(mode, input) {
           // an edit's line is, and the plan counts as judged, so a failing
           // list is not asked again on every command. Judged as the plans
           // stood before the line. One line a
-          // command: a second taken in it is refused.
+          // command: a second taken in it is refused, but one of the same group.
           const refused =
             asking || ahead.length
               ? ""
-              : newly.length
+              : newly.some((path) => !groupedWith(ours[plan.path], path))
                 ? oneAtATime(plan.path, newly[0])
                 : takenWords(plan.path, asStood, live, sessionId);
           if (!asking && !ahead.length && !refused) {
@@ -13969,25 +14201,28 @@ function hook(mode, input) {
     writeJson(statePath, state);
     armEnd(sessionId, live);
     const plans = readPlans(join(root, "plans"), liveIds(live));
-    const plan = plans.find((p) => p.state === "building" && sameSession(p.session, sessionId));
-    if (!plan) return;
-    writeFileSync(
-      plan.file,
-      cutoffEdit(plan.text, {
-        sessionId,
-        branch: branchOf(input.cwd),
-        tree:
-          treeNameOf(input.cwd) ||
-          (executorNumber(input) ? `executor-${executorNumber(input)}` : ""),
-      }),
-    );
+    // One, or every plan of a group, which one executor resumes together.
+    const held = buildingOf(plans, sessionId);
+    if (!held.length) return;
+    const where = {
+      sessionId,
+      branch: branchOf(input.cwd),
+      tree:
+        treeNameOf(input.cwd) || (executorNumber(input) ? `executor-${executorNumber(input)}` : ""),
+    };
+    const failed = writeTogether(groupEdits(held, where, cutoffEdit));
+    // Still this session's, whose process ends: the next start hands them over.
+    if (failed) return;
     // A model's own limit, the executor's on any model but Opus, starts
     // it again now on Opus.
     const model = limit
       ? fallbackModel(limit.model, { ...heldLimits(), [limit.model]: limit })
       : "";
     const at = model ? 0 : startAfterReset(input.transcript_path, limit);
-    start([plan.path], { replace: sessionId, at, model });
+    start(
+      held.map((plan) => plan.path),
+      { replace: sessionId, at, model },
+    );
     return;
   }
   if (mode === "stop") {
@@ -14004,7 +14239,7 @@ function hook(mode, input) {
     // hook that failed) still stops the retired planner whose plan it took.
     stopTakenPlanners(live);
     // "Asked once": a plan its planner is still asking about is not named.
-    // **One plan at a time**: the first plan free for this session, one
+    // **One plan, or one group, at a time**: the first plan free for this session, one
     // that waits on none and that no other session holds a claim on; a
     // handed plan only its own number's, or one whose worktree is no
     // executor's now.
@@ -14021,29 +14256,36 @@ function hook(mode, input) {
     // option was lowered, finishes the plan in hand and takes no other
     // (decisions.md#executors-per-machine).
     const mayName = !current && !state.retired && !pausedSince() && mine <= proj().executors;
-    const waiting = (
-      mayName
-        ? [
-            free.find(
-              (p) => p.state === "ready" && claim(p.path, { holder: sessionId, name, live }),
-            ),
-          ]
-        : []
-    )
-      .filter(Boolean)
-      // Judged again with the claims as they are now: another stop may have
-      // claimed a plan this one waits on meanwhile.
-      .filter((p) => {
-        const now = claimsFor(plans, live, sessionId);
-        const still = freePlans(withAsking(plans, live), {
-          claims: now.others,
-          own: now.own,
-        }).find((one) => one.path === p.path);
-        if (still && !still.waitsOn) return true;
-        unclaim(p.path, sessionId);
-        return false;
-      })
-      .map((p) => ({ ...p, shared: sharedWith(p.path, p.text, state, seenOf(sessionId)) }));
+    // **With the small plans of its area** (decisions.md#plans-built-together),
+    // each claimed for this session too; one another stop claims first is left
+    // to it.
+    const take = (p, group) =>
+      claim(p.path, { holder: sessionId, name, live, group: group.map((one) => one.path) });
+    let claimed = [];
+    if (mayName)
+      for (const p of free) {
+        if (p.state !== "ready") continue;
+        const group = groupFor(p, free, proj());
+        if (!take(p, group)) continue;
+        claimed = [p, ...group.slice(1).filter((one) => take(one, group))];
+        break;
+      }
+    // Judged again with the claims as they are now: another stop may have
+    // claimed a plan this one waits on meanwhile.
+    const now = claimed.length ? claimsFor(plans, live, sessionId) : null;
+    const still = now
+      ? freePlans(withAsking(plans, live), { claims: now.others, own: now.own })
+      : [];
+    const stands = claimed.filter((p) => {
+      const one = still.find((other) => other.path === p.path);
+      if (one && !one.waitsOn) return true;
+      unclaim(p.path, sessionId);
+      return false;
+    });
+    // A group is judged as one: by the most any of its plans shares with the chat.
+    const seen = stands.length ? seenOf(sessionId) : {};
+    const shared = Math.max(0, ...stands.map((p) => sharedWith(p.path, p.text, state, seen)));
+    const waiting = stands.map((p) => ({ ...p, shared }));
     const handed = free.filter((p) => {
       if (p.state !== "handed") return false;
       const n = Number(/^executor-(\d+)$/.exec(p.tree || "")?.[1]) || 0;
@@ -14108,7 +14350,9 @@ function hook(mode, input) {
       staged: current ? [] : stagedRecord(recordTree(input)),
     });
     // A plan claimed and not named goes back to the queue.
-    if (waiting.length && !decision?.kept && !decision?.retire) unclaim(waiting[0].path, sessionId);
+    if (!decision?.retire)
+      for (const { path } of waiting)
+        if (!decision?.kept?.paths.includes(path)) unclaim(path, sessionId);
     // **A build waiting in the middle of its work is kept warm**
     // (decisions.md#kept-warm).
     const warm = Boolean(current) && !state.retired;
@@ -14153,7 +14397,7 @@ function hook(mode, input) {
     // worktree, and its stop is held for it to write the section; its next
     // stop reads the plan handed. A stop already held once passes, told.
     if (kept.failed) {
-      if (waiting.length) unclaim(waiting[0].path, sessionId);
+      for (const { path } of waiting) unclaim(path, sessionId);
       const words = `Not retired yet: ${kept.failed}. Write its "Handing over" section by the agent file's "Going on" (the step in hand, the branch, the worktree, what is not committed), then stop.`;
       if (!input.stop_hook_active) {
         process.stdout.write(JSON.stringify({ decision: "block", reason: words }));
@@ -16880,6 +17124,16 @@ function reportsFaults(written) {
   for (const name of Object.keys(written).filter((one) => one !== "prompt" && one !== "paths"))
     lines.push(`reports: ${name} is not read; the key takes prompt and paths`);
   return lines;
+}
+
+/** `plans check`'s line for the `areas` key as written (decisions.md#plans-built-together). */
+function areasFaults(written, unread = []) {
+  const listed = written === undefined || written === "" || Array.isArray(written);
+  return listed && !unread.some((at) => at.under === "areas")
+    ? []
+    : [
+        'In .claude/workflow.md, areas must be a list of path patterns, one for each area, such as "apps/forum/**".',
+      ];
 }
 
 /** `plans check`'s line for the `trial` key as written (decisions.md#worth-by-trial). */
@@ -19881,6 +20135,7 @@ function checkCommand() {
     ...ledByFile("daily", dailyFaults(proj().written.daily)),
     ...trialFaults(proj().written.trial),
     ...ledByFile("timezone", timezoneFaults(proj().written.timezone)),
+    ...areasFaults(proj().written.areas, proj().written.unread),
     ...labelFaults(proj().written.labels, proj().written.unread),
     ...reportsFaults(proj().written.reports),
     ...siblingFaults(proj().written.projects, proj().written.senders, proj().written.machines).map(
@@ -20584,10 +20839,10 @@ const COMMANDS = [
   {
     word: "reviews",
     usage:
-      'plans reviews <start> <plan>   which reviews a build runs, given the commit the build began from and the plan\'s path: every review .claude/workflow.md names, or only the review against the plan when the build is small; the result review only for a plan with a line beginning "Result review:"',
+      'plans reviews <start> <plan> [<plan> ...]   which reviews a build runs, given the commit the build began from and the plan\'s path, or the paths of the plans built together: every review .claude/workflow.md names, or only the review against the plan when the build is small; the result review only for a plan with a line beginning "Result review:"',
     options: {},
     run: ({ positionals }) =>
-      positionals.length === 2 && positionals.every(Boolean)
+      positionals.length >= 2 && positionals.every(Boolean)
         ? reviewsCommand(positionals).said
         : refuse(
             "plans reviews takes the commit the build began from and the plan's path: plans reviews <start> plans/<topic>.md",

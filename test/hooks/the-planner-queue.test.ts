@@ -2281,9 +2281,8 @@ if (args[0] === "run") {
         { state: "ready", path: "plans/a.md" },
         { state: "ready", path: "plans/b.md" },
       ];
-      // One plan a start.
-      expect(startPrompt("plans/a.md", plans)).toBe("Build plans/a.md.");
-      expect(startPrompt("plans/x.md", [{ state: "handed", path: "plans/x.md" }])).toBe(
+      expect(startPrompt(["plans/a.md"], plans)).toBe("Build plans/a.md.");
+      expect(startPrompt(["plans/x.md"], [{ state: "handed", path: "plans/x.md" }])).toBe(
         'Resume plans/x.md from its "Handing over" section.',
       );
       expect(assistantPrompt("plans/x.md")).toBe("Built: plans/x.md.");

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -67,12 +67,41 @@ import {
   stateFile,
   header,
   fakeClaude,
+  fixture,
   withOrigin,
   listIn,
   listWith,
 } from "./helpers";
 
 describe("plan-queue", () => {
+  // `plans check` says an areas key that is no list of globs, and nothing of one that is.
+  it("areas is a list of globs", () => {
+    const checked = (front: string) => {
+      const done = spawnSync("node", [join(here, "plan-queue.mjs"), "check"], {
+        input: "",
+        encoding: "utf8",
+        env: { ...process.env, CLAUDE_PROJECT_DIR: fixture("Areas", front), WORKFLOW_LIVE: "[]" },
+      });
+      return { said: done.stdout, status: done.status };
+    };
+    const words =
+      'In .claude/workflow.md, areas must be a list of path patterns, one for each area, such as "apps/forum/**".';
+    for (const front of [
+      'areas: "apps/forum/**"\n',
+      "areas:\n  forum: apps/forum\n",
+      "areas:\n  - apps/forum/**\n  not a pattern\n",
+    ]) {
+      const bad = checked(front);
+      expect(bad.said, front).toContain(words);
+      expect(bad.status, front).toBe(1);
+    }
+    for (const front of ["", "areas:\n", 'areas:\n  - "apps/forum/**"\n  - packages/ui/**\n']) {
+      const good = checked(front);
+      expect(good.said, front).not.toContain("areas");
+      expect(good.status, front).toBe(0);
+    }
+  });
+
   const plan = (path: string, extra: object = {}) => ({
     path,
     asks: false,
@@ -734,7 +763,7 @@ describe("plan-queue", () => {
       const out = decideStop({ waiting });
       expect(out).toMatchObject({ refuse: true, told: ["plans/a.md", "plans/b.md"] });
       expect(out!.reason).toContain(
-        'plans/a.md, plans/b.md (decisions unanswered: the recommended options, "Asked once")',
+        'Plans are waiting and this session can take them as a group: plans/a.md and plans/b.md (decisions unanswered: the recommended options, "Asked once") (',
       );
       // Told and still waiting: not named twice, the session is retired on them.
       expect(decideStop({ waiting, told: ["plans/a.md", "plans/b.md"] })).toEqual({

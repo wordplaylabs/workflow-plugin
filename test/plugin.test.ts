@@ -1251,6 +1251,7 @@ describe("the handbook holds every rule the plugin cites", () => {
       })),
       ...[
         ["push.md", "executor.md"],
+        ["group.md", "executor.md"],
         ["handing-on.md", "assistant.md"],
         ["linking.md", "assistant.md"],
         ["after-a-build.md", "assistant.md"],
@@ -3144,7 +3145,7 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
   const plugin = new URL("../plugins/workflow/", import.meta.url).pathname;
   const read = (path: string) => readFileSync(join(plugin, path), "utf8");
 
-  it("holds landing.md, description.md, github.md, github-writing.md, handing-on.md, linking.md, after-a-build.md, push.md and the skills' files to thirty thousand characters", () => {
+  it("holds landing.md, description.md, github.md, github-writing.md, group.md, handing-on.md, linking.md, after-a-build.md, push.md and the skills' files to thirty thousand characters", () => {
     // A skill's files are read whole when it runs.
     const skills = readdirSync(join(plugin, "skills"), { recursive: true, encoding: "utf8" })
       .filter((name) => name.endsWith(".md"))
@@ -3167,6 +3168,7 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
           "description.md",
           "github.md",
           "github-writing.md",
+          "group.md",
           "handing-on.md",
           "linking.md",
           "after-a-build.md",
@@ -3192,6 +3194,7 @@ describe("a file an agent reads whole at a step is thirty thousand characters at
       "description.md",
       "github-writing.md",
       "github.md",
+      "group.md",
       "handing-on.md",
       "landing.md",
       "linking.md",
@@ -3228,7 +3231,12 @@ describe("an agent file is fifteen thousand characters at most", () => {
     for (const agent of readdirSync(join(plugin, "agents")))
       for (const path of named(agent)) expect(existsSync(join(plugin, path)), path).toBe(true);
     expect(named("executor.md")).toEqual(
-      expect.arrayContaining(["docs/push.md", "docs/landing.md", "docs/description.md"]),
+      expect.arrayContaining([
+        "docs/push.md",
+        "docs/group.md",
+        "docs/landing.md",
+        "docs/description.md",
+      ]),
     );
     expect(named("assistant.md")).toEqual(
       expect.arrayContaining(["docs/handing-on.md", "docs/after-a-build.md", "docs/github.md"]),
@@ -3243,7 +3251,12 @@ describe("an agent file is fifteen thousand characters at most", () => {
     const assistant = read("agents/assistant.md");
     for (const heading of ["\n## Where each topic ends\n", "\n## Decisions taken\n"])
       expect(assistant, heading).toContain(heading);
-    for (const step of ["docs/push.md", "docs/handing-on.md", "docs/after-a-build.md"])
+    for (const step of [
+      "docs/push.md",
+      "docs/group.md",
+      "docs/handing-on.md",
+      "docs/after-a-build.md",
+    ])
       expect(read(step), step).not.toContain("${");
   });
 });

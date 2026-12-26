@@ -588,7 +588,7 @@ export function checkoutOf(dir) {
 }
 
 /**
- * `{ name, branch, run, land, ui, sensitive, catalogue, inherits, tools, mcp, deny, executors, capped,
+ * `{ name, branch, run, land, ui, sensitive, areas, catalogue, inherits, tools, mcp, deny, executors, capped,
  * resources, second, written, local, assistant, projects, senders, machines, form, reuse, daily, trial, timezone, labels, reports, reviews, body, pullRequests, people, found }` for the project
  * at `root`: the name defaults to the directory's, the branch to the
  * remote's default (else main; `plans init` writes the branch checked out
@@ -667,6 +667,10 @@ export function project(root) {
     // schema or the code that reads or writes people's data
     // (decisions.md#reviews-by-size).
     sensitive: list(front.sensitive),
+    // The path globs of the project's areas, whose small plans one executor
+    // builds together (decisions.md#plans-built-together); none, and every plan
+    // is built alone.
+    areas: Array.isArray(front.areas) ? front.areas : [],
     // A directory or one `.md` file; `inherits` the catalogues it overrides
     // by id, farthest first; `tools` the tool names (regular expressions)
     // whose calls change what a person sees; `mcp` the MCP configs every chat
@@ -693,6 +697,7 @@ export function project(root) {
       daily,
       trial: front.trial,
       labels: front.labels,
+      areas: front.areas,
       reports: front.reports,
       timezone,
       assistant: mine.assistant,

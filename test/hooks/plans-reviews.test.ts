@@ -340,12 +340,77 @@ describe("plans reviews", () => {
     );
   });
 
+  /** Two plans, `a.md` and `b.md`, each a commit of `n` lines, and the start of both. */
+  const group = (dir: string, n: number, words = "None changes.\n", head = "") => {
+    const paths = ["a", "b"].map((name) => {
+      writeFileSync(
+        join(dir, "plans", `${name}.md`),
+        `${header("26 December 2026")}${name === "b" ? head : ""}## The words\n\n${name === "b" ? words : "None changes.\n"}`,
+      );
+      return `plans/${name}.md`;
+    });
+    const start = build(dir, { "src/a.js": lines(n) });
+    build(dir, { "src/b.js": lines(n) });
+    return [start, ...paths];
+  };
+
+  it("a group is sorted by its whole diff", () => {
+    const dir = repoWith();
+    expect(reviews(dir, group(dir, 20)).stdout).toBe(
+      `${every}40 lines added or deleted in 2 files by 2 plans together, and a small build changes 30 lines at most.\n`,
+    );
+    const small = repoWith();
+    expect(reviews(small, group(small, 10)).stdout).toBe(
+      "Reviews: plan. Only the review of the build against its plan runs. These 2 plans together are small: 20 lines added or deleted in 2 files by 2 plans together, no changed file is part of what a user sees on screen or listed as sensitive (the ui and sensitive lists in .claude/workflow.md), and none of the plans asks for a change to wording a user reads. code-review and codex are left out.\n",
+    );
+    // What the second plan has, the group has.
+    const words = repoWith();
+    const table = "| String | Where |\n|---|---|\n| `Saved.` | the toast |\n";
+    expect(reviews(words, group(words, 10, table)).stdout).toBe(
+      `${every}20 lines added or deleted in 2 files by 2 plans together, and one of the plans asks for a change to wording a user reads.\n`,
+    );
+    const asks = repoWith();
+    expect(
+      reviews(asks, group(asks, 10, undefined, "Result review: the page.\n\n")).stdout,
+    ).toContain(
+      'is among them: one of the plans asks for it by a line beginning "Result review:".\n',
+    );
+    const [start, first] = group(dir, 5);
+    expect(reviews(dir, [start, first, "plans/gone.md"]).stdout).toBe(
+      `${every}plans/gone.md could not be read, so whether that plan changes wording a user reads is not known.\n`,
+    );
+  });
+
+  it("a group's lot is its first plan's", () => {
+    const trial = { part: "code-review", until: "2027-04-15" };
+    const dir = repoWith("trial: code-review until 2027-04-15\n");
+    const names = Array.from({ length: 40 }, (_, i) => `plans/p${i}.md`);
+    const withPath = names.find((one) => armOf(trial, one) === "with")!;
+    const without = names.find((one) => armOf(trial, one) === "without")!;
+    for (const path of [withPath, without])
+      writeFileSync(join(dir, path), header("26 December 2026"));
+    const start = build(dir, { "src/a.js": lines(40) });
+    const said = (...paths: string[]) => reviews(dir, [start, ...paths]).stdout;
+    expect(said(without, withPath)).toContain(
+      "Reviews: plan, codex. 40 lines added or deleted in 1 file by 2 plans together. The code review is left out of these 2 plans together. Until",
+    );
+    expect(said(withPath, without)).toContain(
+      "The code review runs on these 2 plans together. Until",
+    );
+    // One plan that touches another person's part bars the lot.
+    writeFileSync(
+      join(dir, withPath),
+      `${header("26 December 2026")}Touches Ana's part (the player).\n`,
+    );
+    expect(said(without, withPath)).not.toContain("Until");
+  });
+
   it("plans reviews without a start and a plan is refused with exit 2", () => {
     const dir = repoWith();
     const path = plan(dir);
     const refusal =
       "plans: plans reviews takes the commit the build began from and the plan's path: plans reviews <start> plans/<topic>.md";
-    for (const args of [[], ["HEAD"], ["HEAD", path, "more"], ["", path]]) {
+    for (const args of [[], ["HEAD"], ["HEAD", path, ""], ["", path]]) {
       const done = reviews(dir, args);
       expect(done.status).toBe(2);
       expect(done.stdout).toBe("");

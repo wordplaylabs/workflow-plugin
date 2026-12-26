@@ -7,7 +7,8 @@ before it writes "Built" when it is no longer in front of it
 name in quotation marks that is no heading here is a rule of the
 handbook or a heading of the agent file ("Before the first edit", "A
 question is decided, not asked"). With `land: pull-request`, "push" is
-the landing the agent file names.
+the landing the agent file names. For several plans built together,
+`<the plugin>/docs/group.md` says where these steps differ.
 
 ## Before the push
 

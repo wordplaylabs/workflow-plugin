@@ -68,7 +68,7 @@ find by opening a file the plan or the project file names is left out;
 and a string the scripts parse (a section heading, a line `plans`
 reads, a message's first line) is written out exactly, in backticks.
 The step files are `docs/push.md` (the executor's push and what follows
-it), `docs/handing-on.md` (the assistant's short plan and brief, and the
+it), `docs/group.md` (the executor's build of several plans together), `docs/handing-on.md` (the assistant's short plan and brief, and the
 daily prompt), `docs/linking.md` (how two projects, or one
 project and every project on a machine, are set up to message each other),
 `docs/after-a-build.md` (what the assistant does when a
@@ -76,7 +76,7 @@ plan is built or planned: the follow-ups and the decisions taken),
 `docs/github.md`, `docs/landing.md`,
 `docs/description.md`, and `docs/github-writing.md`, which says how a
 text for GitHub and a commit message are worded. The prompt the queue starts a chat with is one line: the path and what
-it is (`Plan plans/<x>.md: it is a brief.`, `Build plans/<x>.md.`, `Built: plans/<x>.md.`, `Daily: <the file>.`), and a hook's words
+it is (`Plan plans/<x>.md: it is a brief.`, `Build plans/<x>.md.`, a group's plans in one line, `Built: plans/<x>.md.`, `Daily: <the file>.`), and a hook's words
 are the state and the facts, with the rule named by its heading in the
 agent file where the agent must act. (decisions.md#agent-file-is-instructions)
 
@@ -336,6 +336,8 @@ reviews:                  # the reviews before a push. With no reviews key, four
   - code-review
 sensitive:                # path globs where a change of any size gets every review, such as a schema or the code that reads or writes people's data
   - "prisma/**"
+areas:                    # path globs, each one area of the project, whose small plans one executor builds together (see "Small plans of one area are built together"); omit and every plan is built alone
+  - "apps/forum/**"
 note: \JaviAI             # the writing plugin's note command; omit for notes in the report
 reply: \javi              # the command the author answers notes with
 ---
@@ -704,6 +706,7 @@ these sections:
   the next chat on the plan or brief avoids as it goes on with it.
 - `## Held on a permission prompt, <date>, session <id>`: held from every
   executor and planner until the assistant takes the section out.
+- `## Taken out of a group, <date>`: ready, and built alone.
 - `## Dropped, <date>`: nobody's, on the owner's word, with the why.
 - `## Ready, <date>`: what a plan with an `Issue: #<n>.` line waits for.
 A session is named by its id or a unique start of it, eight characters
@@ -743,7 +746,7 @@ lists the executors, says the option lowered the file's number
 (decisions.md#executors-per-machine). A queue's first executor starts
 whatever the machine's load; another starts only while the machine is
 not busy, as "A heavy step takes a slot" says it, and the queue tries
-again every two minutes. Each builds one plan at a time, and the
+again every two minutes. Each builds one plan or one group at a time, and the
 lowest-numbered free one takes the next plan it may build. A plan whose
 executor is cut off, ended or retired is handed over, and
 resumed in the worktree it was built in. Its steps are in
@@ -1081,9 +1084,25 @@ owner's, by the `timezone` key. `plans fixes` says the day's branch. Its
 steps are in `docs/landing.md`, "A fix". (decisions.md#days-fixes,
 decisions.md#owners-day, decisions.md#fixes-side-by-side)
 
+**Small plans of one area are built together.** A project turns this on
+by naming its areas, path globs under the project file's `areas`; a plan
+is of the first area that holds every code file it changes. In a project
+with `land: pull-request` a small plan is a fix (`Lands: fix.`); in any
+other it is a short plan. One put first, with an `Issue` line, or
+changing a file on a `sensitive` path is built alone. An executor given
+a small plan is given the free small plans of its area with it, oldest
+first, as a group of four at most; no plan waits for a group to fill.
+The group is one branch, one commit a plan and one push, and its checks,
+suites and reviews run once, on all of it. A plan that cannot be built,
+or still fails the checks after two fixes of its own, is taken out and
+built alone later, and the rest go on. A group's steps are in
+`docs/group.md`. (decisions.md#plans-built-together,
+decisions.md#group-loses-its-failing-plan,
+decisions.md#group-is-one-build)
+
 **The executor works in one thread**: a subagent only for the reviews, a
 sweep that would flood its context, a failure unexplained after two
-attempts or one long verbose read, at most four a plan, each with a
+attempts or one long verbose read, at most four a plan or a group, each with a
 four-part brief, and beside them only the cold readers; never a second
 executor. Each response takes in the whole context again, so it does all
 that waits on no result still to come. Its steps are in
@@ -1095,8 +1114,8 @@ plans/<topic>.md` decides from the diff which of the reviews the project
 file's `reviews` key names a build runs. A build is small when it
 changes 30 lines or fewer, all text, on no `ui` or `sensitive` path, and
 its plan changes no string a person reads: `code-review` and `codex` are
-left out, unless the list has no `plan`, and then all of it runs. Its
-steps are in `docs/push.md`, "Before the push", step 2.
+left out, unless the list has no `plan`, and then all of it runs. A
+group is one build, sorted by its whole diff. Its steps are in `docs/push.md`, "Before the push", step 2.
 (decisions.md#reviews-by-size)
 
 **A second model reviews a plan's diff.** Codex reads the branch in a

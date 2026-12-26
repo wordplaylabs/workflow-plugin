@@ -955,7 +955,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   line.** (Javi, 30 October) GitHub links a `#<n>` and writes a backlink
   on the other pull request, so its people see it where they read.
 - `executor-pool` **A queue has as many executors as its project file
-  says, one by default; each builds one plan at a time, the
+  says, one by default; each builds one plan or one group at a time, the
   lowest-numbered free one takes the next, and its Stop hook holds the
   stop on a red run or pull request, then reuses or retires the
   session.** (Javi, 24 November) The executors were the bottleneck:
@@ -2254,6 +2254,33 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   (`resource-slots`) held around the second read and the write. Known
   limit: an edit by a person, or by another machine's queue, in the
   moment between that read and the write is still replaced.
+- `plans-built-together` **Small plans of one area are built together by
+  one executor, four at most, and checked and reviewed once as a group;
+  a project turns this on by naming its areas.** (Javi, 26 December)
+  Measured in a project over 77 builds of one day: tests and app builds
+  took 33 of a build's 43 minutes, the reviews 2. Rust's rollups test
+  many small changes as one
+  (https://forge.rust-lang.org/release/rollups.html). Small is a fix or
+  a short plan, the mark a plan has before it is built, as a rollup goes
+  by a mark given at approval. An area is a glob of the project file's
+  `areas`, as Zuul gates together the projects that name one shared
+  queue (https://zuul-ci.org/docs/zuul/latest/gating.html). No group
+  waits to fill (`plans-reach-an-executor`).
+- `group-loses-its-failing-plan` **A plan that cannot be built, or still
+  fails the group's checks after two fixes, is taken out; the rest are
+  checked again and pushed, and it is built alone.** (Javi, 26 December)
+  GitHub's merge queue removes a failing pull request and builds the
+  ones behind it again without it
+  (https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue).
+  Each plan keeps its own commit, so one can be dropped or reverted
+  without the rest.
+- `group-is-one-build` **A group is sorted for its reviews as one build,
+  by its whole diff, and each review runs once on it.** (per
+  `reviews-by-size`'s measurement, 26 December) The changes of a group meet
+  in one diff, and above 30 lines a finding of the code review cost
+  $0.50 to fix against $1.68 under it. The plan review holds each commit
+  to its own plan in one run. A trial's lot is the first plan's, so the
+  group has one.
 - `context-cost` **A session's context is worth keeping only while it is
   cheaper than a fresh one, by the wash worked out for each project and
   agent from its transcripts, raised by what the work shares with the
@@ -2297,7 +2324,7 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   planner wrote briefs that named all it had read, each raising its own
   ceiling, and at 201k tokens of a 204k ceiling was offered them again.
 - `one-thread` **The executor works in one thread, with a subagent only
-  in four named cases.** (per Anthropic's multi-agent research post, 27
+  in four named cases, at most four a plan or a group.** (per Anthropic's multi-agent research post, 27
   October) A plan's steps share one context, coding has few parallel
   strands, and a multi-agent run costs about fifteen times a chat; the
   owner's own trial cost more than it saved. Instructions are advisory, a
@@ -2308,7 +2335,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
 - `reviews-by-size` **A build of 30 changed lines or fewer, outside
   the paths a person sees and the sensitive ones, under a plan that
   changes no string, runs the plan review alone; `plans reviews`
-  decides it from the diff.** (Javi, 3 December) Measured on 840 built
+  decides it from the diff, a group's as one build
+  (`group-is-one-build`).** (Javi, 3 December) Measured on 840 built
   plans of two projects: at that size 74 percent of Codex's runs and
   63 percent of the code review's fixed nothing, a fixed finding cost
   $1.68 of code review against $0.50 above it, and one High finding of

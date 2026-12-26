@@ -28,6 +28,7 @@ export const FILES = [
   "docs/description.md",
   "docs/github-writing.md",
   "docs/github.md",
+  "docs/group.md",
   "docs/handing-on.md",
   "docs/landing.md",
   "docs/linking.md",

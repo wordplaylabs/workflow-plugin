@@ -1,7 +1,7 @@
 // **A small build runs the plan review alone** (docs/workflow.md;
 // decisions.md#reviews-by-size): which of the project's reviews a build
-// runs, decided from its diff and its plan by `plans reviews <start> <plan>`,
-// so no agent judges a build's size and "Built" records the line it printed.
+// runs, decided from its diff and its plan by `plans reviews <start>
+// <plan> [<plan> …]`, so no agent judges a build's size and "Built" records the line it printed.
 // Read-only: it runs `git diff` and reads nothing else.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -82,10 +82,10 @@ const TOUCHES = /^Touches .*'s part \(/m;
  * Whether a trial draws a lot for this build: a trial is set and `today` is
  * not after its last day; every review runs only by the build's size, a `ui`
  * path or a changed string, with no sensitive path; more than `SMALL` and at
- * most `TRIAL_MOST` lines changed; the list names the part; the plan was read,
- * asks for no result review and touches no other person's part.
+ * most `TRIAL_MOST` lines changed; the list names the part; and every plan was
+ * read, asks for no result review and touches no other person's part.
  */
-function drawn({ trial, today, sorted, planText, asked }) {
+function drawn({ trial, today, sorted, plans, asked }) {
   return Boolean(
     trial &&
     today &&
@@ -95,9 +95,8 @@ function drawn({ trial, today, sorted, planText, asked }) {
     sorted.lines > SMALL &&
     sorted.lines <= TRIAL_MOST &&
     sorted.run.includes(trial.part) &&
-    planText != null &&
     !asked &&
-    !TOUCHES.test(planText),
+    plans.every(({ text }) => text != null && !TOUCHES.test(text)),
   );
 }
 
@@ -110,40 +109,34 @@ function drawn({ trial, today, sorted, planText, asked }) {
  * (`binary`), a counted path is a `ui` or a `sensitive` one (`ui`,
  * `sensitive`), the plan cannot be read (`noplan`) or changes a string
  * (`words`), or more than `SMALL` lines changed (`size`); else the list
- * without the code review and Codex (`small`). `planText` is null when the
- * plan could not be read. Then `result` runs last, whatever the build's size,
- * when the project's list names it and the plan `asked` for it by its
+ * without the code review and Codex (`small`). `plans` is the build's one plan,
+ * or a group's in order, sorted as one build by its whole diff
+ * (decisions.md#group-is-one-build): `{ path, text, asked }` each, `text` null
+ * when it could not be read; what one of them has, the build has. Then `result` runs last, whatever the build's size,
+ * when the project's list names it and a plan `asked` for it by its
  * `Result review:` line (decisions.md#result-review). `{ run, left, lines,
  * files, why, path, said, result }`: `path` the file that decided, `said`
  * git's message on a failed read, `result` "runs" (named and asked), "off"
  * (asked, not named), "alone" (the list is `result` only, not asked) or "".
  * Under the project's `trial` (`{ part, until }`, decisions.md#worth-by-trial)
- * a build `drawn` for gets its half by `armOf` from `plan`, its path, and
+ * a build `drawn` for gets its half by `armOf` from the first plan's path, and
  * `without` moves the part from `run` to `left`; `trial` is then `{ part,
- * until, arm }`, else null. `today` is `yyyy-mm-dd`.
+ * until, arm }`, else null. `count` is how many plans. `today` is `yyyy-mm-dd`.
  */
-export function reviewsOf({
-  root,
-  start,
-  planText,
-  project,
-  asked = false,
-  trial = null,
-  plan = "",
-  today = "",
-}) {
+export function reviewsOf({ root, start, plans, project, trial = null, today = "" }) {
+  const asked = plans.some((plan) => plan.asked);
   const named = project.reviews.includes("result");
   const others = project.reviews.filter((one) => one !== "result");
   const result = named ? (asked ? "runs" : others.length ? "" : "alone") : asked ? "off" : "";
   const sorted = sortReviews({
     root,
     start,
-    planText,
+    plans,
     list: others,
     project,
   });
-  const lot = drawn({ trial, today, sorted, planText, asked })
-    ? { part: trial.part, until: trial.until, arm: armOf(trial, plan) }
+  const lot = drawn({ trial, today, sorted, plans, asked })
+    ? { part: trial.part, until: trial.until, arm: armOf(trial, plans[0].path) }
     : null;
   const run = lot?.arm === "without" ? sorted.run.filter((one) => one !== lot.part) : sorted.run;
   const { sensitive: _sensitive, ...rest } = sorted;
@@ -153,11 +146,12 @@ export function reviewsOf({
     left: lot?.arm === "without" ? [...sorted.left, lot.part] : sorted.left,
     result,
     trial: lot,
+    count: plans.length,
   };
 }
 
 /** `reviewsOf` on a list without `result`: the build's size decides. */
-function sortReviews({ root, start, planText, list, project }) {
+function sortReviews({ root, start, plans, list, project }) {
   const every = (why, more = {}) => ({
     run: list,
     left: [],
@@ -211,8 +205,9 @@ function sortReviews({ root, start, planText, list, project }) {
       });
     if (matched(project.sensitive, path)) return every("sensitive", { ...counted, path });
   }
-  if (planText == null) return every("noplan", counted);
-  if (changesWords(planText)) return every("words", counted);
+  const missing = plans.find(({ text }) => text == null);
+  if (missing) return every("noplan", { ...counted, path: missing.path });
+  if (plans.some(({ text }) => changesWords(text))) return every("words", counted);
   if (lines > SMALL) return every("size", counted);
   return {
     run: list.filter((one) => !LEFT_SMALL.includes(one)),
@@ -228,26 +223,36 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /**
  * The one line `plans reviews` prints and "Built" carries, for `reviewsOf`'s
- * result; `start` and `plan` as given.
+ * result; `start` as given.
  *
  * It begins `Reviews:`, names the reviews that run and why (the build is
  * small, or what about it is not), says when a trial leaves one out by lot,
- * and whether the result review was asked for.
+ * and whether the result review was asked for. A group's says "these <n> plans
+ * together" where one plan's says "this build".
  */
-export function reviewsWords(result, { start = "", plan = "" } = {}) {
+export function reviewsWords(result, { start = "" } = {}) {
+  const many = result.count > 1;
+  const asks = many ? "one of the plans asks" : "the plan asks";
   if (result.result === "alone")
-    return 'Reviews: none. The list under reviews: in .claude/workflow.md names only the result review, which judges what a build gives the person who asked, and the plan has no line beginning "Result review:" to ask for it.';
+    return `Reviews: none. The list under reviews: in .claude/workflow.md names only the result review, which judges what a build gives the person who asked, and ${many ? "none of the plans has a" : "the plan has no"} line beginning "Result review:" to ask for it.`;
   const asked = {
-    runs: ' The result review, which judges what the build gives the person who asked, is among them: the plan asks for it by a line beginning "Result review:".',
-    off: ' The result review, which judges what the build gives the person who asked, does not run: the plan asks for it by a line beginning "Result review:", but the list under reviews: in .claude/workflow.md does not name it.',
+    runs: ` The result review, which judges what the build gives the person who asked, is among them: ${asks} for it by a line beginning "Result review:".`,
+    off: ` The result review, which judges what the build gives the person who asked, does not run: ${asks} for it by a line beginning "Result review:", but the list under reviews: in .claude/workflow.md does not name it.`,
   };
   if (result.trial?.arm === "without")
-    return `Reviews: ${result.run.length ? result.run.join(", ") : "none"}. ${plural(result.lines, "line")} added or deleted in ${plural(result.files, "file")}. ${partName(result.trial.part)} is left out of this build.${trialWords(result.trial)}`;
+    return `Reviews: ${result.run.length ? result.run.join(", ") : "none"}. ${countsWords(result)}. ${partName(result.trial.part)} is left out of ${buildWords(result)}.${trialWords(result.trial)}`;
   const trial = result.trial
-    ? ` ${partName(result.trial.part)} runs on this build.${trialWords(result.trial)}`
+    ? ` ${partName(result.trial.part)} runs on ${buildWords(result)}.${trialWords(result.trial)}`
     : "";
-  return `${sortedWords(result, { start, plan })}${trial}${asked[result.result] ?? ""}`;
+  return `${sortedWords(result, { start })}${trial}${asked[result.result] ?? ""}`;
 }
+
+/** What was built, inside a sentence: one plan's build, or a group's plans. */
+const buildWords = ({ count }) => (count > 1 ? `these ${count} plans together` : "this build");
+
+/** The lines and files changed, and by how many plans when several. */
+const countsWords = ({ lines, files, count }) =>
+  `${plural(lines, "line")} added or deleted in ${plural(files, "file")}${count > 1 ? ` by ${count} plans together` : ""}`;
 
 /**
  * A trial's part (decisions.md#worth-by-trial), at a sentence's start;
@@ -266,12 +271,14 @@ function trialWords({ until }) {
 }
 
 /** `reviewsWords`'s line as the build's size decides it, before the result review's sentence. */
-function sortedWords(result, { start, plan }) {
-  const { run, left, lines, files, why, said } = result;
+function sortedWords(result, { start }) {
+  const { run, left, why, said, count } = result;
+  const many = count > 1;
+  const build = buildWords(result);
   // One line, whatever a file's name holds.
   const path = result.path.replace(/[\r\n]+/g, " ");
   const head = `Reviews: ${run.length ? run.join(", ") : "none"}.`;
-  const counts = `${plural(lines, "line")} added or deleted in ${plural(files, "file")}`;
+  const counts = countsWords(result);
   const commit = (/^[0-9a-f]{8,40}$/.test(start) ? start.slice(0, 7) : start).replace(
     /[\r\n]+/g,
     " ",
@@ -282,9 +289,9 @@ function sortedWords(result, { start, plan }) {
         ? `${head} Every review .claude/workflow.md names runs, whatever the build's size.`
         : `${head} .claude/workflow.md names no review.`;
     case "unread":
-      return `${head} Every review runs: the changes since commit ${commit}, where this build began, could not be read.${said ? ` Git said: ${said}` : ""}`;
+      return `${head} Every review runs: the changes since commit ${commit}, where ${build} began, could not be read.${said ? ` Git said: ${said}` : ""}`;
     case "empty":
-      return `${head} Every review runs: nothing has changed since commit ${commit}, where this build began; commit the build's work before running plans reviews.`;
+      return `${head} Every review runs: nothing has changed since commit ${commit}, where ${build} began; commit the build's work before running plans reviews.`;
     case "binary":
       return `${head} Every review runs: ${path} is not text, so the lines changed cannot be counted.`;
     case "ui":
@@ -292,12 +299,12 @@ function sortedWords(result, { start, plan }) {
     case "sensitive":
       return `${head} Every review runs: ${counts}, and ${path} is listed as sensitive (the sensitive list in .claude/workflow.md).`;
     case "noplan":
-      return `${head} Every review runs: ${plan.replace(/[\r\n]+/g, " ")} could not be read, so whether the plan changes wording a user reads is not known.`;
+      return `${head} Every review runs: ${path} could not be read, so whether ${many ? "that" : "the"} plan changes wording a user reads is not known.`;
     case "words":
-      return `${head} Every review runs: ${counts}, and the plan asks for a change to wording a user reads.`;
+      return `${head} Every review runs: ${counts}, and ${many ? "one of the plans" : "the plan"} asks for a change to wording a user reads.`;
     case "size":
       return `${head} Every review runs: ${counts}, and a small build changes ${SMALL} lines at most.`;
     default:
-      return `${head}${run.length === 1 ? " Only the review of the build against its plan runs." : ""} This build is small: ${counts}, no changed file is part of what a user sees on screen or listed as sensitive (the ui and sensitive lists in .claude/workflow.md), and the plan asks for no change to wording a user reads. ${left.join(" and ")} ${left.length === 1 ? "is" : "are"} left out.`;
+      return `${head}${run.length === 1 ? " Only the review of the build against its plan runs." : ""} ${many ? `These ${count} plans together are` : "This build is"} small: ${counts}, no changed file is part of what a user sees on screen or listed as sensitive (the ui and sensitive lists in .claude/workflow.md), and ${many ? "none of the plans asks for a" : "the plan asks for no"} change to wording a user reads. ${left.join(" and ")} ${left.length === 1 ? "is" : "are"} left out.`;
   }
 }

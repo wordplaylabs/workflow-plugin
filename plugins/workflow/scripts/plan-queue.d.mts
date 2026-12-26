@@ -212,6 +212,8 @@ export type Session = {
   retired: boolean;
   /** The plan an executor's Building line, or the brief a planner's Planning line, names. */
   on: string;
+  /** Every plan an executor's Building line is in: a group's all. */
+  builds?: string[];
   /** A planner's plans, in the order it wrote them. */
   holds?: string[];
   /** Where each of a planner's plans stands: "ready, for the executor", "built", "gone". */
@@ -377,8 +379,16 @@ export function assistantWindow(ceiling?: number, installed?: string): number;
 export function compactWords(): string;
 /** What the assistant chat is told once it was compacted. */
 export function compactedWords(): string;
-/** An executor's start prompt: `Build <path>.`, or the resume of a handed plan. */
-export function startPrompt(path: string, plans: { state: string; path: string }[]): string;
+/** An executor's start prompt: `Build <path>.`, a group's plans together, or their resume when handed over. */
+export function startPrompt(paths: string[], plans: { state: string; path: string }[]): string;
+/** The plans handed out with `plan`, itself first: the free small plans of its area, four in all. */
+export function groupFor<P extends { path: string; state: string; text?: string }>(
+  plan: P,
+  plans: P[],
+  project: { areas?: string[]; land?: string; sensitive?: string[] },
+): P[];
+/** A plan's `## Taken out of a group, <date>` section. */
+export function takenOutOf(text?: string): { day: string } | null;
 /** A plan's wait. */
 export type WaitsOn = { path: string; why: string } | null;
 export function freePlans<P extends { path: string; state: string; text?: string }>(

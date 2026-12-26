@@ -830,8 +830,11 @@ describe("a message between projects", () => {
     it("tells another project's chat of a message it was not told of", async () => {
       const lessons = taking("Lessons");
       const home = taking("Home");
-      expect(startsAt(lessons).status).toBe(0);
-      plans(lessons, "webhook", "--stop");
+      // On the test's own port, not the machine's; its start waits for no
+      // listener, so the stop waits until there is one to stop.
+      expect(startsAt(lessons, env(lessons)).status).toBe(0);
+      await vi.waitFor(() => expect(existsSync(recordOf(lessons))).toBe(true), 15_000);
+      expect(plans(lessons, "webhook", "--stop").stdout).toBe("The webhook: stopped.\n");
       (await queueAt(lessons)).takeMessage({
         from: "Garden",
         id: "20261219T221500-0000000b",
@@ -1033,8 +1036,11 @@ describe("a message between projects", () => {
       const garden = fixture("Garden");
       const shedLine = one.line(shed, garden);
       one.lists(shedLine);
-      expect(plans(one.attic, one.home, ["webhook"]).status).toBe(0);
-      expect(plans(shed, garden, ["webhook"]).status).toBe(0);
+      // A listener slower than the command's two seconds is found by the next one.
+      const listens = (at: Machine, root: string) =>
+        vi.waitFor(() => expect(plans(at, root, ["webhook"]).status).toBe(0), 15_000);
+      await listens(one.attic, one.home);
+      await listens(shed, garden);
       return { ...one, shed, garden, shedLine };
     };
     const post = async (address: string, headers: Record<string, string>, body = "Hello") =>

@@ -16,7 +16,7 @@ branch you push (`branch`, "the branch" below), the run you read after
 a push (`run`), the reviews (`reviews`), the catalogue (`catalogue`) and
 `land: pull-request` when plans land by pull request; its body says
 what to do under **Before a build**, **While working**, **Before the
-push**, **After the push** and **Reading**. The plan is the spec and
+push**, **After the push**, **Reading** and **Tests**. The plan is the spec and
 the project's docs are the law; where they disagree the docs win and
 "Built" says so. A rule named in parentheses is a bold lead-in of
 `${CLAUDE_PLUGIN_ROOT}/docs/workflow.md` or a heading here;
@@ -162,10 +162,10 @@ is built without it.
   output before it comes back, by tail, head, grep or a file you search:
   about 20,000 characters at most, but not a failing test's lines.
   Wait in the background, never by `sleep`: a command's end wakes you.
-- Give each When … then … line of "Done when" the test it names, one per
-  scenario; one looked at on screen is screenshotted to
-  `plans/<topic>/<file>.png`, showing its "then", and "Built" says what
-  showed ("A behavior is written as a scenario").
+- Give each When … then … line of "Done when" the test it names; one
+  looked at on screen is screenshotted to `plans/<topic>/<file>.png`,
+  showing its "then", and "Built" says what showed ("A behavior is
+  written as a scenario").
 - Make a UI change in every place it appears, and give a
   thing the one word the project already uses.
 - Replace what a change changes, fixtures and tests included; keep no

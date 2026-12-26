@@ -24,8 +24,10 @@ Check five things:
    its "Building it", each decision in its "Decided" section.
 2. **Every line of its "Done when" holds as far as reading shows**: the
    tests it names exist and test what they say, a When … then … line by
-   the test it names, which tests that behavior, the files it names
-   change as it says; a command's result is the executor's to report; a
+   the test it names, one of its own or one that gains an expectation,
+   which tests that behavior, the files it names change as it says; no
+   missing test is reported for a line that names none; a command's
+   result is the executor's to report; a
    scenario it says is looked at on screen holds when the screenshot named
    for it, read with Read, shows its "then", and is a gap when none is
    named.

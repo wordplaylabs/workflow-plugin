@@ -222,11 +222,14 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   **Writing** heading; the rules name no person.
 - `behavior-as-scenario` **A behavior a person sees is written as a
   scenario, When <what they do>, then <what they see>, one per line, each
-  in a plan's Done when naming its test.** (Javi, 2 November) As OpenSpec's
+  in a plan's Done when naming what checks it.** (Javi, 2 November, and
+  the check that is no test of its own, 26 December) As OpenSpec's
   and Kiro's acceptance scenarios: a line the owner reads as what he will
-  see, and the executor turns into one test. A scenario looked at on
-  screen has the screenshot that shows it, which the plan review reads
-  (Javi, 2 November).
+  see, and the executor can check. One test for each line filled a
+  project's slowest suite with tests of small details, so a line is
+  checked, and tested alone only where that is worth it
+  (`tests-by-project`). A scenario looked at on screen has the screenshot
+  that shows it, which the plan review reads (Javi, 2 November).
 - `reading-beside-a-build` **The checkout is for reading: the planner and
   the assistant read the project there, from the project's branch when
   the tree is dirty.** (Javi, 27 October) A plan must not rest on
@@ -747,11 +750,23 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   alike, so the hook is the one place a per-agent deny can live.
 - `body-headings` **The project file's body headings are the executor's
   steps for this project: Before a build, While working, Before the push,
-  After the push, Reading, Products, People, Issues, Pull requests,
-  Writing.** (Javi, 27 October, and the Writing heading, 5 December) A
+  After the push, Reading, Products, Tests, People, Issues, Pull
+  requests, Writing.** (Javi, 27 October, the Writing heading, 5
+  December, and the Tests heading, 26 December) A
   project's own steps belong in its file, so no agent or script names a
   project's specifics; a project's own examples of good writing are its
   specifics too.
+- `tests-by-project` **A project says which tests are worth writing, and
+  of which kind, under the Tests heading of its project file; with no
+  heading each scenario gets a test of its own where one fits.** (Javi,
+  26 December) In one project the browser tests grew from 512 to 889 in
+  six weeks; of 40 added ones read, 12 checked a small detail of one
+  control or repeated another test, and nine of the ten traced were
+  asked for by a line of a plan's "Done when". Spec Kit's tasks hold
+  tests only when the specification asks for them. Which fault is worth
+  a test differs by project, so the rule is the project's and the plugin
+  holds none; a finding's fix follows the same heading, or the number
+  grows back there.
 - `setup-interview` **A project is set up in a short interview,
   `/workflow:setup`, with the defaults of its kind.** (Javi, 27 October)
   A project file written by hand drifted from what the queue reads; the

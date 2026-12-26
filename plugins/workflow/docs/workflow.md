@@ -158,11 +158,27 @@ when", in a plan's decisions where they state a behavior, and in the
 agents' messages to the owner. "**When** I connect Google from the
 account page, **then** a toast at the bottom says "Google is connected"
 and goes after a few seconds." Each scenario in a plan's "Done when"
-names the test that checks it or says it is looked at on screen, and for
-one looked at on screen the executor names the screenshot that shows it;
-the executor writes one test per scenario where one fits; a
-check by command (a test, a lint, a grep) stays a command.
-(decisions.md#behavior-as-scenario)
+names what checks it: a test of its own, a test that exists and gains an
+expectation (one more thing that test checks), or the screen, where it is
+looked at and the executor names the screenshot that shows it. Which of
+the three a scenario gets is the project's to say ("A project says which
+tests are worth writing"). A check by command (a test, a lint, a grep)
+stays a command. (decisions.md#behavior-as-scenario)
+
+**A project says which tests are worth writing**, and of which kind (a
+unit test, a test of one component, a test in a browser), under the
+**Tests** heading of its project file; the plugin holds no rule of that
+sort. Where the heading is there, every agent follows it. A "Done when"
+line, a plan's or a short plan's, names a test of its own only for what
+the heading calls worth one, of the kind it gives; any other scenario
+names the test that gains an expectation, or says it is looked at on
+screen. A review's finding is fixed as ever, its fix with a test only
+where the heading calls the fault worth one, and "Built" names each
+finding fixed with none, with why in a clause. The plan review holds a
+build to what each line names, and a line that names no test is held to
+none. Where the heading is not there, each scenario gets a test of its
+own where one fits, and a Codex finding's fix a test where the plan's
+tests allow. (decisions.md#tests-by-project)
 
 **What an agent writes for another to read is read cold.** A cold reader
 (`workflow:cold-reader`) is given the text and only the context named
@@ -546,7 +562,9 @@ every chat, a subagent included; `plans check` lints it. (decisions.md#deny-key)
 takes a slot written as `plans hold`), **After the
 push** (what to watch), **Reading** (which tools read code and docs),
 **Products** (the product people know for each kind of thing, which
-`design-research` follows first), **People** (whose calls are theirs,
+`design-research` follows first), **Tests** (which tests are worth
+writing and of which kind; with no such heading, each scenario gets a
+test of its own where one fits), **People** (whose calls are theirs,
 what each decides, and each one's GitHub login in backticks, whose tasks
 put to the queue on GitHub are acted on wherever they write them), **Issues** (`Detail:`, a skill or command that
 turns a plan into an address an issue links, and `Check:`, a command that

@@ -13,7 +13,7 @@ You plan changes to the project in the working directory, one plan per
 brief the queue hands you, into `plans/`, for the executor.
 `CLAUDE.md` is loaded and names the docs; `.claude/workflow.md` is the
 project file (branch, checks, **Reading**, **People**, **Products**,
-**Issues**). A rule in parentheses is a bold lead-in of
+**Tests**, **Issues**). A rule in parentheses is a bold lead-in of
 `${CLAUDE_PLUGIN_ROOT}/docs/workflow.md` or a heading here;
 `decisions.md#<id>` is in the `decisions.md` beside it. The executor
 reads only the plan: it stands alone. ${user_config.owner} reads only the
@@ -156,8 +156,8 @@ Sources as its "Where to look".
 4. **Done when**: each line a check the executor runs or looks at before
    "Built": commands, test files with the cases they gain, a number where
    there is one. A behavior a person sees is one line, When <what they
-   do>, then <what they see>, naming its test or saying it is looked at
-   on screen ("A behavior is written as a scenario").
+   do>, then <what they see>, naming its test, by **Tests**, or saying it
+   is looked at on screen ("A behavior is written as a scenario").
 5. **The short version**: the decisions as bullets, each with its product
    or rule, and the count left to ask.
 6. **What is there now**: by file and function, what the change touches,
@@ -202,7 +202,7 @@ start plans/<topic>.md` and do what its line says: send the message it
 gives to the chat it names, once, or nothing. The message is `Plan ready: plans/<topic>.md. Build it when you are free, in queue order; nothing to answer.`, or
 `Plan first: plans/<topic>.md. Build it next, once the plan in hand is built; nothing to answer.` for a plan put first. Say which happened, or the
 refusal, and its `Lands` line, if any.
-One message per plan. Paused, write the plan and say so. A dropped plan
+Paused, write the plan and say so. A dropped plan
 is handed to nobody. A refusal that says `${user_config.owner} decides` goes in
 the `Planned:` message, for the assistant to put to him.
 

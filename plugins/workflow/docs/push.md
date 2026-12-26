@@ -65,7 +65,12 @@ the landing the agent file names. For several plans built together,
    with the reason in a clause; **not this plan's**, in code it did not
    change; or **out of scope**, a "Needs a decision" item. A Critical or
    High finding you cannot refute is fixed or becomes an item, in code
-   the plan did not change too.
+   the plan did not change too. Where the project file has a **Tests**
+   heading, the fix of a finding, whichever review found it, gets a test
+   only where that heading calls its fault worth one, of the kind it
+   gives: in that project the heading decides it, not what the plan's
+   tests allow. "Built" names each finding fixed with none ("A project
+   says which tests are worth writing").
    Then `result`'s findings, each by how it ends. `Not as the plan
    says`: fixed in the build, as a gap the plan review reports is, and
    its screenshot taken again. `As the plan says`: never changed in the
@@ -178,7 +183,7 @@ and the command's end starts your next turn.
   privacy or new word) or **planner** (anything else; when unsure, the larger); an item from a review ends `Impact: <loses work | main path | rare>, <the scenario>.`, the scenario the input or state and what the person loses or cannot do: **loses work** (a person's data or work is lost, corrupted or exposed, however seldom), **main path** (something a person does in the ordinary way breaks), **rare** (anything else: odd timing, a failure elsewhere, an uncommon machine or input, wording, a nit), and a finding whose scenario you cannot state is **rare** (decisions.md#findings-by-impact), else `Needs a decision: nothing.`; then the line `plans reviews` printed, as it printed it; then `Codex review: <n> findings; fixed C1; not a
   bug C2 (<why>); out of scope C3 (Needs a decision); not this plan's
   C4`, or `not run (<the script's reason>)`, or, when that line says the build is small and left Codex out, `Codex review: not run (a small build; the Reviews line in this section says why).`, or, when it says Codex is left out of this build, `Codex review: not run (left out by lot; the Reviews line in this section says why).`; then, for each review the `Reviews:` line names as running, `Plan review: <n> findings; fixed <n>.` and `Code review: <n> findings; fixed <n>; not a bug <n> (<why>); out of scope <n> (Needs a decision).`, or, when that line says the code review is left out of this build, `Code review: not run (left out by lot; the Reviews line in this section says why).`; then, only when the `Reviews:` line names `result`, `Result review: as asked.`, or `Result review: <n> findings; fixed R1; Needs a decision R2 (as the plan says); not a finding R3 (<why>).`, or `Result review: not run (<why>).`; then, when a review reported
-  any, `Not this plan's: <n> findings in code it did not change, left.`; then, only when the `run` failed on what this plan pushed, `Run failed: <the run's id>; fixed in <sha>.`; then `After the push: <each check the project file's After the push asks, with what it showed>.`, or `After the push: nothing to check.` when it asks none, or `After the push: not pushed.`; then `Usage: <n> percent of the five-hour window`, from `usage.json` in the plugin's data directory, read at the plan's start and here.
+  any, `Not this plan's: <n> findings in code it did not change, left.`; then, only where the project file has a **Tests** heading and a finding was fixed with no test, `Fixed with no test: <the finding, Codex's by its number, another review's by the review's name and a few words> (<why, in a clause>); <the next>.`; then, only when the `run` failed on what this plan pushed, `Run failed: <the run's id>; fixed in <sha>.`; then `After the push: <each check the project file's After the push asks, with what it showed>.`, or `After the push: nothing to check.` when it asks none, or `After the push: not pushed.`; then `Usage: <n> percent of the five-hour window`, from `usage.json` in the plugin's data directory, read at the plan's start and here.
 - **The record is closed by `plans add`**: for every plan, `plans/`
   kept in git or not, once the draft holds its `After the push:` line,
   run `plans add plans/<topic>.md`, naming after it the files of

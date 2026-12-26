@@ -68,7 +68,8 @@ None.
 "Done when" is every check the executor runs, its command or what is
 looked at, the test files and cases to add among them; a behavior a
 person sees is a scenario, When <what they do>, then <what they see>,
-naming its test or the screen ("A behavior is written as a scenario").
+naming its test, by the project file's **Tests** where it has that
+heading, or the screen ("A behavior is written as a scenario").
 "The change" names every file and function and each part's rule. "The
 words": `| String | Where | Kind | Shown by | Rests on |`, or a line
 saying none changes. "Sources": addresses, or "None: every string

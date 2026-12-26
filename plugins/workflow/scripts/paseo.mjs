@@ -1,13 +1,14 @@
 // **What the queue asks of Paseo** (decisions.md#assistant-in-paseo): the app
 // that runs the assistant chat in a checkout whose
-// `.claude/workflow.local.md` says `assistant: paseo`. Its command starts and
-// archives a chat; its record of each chat, `<home>/agents/<folder>/<agent
+// `.claude/workflow.local.md` says `assistant: paseo`, and the chats
+// `plans chat --paseo` opens (decisions.md#chat-opened-in-paseo). Its command
+// starts and archives a chat; its record of each chat, `<home>/agents/<folder>/<agent
 // id>.json`, says which Claude Code session the chat is. Read in Paseo's code
 // at v0.22.4: the record in `packages/server/src/server/agent/agent-storage.ts`,
 // what `run` prints in `packages/cli/src/commands/agent/run.ts`.
 //
 // `node:` modules and `store.mjs` only.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -82,44 +83,82 @@ export function sessionOf(agentId) {
   return "";
 }
 
-/** The label the queue gives each chat it opens, which Paseo keeps in the chat's record. */
-const LABEL = { workflow: "assistant" };
-const labelled = (record) =>
-  Object.entries(LABEL).every(([key, value]) => record.labels?.[key] === value);
+/**
+ * The value of the label `workflow`, which Paseo keeps in a chat's record, by
+ * who opened the chat: the queue, or the owner with `plans chat --paseo`.
+ */
+const LABELS = { queue: "assistant", chat: "chat" };
 
-/** Whether the queue opened a Paseo chat, by its label. */
-export function openedByQueue(agentId) {
-  for (const record of records((file) => file === `${agentId}.json`)) return labelled(record);
-  return false;
+/** Who opened a Paseo chat, by its label: "queue", "chat", or "" for neither. */
+export function openedBy(agentId) {
+  for (const record of records((file) => file === `${agentId}.json`))
+    return Object.keys(LABELS).find((by) => record.labels?.workflow === LABELS[by]) || "";
+  return "";
 }
 
 /**
- * The chat the queue opened in `cwd` at `since` or later, by Paseo's records,
- * else "": one whose id `run` never got, its command cut off at its time.
+ * The chat `by` opened in `cwd` at `since` or later, by Paseo's records, else
+ * "": one whose id `run` never got, its command cut off at its time.
  */
-export function openedSince(cwd, since) {
+export function openedSince(cwd, since, by = "queue") {
   for (const record of records((file) => file.endsWith(".json")))
-    if (labelled(record) && record.cwd === cwd && Date.parse(record.createdAt) >= since)
+    if (
+      record.labels?.workflow === LABELS[by] &&
+      record.cwd === cwd &&
+      Date.parse(record.createdAt) >= since
+    )
       return record.id;
   return "";
+}
+
+/** Whether Paseo's command is there: one that is, and fails or is slow, is `answers`'s to tell. */
+export function installed() {
+  try {
+    execFileSync(paseoBin(), ["--version"], { timeout: 5_000, stdio: "ignore" });
+  } catch (error) {
+    return error.code !== "ENOENT";
+  }
+  return true;
 }
 
 /** Whether Paseo's daemon answers its command within five seconds. */
 export const answers = () => paseo(["ls", "--json"], 5_000) !== null;
 
-/** The command that opens the assistant chat in `cwd`, without `paseo` itself. */
-export const runArgs = ({ cwd, title, prompt, mode }) => [
+/**
+ * The command that opens a chat in `cwd`, without `paseo` itself: `by`, who
+ * opens it, `thinking`, its effort, none given when "".
+ */
+export const runArgs = ({ cwd, title, prompt, mode, by = "queue", thinking = "" }) => [
   ...["run", "--provider", "claude", "--cwd", cwd, "--title", title],
-  ...Object.entries(LABEL).flatMap(([key, value]) => ["--label", `${key}=${value}`]),
+  ...["--label", `workflow=${LABELS[by]}`],
+  ...(thinking ? ["--thinking", thinking] : []),
   ...["--mode", mode, "--no-wait", "--json", prompt],
 ];
 
-/** Opens the assistant chat: the id Paseo gives it, or "" when it printed none. */
+/**
+ * Opens the chat of `runArgs`: `{ agentId, error }`, the id Paseo gives it, ""
+ * when it printed none, then what Paseo says went wrong, "" when nothing: with
+ * `--json` it writes `{ error: { message } }` on stderr.
+ */
 export function run(chat, timeout = 10_000) {
+  const { stdout, stderr } = spawnSync(paseoBin(), runArgs(chat), {
+    encoding: "utf8",
+    timeout,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: outsidePaseo(),
+  });
+  const agentId = parsed(stdout)?.agentId || "";
+  const message = agentId ? "" : parsed(stderr)?.error?.message;
+  const error = typeof message === "string" ? message.split("\n")[0].trim() : "";
+  return { agentId, error: error.replace(/\.$/, "") };
+}
+
+/** A JSON text's value, null for any other text. */
+function parsed(text) {
   try {
-    return JSON.parse(paseo(runArgs(chat), timeout) || "null")?.agentId || "";
+    return JSON.parse(text);
   } catch {
-    return "";
+    return null;
   }
 }
 

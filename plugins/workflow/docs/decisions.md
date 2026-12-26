@@ -351,7 +351,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   an idle chat's process after 60 minutes and a chat is cold at 55
   (`cold-takes-fresh`), so a closed one is always a cold one; the queue
   archives one it opened, closed or not, when another takes its place,
-  so his list holds one it opened, and leaves one he started. An archive
+  so his list holds one it opened, and leaves one he started, with
+  `plans chat --paseo` too (`chat-opened-in-paseo`). An archive
   that fails is kept and tried again, since Paseo may close the process
   first and leave no row to find the chat by. The chat starts in the
   permission mode the settings files give, passed on since Paseo's own
@@ -375,6 +376,31 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   use the made-up name, where Paseo shows the title. Every behavior was
   read in Paseo's code at v0.22.4, none run, and is tried in one project
   first. The plan is plans/paseo-chat-is-the-assistant.md.
+- `chat-opened-in-paseo` **`plans chat --paseo` opens the chat in Paseo
+  in place of the terminal, as his own; without the option the command is
+  unchanged, whatever `assistant` says.** (Javi, 26 December) He opens
+  chats on a laptop with `plans chat` and wanted them in Paseo's list, to
+  write in from his phone, as an option and not the default. The flag
+  names the place the chat opens in, as Claude Code's `--remote-control`
+  does (https://code.claude.com/docs/en/cli-reference). The chat gets the
+  label `workflow=chat`, and its state the mark `by: "chat"`, by which
+  the queue knows it without the key and never archives it: it is a chat
+  he started (`assistant-in-paseo`), and the open one once he writes in
+  it (`one-chat`). Paseo's command opens no chat without a first message,
+  so with none given the chat is asked to say it is open. That command
+  takes no MCP configuration, no added directory and no settings file by
+  agent, so the terminal says which of them the project has and the chat
+  goes without. When Paseo cannot open the chat none is opened in the
+  terminal in its place, since he asked for Paseo by name and a chat in
+  the wrong place is harder to notice than a line that says why there is
+  none. A chat it cannot confirm in ten seconds is archived only when
+  Paseo gave its id and he has not written in it; one it may have opened
+  after all is said so, not called unopened. A chat already open in a terminal or in VS Code is not added:
+  `paseo import` has Paseo start a second `claude` on the same session at
+  the next message, and two processes would write one transcript, neither
+  showing the other's turns. With the chat's own window closed the import
+  works, and is a command he can type himself. Read in Paseo 0.22.4, none
+  run. The plan is plans/plans-chat-opens-in-paseo.md.
 - `new-topic-to-assistant` **Every new topic starts in the assistant's
   chat, and what he writes in a worker's chat is passed there.** (Javi,
   24 November, `one-chat`) A planner's chat holds the plans it wrote

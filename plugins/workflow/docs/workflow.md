@@ -42,10 +42,14 @@ in the checkout's `.claude/workflow.local.md`, the open chat is one that
 Paseo runs, the app for phone, desktop and web that starts and controls
 Claude Code chats on a machine. The queue starts the chat there, or he
 does, and the queue knows it by the state file the chat's own hooks
-write, since the chat's name is one Claude Code makes up. It is not compacted at the queue's
+write, since the chat's name is one Claude Code makes up. A chat he
+opens there from a terminal, with `plans chat --paseo`, is known the
+same way, whether or not `assistant: paseo` is set, and is the open chat
+once he writes in it. A chat in Paseo is not compacted at the queue's
 window, which Paseo's command cannot pass on. (decisions.md#one-chat,
 decisions.md#queue-check, decisions.md#question-moves-on,
-decisions.md#cold-takes-fresh, decisions.md#assistant-in-paseo)
+decisions.md#cold-takes-fresh, decisions.md#assistant-in-paseo,
+decisions.md#chat-opened-in-paseo)
 
 **An agent file is the agent's instructions, and a start prompt names
 the work.** Each agent file says what the agent does, in the order it
@@ -498,7 +502,13 @@ joins it as it is, its checks run again, and the merge stays his.
 **`mcp` names the MCP configs a chat here needs**, which `plans chat` and
 every chat the queue starts pass on the command line; `plans chat` opens
 the maker or the assistant in a project with `mcp` or `inherits`, and
-prints a config's path, never the file. (decisions.md#mcp-configs)
+prints a config's path, never the file. `plans chat --paseo [message]`
+starts a new chat of the same agent in the Paseo app in place of the
+terminal, the message its first prompt; Paseo's command takes no MCP
+config, none of the catalogue folders `inherits` names and no settings
+file by agent (below), so the chat goes without them, and the terminal
+says which of them the project has.
+(decisions.md#mcp-configs, decisions.md#chat-opened-in-paseo)
 
 **A settings file by agent holds what only that agent's chats get**:
 `.claude/settings.executor.json` and `.claude/settings.planner.json` in

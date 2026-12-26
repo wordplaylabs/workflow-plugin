@@ -6,9 +6,11 @@ import {
   agentOf,
   answers,
   archive,
-  openedByQueue,
+  installed,
+  openedBy,
   openedSince,
   run,
+  runArgs,
   sessionOf,
 } from "../plugins/workflow/scripts/paseo.mjs";
 import { paseoStart } from "../plugins/workflow/scripts/project.mjs";
@@ -43,28 +45,53 @@ describe("what the queue asks of Paseo", () => {
     expect(agentOf("s1")).toBe("");
   });
 
-  it("a chat the queue opened is told by its label", () => {
+  it("a chat the queue opened, or plans chat --paseo, is told by its label", () => {
     const labels = { workflow: "assistant" };
+    const his = { workflow: "chat" };
     const at = (n: number) => new Date(1000 * n).toISOString();
     paseoAt({
       a1: { labels, cwd: "/w", createdAt: at(1) },
       a2: { labels, cwd: "/w", createdAt: at(3) },
       a3: { labels: {}, cwd: "/w", createdAt: at(4) },
       a4: { labels, cwd: "/other", createdAt: at(4) },
+      a5: { labels: his, cwd: "/w", createdAt: at(5) },
     });
-    expect(["a1", "a3", "a9"].map(openedByQueue)).toEqual([true, false, false]);
+    expect(["a1", "a3", "a5", "a9"].map((id) => openedBy(id))).toEqual(["queue", "", "chat", ""]);
     expect([openedSince("/w", 2000), openedSince("/w", 3500)]).toEqual(["a2", ""]);
+    expect([openedSince("/w", 2000, "chat"), openedSince("/w", 6000, "chat")]).toEqual(["a5", ""]);
+  });
+
+  it("a chat's label says who opened it, and its effort is given when it has one", () => {
+    const chat = { cwd: "/w", title: "T", prompt: "p", mode: "default" };
+    const head = ["run", "--provider", "claude", "--cwd", "/w", "--title", "T", "--label"];
+    const tail = ["--mode", "default", "--no-wait", "--json", "p"];
+    expect(runArgs(chat)).toEqual([...head, "workflow=assistant", ...tail]);
+    expect(runArgs({ ...chat, by: "chat", thinking: "high" })).toEqual([
+      ...[...head, "workflow=chat", "--thinking", "high"],
+      ...tail,
+    ]);
   });
 
   it("a command that fails, or is not there, is no answer", () => {
     paseoAt({ a1: {}, a2: { archivedAt: "2026-12-25T19:00:00.000Z" } }, "exit 1");
     expect(answers()).toBe(false);
+    expect(installed()).toBe(true);
     expect(archive("a1")).toBe(false);
     // One he archived himself, or removed, is out of his list already.
     expect([archive("a2"), archive("a3")]).toEqual([true, true]);
-    expect(run({ cwd: "/", title: "T", prompt: "p", mode: "default" })).toBe("");
+    const chat = { cwd: "/", title: "T", prompt: "p", mode: "default" };
+    expect(run(chat)).toEqual({ agentId: "", error: "" });
     vi.stubEnv("WORKFLOW_PASEO", "/nowhere/paseo");
-    expect(answers()).toBe(false);
+    expect([answers(), installed()]).toEqual([false, false]);
+    expect(run(chat)).toEqual({ agentId: "", error: "" });
+  });
+
+  it("a chat Paseo refuses comes back with Paseo's own words", () => {
+    const chat = { cwd: "/", title: "T", prompt: "p", mode: "default" };
+    paseoAt({}, `echo '{ "error": { "code": "X", "message": "No such mode." } }' >&2; exit 1`);
+    expect(run(chat)).toEqual({ agentId: "", error: "No such mode" });
+    paseoAt({}, `echo '{ "agentId": "a1" }'; echo warned >&2`);
+    expect(run(chat)).toEqual({ agentId: "a1", error: "" });
   });
 
   it("a command runs outside the chat it is called from", () => {

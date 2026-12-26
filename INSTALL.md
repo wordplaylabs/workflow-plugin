@@ -121,7 +121,7 @@ settings, until these are added.
   end: in this project the helper is the maker, one chat that decides
   and builds (`claude --agent workflow:maker`), not the assistant. When
   it names `mcp` or `inherits`, keep a line: `plans chat` in this folder
-  prints the command that opens a chat with this project's settings.
+  opens a chat with this project's settings.
   When it names `executors`, keep a line: that many executors build at
   once in this project, each in its own worktree under
   `.claude/worktrees/`.
@@ -160,10 +160,15 @@ chats that plan and build never show there. The `paseo` command and its
 daemon (the server Paseo runs on the machine) must run where Claude Code
 runs, as the same user: inside the dev container, when Claude Code runs
 in one. When Paseo does not answer as the plugin opens a chat, that chat
-opens in the Claude app. With `form: compact` none of this applies.
-Paseo alerts the phone when the assistant asks a question; for an alert
-at each finished answer, the person turns it on in the Paseo app's
-settings on the phone.
+opens in the Claude app. With `form: compact`, `assistant: paseo` does
+nothing. Typing `plans chat --paseo` in a terminal starts a new chat in
+Paseo, whether or not `assistant: paseo` is written. With `form:
+compact` that chat is a maker's. Otherwise it is an assistant's, and once
+the person sends a message in it, it takes the place of the assistant's
+chat they had, in Paseo or in the Claude app. Paseo alerts the phone when
+a chat in it asks a question; for an alert each time a chat finishes
+answering, the person turns it on in the Paseo app's settings on the
+phone.
 
 ## 6. Tell the person
 

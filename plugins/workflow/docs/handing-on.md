@@ -395,9 +395,10 @@ was said there:` the last messages said in it.
 ## A chat in Paseo
 
 Paseo is an app for phone, desktop and web that starts and controls
-Claude Code chats on a machine. With `assistant: paseo` in
-`.claude/workflow.local.md` it runs this chat, and `<the owner>` reads
-and writes here through it, not through the Claude app.
+Claude Code chats on a machine. It runs this chat, either because
+`.claude/workflow.local.md` says `assistant: paseo` or because `<the
+owner>` opened the chat with `plans chat --paseo`. He reads and writes
+here through it, not through the Claude app.
 
 - Name a file for him by its path from the checkout's root, with what
   it holds in a line. Rely on no tool that shows him a file: Paseo shows

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -431,22 +431,23 @@ describe("the planner queue", () => {
       );
     };
     const mark = () => (existsSync(copyFile) ? JSON.parse(readFileSync(copyFile, "utf8")) : null);
-    const queue = (args: string[], extra: Record<string, string> = {}) => {
+    const env = (): Record<string, string | undefined> => {
       const { WORKFLOW_LIVE: _, ...rest } = process.env;
-      return execFileSync("node", [join(here, "plan-queue.mjs"), ...args], {
-        encoding: "utf8",
-        env: {
-          ...rest,
-          CLAUDE_PROJECT_DIR: dir,
-          CLAUDE_CODE_SESSION_ID: "",
-          WORKFLOW_CLAUDE: script,
-          WORKFLOW_STARTS_LOG: starts,
-          WORKFLOW_USAGE_FILE: join(dir, ".claude", "usage.json"),
-          WORKFLOW_STOP_LOG: log,
-          ...extra,
-        },
-      });
+      return {
+        ...rest,
+        CLAUDE_PROJECT_DIR: dir,
+        CLAUDE_CODE_SESSION_ID: "",
+        WORKFLOW_CLAUDE: script,
+        WORKFLOW_STARTS_LOG: starts,
+        WORKFLOW_USAGE_FILE: join(dir, ".claude", "usage.json"),
+        WORKFLOW_STOP_LOG: log,
+      };
     };
+    const queue = (args: string[], extra: Record<string, string> = {}) =>
+      execFileSync("node", [join(here, "plan-queue.mjs"), ...args], {
+        encoding: "utf8",
+        env: { ...env(), ...extra },
+      });
     const timer = (extra: Record<string, string> = {}) =>
       queue(["end", "--timer", String(Date.now()), old.sessionId], extra);
     const lines = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n") : []);
@@ -479,6 +480,7 @@ describe("the planner queue", () => {
       state,
       handOn,
       mark,
+      env,
       queue,
       timer,
       lines,
@@ -1501,12 +1503,15 @@ describe("the planner queue", () => {
   describe("with assistant: paseo", () => {
     /**
      * A takeover project whose setup file has the key, unless `key` is empty,
-     * and a `paseo` that logs its calls. `run` records the chat `fresh` as
-     * agent-new and lists it; `STUB_PASEO=down` fails every call, `silent`
-     * records and lists nothing.
+     * and a `paseo` that logs its calls, `front` in its project file. `run`
+     * records the chat `fresh` as agent-new, with its label, and lists it;
+     * `STUB_PASEO=down` fails every call but `--version`, `silent` records and
+     * lists nothing, `stuck` is `silent` and archives nothing, `refused` fails
+     * `run` alone, `cut` records the chat and prints no id, and `taken` records
+     * it, unlisted, as the open assistant chat.
      */
-    const paseoProject = (first: string, key = "assistant: paseo\n") => {
-      const made = takeover(first);
+    const paseoProject = (first: string, key = "assistant: paseo\n", front = "") => {
+      const made = takeover(first, front);
       const { dir, old, rows } = made;
       const home = join(dir, "paseo-home");
       const calls = join(dir, "paseo.log");
@@ -1542,12 +1547,21 @@ describe("the planner queue", () => {
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + "\\n");
-if (process.env.STUB_PASEO === "down") process.exit(1);
+if (args[0] === "--version") process.exit(0);
+const stub = process.env.STUB_PASEO;
+if (stub === "refused" && args[0] === "run") {
+  console.error(JSON.stringify({ error: { code: "X", message: "Provider claude is not available" } }));
+  process.exit(1);
+}
+if (stub === "down") process.exit(1);
+if (stub === "stuck" && args[0] === "archive") process.exit(1);
 if (args[0] === "run") {
-  if (process.env.STUB_PASEO !== "silent") {
-    fs.writeFileSync(${JSON.stringify(join(home, "agents", "repo", "agent-new.json"))}, JSON.stringify({ id: "agent-new", persistence: { provider: "claude", sessionId: ${JSON.stringify(fresh)} } }));
+  if (!["silent", "stuck"].includes(stub)) {
+    fs.writeFileSync(${JSON.stringify(join(home, "agents", "repo", "agent-new.json"))}, JSON.stringify({ id: "agent-new", cwd: args[args.indexOf("--cwd") + 1], createdAt: new Date().toISOString(), labels: Object.fromEntries([args[args.indexOf("--label") + 1].split("=")]), persistence: { provider: "claude", sessionId: ${JSON.stringify(fresh)} } }));
+    if (stub === "cut") process.exit(1);
+    if (stub === "taken") fs.writeFileSync(${JSON.stringify(join(dir, ".claude", "assistant.json"))}, JSON.stringify({ sessionId: ${JSON.stringify(fresh)}, at: Date.now(), by: "owner" }));
     const all = JSON.parse(fs.readFileSync(${JSON.stringify(rows)}, "utf8"));
-    all.push({ sessionId: ${JSON.stringify(fresh)}, name: "test-ff", kind: "interactive", status: "busy", pid: 3000, cwd: ${JSON.stringify(dir)} });
+    if (stub !== "taken") all.push({ sessionId: ${JSON.stringify(fresh)}, name: "test-ff", kind: "interactive", status: "busy", pid: 3000, cwd: ${JSON.stringify(dir)} });
     fs.writeFileSync(${JSON.stringify(rows)}, JSON.stringify(all));
   }
   // What renderJson prints of toRunResult, at Paseo's v0.22.4.
@@ -1612,6 +1626,14 @@ if (args[0] === "run") {
         ) => contextOf(hook("prompt", id, { prompt, ...input }, { ...env, ...extra })),
         start: (args: string[] = [], extra: Record<string, string> = {}) =>
           made.queue(["start", "--agent", "assistant", ...args], { ...env, ...extra }),
+        /** `plans chat`, its output and its exit status. */
+        chat: (args: string[], extra: Record<string, string> = {}) => {
+          const ran = spawnSync("node", [join(here, "plan-queue.mjs"), "chat", ...args], {
+            encoding: "utf8",
+            env: { ...made.env(), ...env, ...extra },
+          });
+          return { said: ran.stdout, refused: ran.stderr, status: ran.status };
+        },
         paseoCalls: (): string[][] =>
           existsSync(calls)
             ? readFileSync(calls, "utf8")
@@ -1750,6 +1772,247 @@ if (args[0] === "run") {
         expect(p.lines()).toContain("paseo agent-new");
       } finally {
         p.clean();
+      }
+    });
+
+    /** `paseo run`'s arguments for `plans chat --paseo`, the prompt left out. */
+    const hisChat = (dir: string, title: string, thinking: string[] = []) => [
+      ...["run", "--provider", "claude", "--cwd", dir, "--title", title],
+      ...["--label", "workflow=chat", ...thinking, "--mode", "acceptEdits", "--no-wait", "--json"],
+    ];
+    const runs = (p: ReturnType<typeof paseoProject>) =>
+      p.paseoCalls().filter(([word]) => word === "run");
+
+    it("plans chat --paseo opens the chat through Paseo", { timeout: 60_000 }, () => {
+      const p = paseoProject("99100000", "");
+      const worded = paseoProject("99200000", "", "mcp:\n  - .mcp/a.json\ninherits:\n  - rules\n");
+      try {
+        const { said, status } = p.chat(["--paseo"]);
+        expect(status).toBe(0);
+        expect(said).toMatch(/^Running: paseo "run" .*\nTest Assistant was opened in Paseo\.\n$/);
+        expect(runs(p)).toHaveLength(1);
+        expect(runs(p)[0].slice(0, -1)).toEqual(hisChat(p.dir, "Test Assistant"));
+        expect(runs(p)[0].at(-1)).toMatch(/^Opened for Javi by plans chat: nothing is handed over/);
+        expect(p.stateOf(p.fresh)).toEqual({
+          agent: "assistant",
+          paseo: { agentId: "agent-new", root: p.dir, by: "chat" },
+        });
+        // Neither a chat of claude's nor the open one, until he writes in it.
+        expect(p.called()).not.toContain("--agent");
+        expect(p.record()).toBeNull();
+        expect(p.startLines()).toEqual([]);
+
+        writeFileSync(join(worded.dir, ".claude", "settings.assistant.json"), "{}\n");
+        const second = worded.chat(["--paseo", "what", "is waiting"]);
+        expect(runs(worded)[0].at(-1)).toBe("what is waiting");
+        expect(second.said).toContain(
+          "\nTest Assistant was opened in Paseo.\nThe chat opened without this project's mcp, inherits, .claude/settings.assistant.json: Paseo's command takes none of them.\n",
+        );
+      } finally {
+        p.clean();
+        worded.clean();
+      }
+    });
+
+    it(
+      "a chat opened by plans chat --paseo he writes in becomes the open assistant chat",
+      { timeout: 60_000 },
+      () => {
+        const p = paseoProject("99300000", "");
+        const mark = { agentId: "agent-new", root: p.dir, by: "chat" };
+        try {
+          writeFileSync(p.rows, JSON.stringify([p.old]));
+          writeFileSync(
+            join(p.dir, ".claude", "assistant.json"),
+            JSON.stringify({ sessionId: p.old.sessionId, at: Date.now() }),
+          );
+          p.chat(["--paseo"]);
+          // Its opening line is its own to answer, though another chat is open.
+          const opening = runs(p)[0].at(-1) || "";
+          expect(p.prompt(p.fresh, opening)).toMatch(/^This chat runs in Paseo\. .*says\.$/);
+          expect(p.record().sessionId).toBe(p.old.sessionId);
+          // A worker's message is passed on to the open one until he writes here.
+          expect(p.prompt(p.fresh, "Built: plans/x.md.")).toContain("Test Assistant [99300000]");
+          expect(p.prompt(p.fresh, "What is waiting?")).toContain(
+            "Javi wrote in this chat, so it is the open assistant chat from now on",
+          );
+          expect(p.record()).toMatchObject({ sessionId: p.fresh, by: "owner" });
+          // The one before it is gone.
+          writeFileSync(
+            p.rows,
+            JSON.stringify(
+              JSON.parse(readFileSync(p.rows, "utf8")).filter(
+                (row: { sessionId: string }) => row.sessionId !== p.old.sessionId,
+              ),
+            ),
+          );
+          expect(p.queue([], p.env)).toMatch(/\nThe assistant: test-ff \[9930ffff\]/);
+          // A worker is told how to reach it, its name being no "Test Assistant".
+          const planner = "99302222-aaaa-0000-0000-000000000000";
+          writeFileSync(
+            stateFile(planner),
+            JSON.stringify({ agent: "planner", retired: true, plans: [] }),
+          );
+          expect(p.prompt(planner, "Hi", {}, { agent_type: "workflow:planner" })).toContain(
+            "by one message (to the chat plans start --agent assistant names)",
+          );
+          rmSync(stateFile(planner), { force: true });
+          // Its own hook writes the mark, from the label in Paseo's record.
+          rmSync(stateFile(p.fresh));
+          p.prompt(p.fresh, "And?", { PASEO_AGENT_ID: "agent-new" });
+          expect(p.stateOf(p.fresh).paseo).toEqual(mark);
+          // Another chat he writes in takes its place, and this one is left as it is.
+          const rows = JSON.parse(readFileSync(p.rows, "utf8"));
+          writeFileSync(p.rows, JSON.stringify([...rows, p.old]));
+          const real = { WORKFLOW_STOP_LOG: "", WORKFLOW_CHECK_LOG: join(p.dir, "check.log") };
+          expect(p.prompt(p.old.sessionId, "Hi", real)).toContain("in place of test-ff [9930ffff]");
+          expect(p.record()).toMatchObject({ sessionId: p.old.sessionId, by: "owner" });
+          // Its process closed by Paseo, the next to take over leaves it too.
+          writeFileSync(
+            join(p.dir, ".claude", "assistant.json"),
+            JSON.stringify({ sessionId: p.fresh, at: Date.now(), by: "owner" }),
+          );
+          writeFileSync(p.rows, JSON.stringify([p.old]));
+          p.prompt(p.old.sessionId, "And?", real);
+          expect(p.record().sessionId).toBe(p.old.sessionId);
+          expect(p.paseoCalls().filter(([word]) => word === "archive")).toEqual([]);
+        } finally {
+          p.clean();
+        }
+      },
+    );
+
+    it("plans chat --paseo opens the maker in a compact project", { timeout: 60_000 }, () => {
+      const p = paseoProject("99400000", "", "form: compact\n");
+      try {
+        writeFileSync(
+          join(p.dir, ".claude", "settings.local.json"),
+          JSON.stringify({ agent: "workflow:maker", permissions: { defaultMode: "acceptEdits" } }),
+        );
+        const { said, status } = p.chat(["--paseo", "Change slide 3"]);
+        expect(status).toBe(0);
+        expect(said).toContain("\nTest Maker was opened in Paseo.\n");
+        expect(runs(p)).toEqual([
+          [...hisChat(p.dir, "Test Maker", ["--thinking", "high"]), "Change slide 3"],
+        ]);
+        expect(existsSync(stateFile(p.fresh))).toBe(false);
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("plans chat --paseo says why Paseo opened no chat", { timeout: 60_000 }, () => {
+      const p = paseoProject("99500000", "");
+      const none = (why: string, cure: string) =>
+        `Paseo did not open the chat (${why}), so none was opened. ${cure}\n`;
+      try {
+        expect(p.chat(["--paseo"], { WORKFLOW_PASEO: "/nowhere/paseo" })).toMatchObject({
+          said: none(
+            "the paseo command is not found",
+            "Install Paseo from https://paseo.sh, or run plans chat without --paseo.",
+          ),
+          status: 1,
+        });
+        expect(p.chat(["--paseo"], { STUB_PASEO: "down" })).toMatchObject({
+          said: none(
+            "paseo does not answer",
+            "Start Paseo with paseo daemon start, or run plans chat without --paseo.",
+          ),
+          status: 1,
+        });
+        const settings = join(p.dir, ".claude", "settings.local.json");
+        const before = readFileSync(settings, "utf8");
+        writeFileSync(settings, JSON.stringify({ agent: "theirs" }));
+        expect(p.chat(["--paseo"])).toMatchObject({
+          said: none("agent setting is not workflow:assistant", "Run plans chat without --paseo."),
+          status: 1,
+        });
+        expect(runs(p)).toEqual([]);
+        writeFileSync(settings, before);
+        const silent = p.chat(["--paseo"], { STUB_PASEO: "silent", WORKFLOW_STOP_LOG: "" });
+        expect(silent.status).toBe(1);
+        expect(silent.said).toMatch(/^Running: paseo /);
+        expect(silent.said.endsWith(none("no session after 10 seconds", "Try again."))).toBe(true);
+        expect(p.paseoCalls().at(-1)).toEqual(["archive", "--force", "agent-new"]);
+        expect(p.called()).not.toContain("--agent");
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("plans chat --paseo says when a chat may be open after all", { timeout: 60_000 }, () => {
+      const p = paseoProject("99900000", "");
+      const archived = () => p.paseoCalls().filter(([word]) => word === "archive");
+      const unsure =
+        "\nPaseo may have opened the chat, but did not confirm it. Look for it in Paseo before you try again.\n";
+      const run = (STUB_PASEO: string) =>
+        p.chat(["--paseo", "Hi"], { STUB_PASEO, WORKFLOW_STOP_LOG: "" });
+      try {
+        // Paseo refused this chat, and answers all else.
+        const refused = run("refused");
+        expect(refused.status).toBe(1);
+        expect(refused.said).toContain(
+          "\nPaseo did not open the chat (paseo run failed: Provider claude is not available), so none was opened. Try again, or run plans chat without --paseo.\n",
+        );
+        // No id came back: the one found may be another terminal's, so it is left.
+        const cut = run("cut");
+        expect([cut.status, cut.said.endsWith(unsure)]).toEqual([1, true]);
+        expect(archived()).toEqual([]);
+        rmSync(join(p.env.PASEO_HOME, "agents", "repo", "agent-new.json"));
+        // One he wrote in already is open, listed or not.
+        const taken = run("taken");
+        expect([
+          taken.status,
+          taken.said.endsWith("\nTest Assistant was opened in Paseo.\n"),
+        ]).toEqual([0, true]);
+        expect(archived()).toEqual([]);
+        // The stub's archive refuses a chat its record holds as not archived.
+        rmSync(join(p.dir, ".claude", "assistant.json"));
+        const stuck = run("stuck");
+        expect([stuck.status, stuck.said.endsWith(unsure)]).toEqual([1, true]);
+        expect(archived()).toEqual([["archive", "--force", "agent-new"]]);
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("plans chat --paseo --dry prints the command", { timeout: 60_000 }, () => {
+      const p = paseoProject("99600000", "");
+      try {
+        const words = [...hisChat(p.dir, "Test Assistant"), "Hi"].map((a) => JSON.stringify(a));
+        for (const args of [
+          ["--paseo", "--dry", "Hi"],
+          ["Hi", "--dry", "--paseo"],
+        ])
+          expect(p.chat(args)).toMatchObject({
+            said: `Would run: paseo ${words.join(" ")}\n`,
+            status: 0,
+          });
+        const refused = p.chat(["--paseo", "--model", "x"]);
+        expect(refused).toMatchObject({ said: "", status: 2 });
+        expect(refused.refused).toMatch(
+          /^plans: plans chat --paseo takes a first message and no option of claude's: plans chat --paseo \[--dry\] \[message\]\.\n/,
+        );
+        expect(p.paseoCalls()).toEqual([]);
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("plans chat without --paseo is unchanged by the key", { timeout: 60_000 }, () => {
+      const keyed = paseoProject("99700000");
+      const plain = paseoProject("99800000", "");
+      try {
+        for (const p of [keyed, plain]) {
+          const words = '"--agent" "workflow:assistant" "Hi"';
+          expect(p.chat(["--dry", "Hi"]).said).toBe(`Would run: claude ${words}\n`);
+          expect(p.chat(["Hi"]).said).toContain(`Running: claude ${words}\n`);
+          expect(p.called()).toContain("--agent workflow:assistant Hi");
+          expect(p.paseoCalls()).toEqual([]);
+        }
+      } finally {
+        keyed.clean();
+        plain.clean();
       }
     });
 

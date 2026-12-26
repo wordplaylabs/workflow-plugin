@@ -1572,7 +1572,8 @@ export function isSession(kind, row, state, locks = []) {
   if (kind === "assistant") {
     if (/remote/i.test(row.kind || "")) return false;
     if (row.name === sessionName("assistant", 0, { project: proj().name })) return true;
-    return inPaseo() && readState(row.sessionId).agent === "assistant" && Boolean(paseoOf(row));
+    const own = readState(row.sessionId);
+    return paseoRuns(own) && own.agent === "assistant" && Boolean(paseoOf(row));
   }
   const named = parseName(row.name || "")?.kind === kind;
   if (kind === "planner") return row.kind === "background" && (named || state?.agent === "planner");
@@ -1583,8 +1584,15 @@ export function isSession(kind, row, state, locks = []) {
   );
 }
 
-/** Whether Paseo runs this checkout's assistant chat (decisions.md#assistant-in-paseo). */
+/** Whether the queue opens this checkout's assistant chat in Paseo (decisions.md#assistant-in-paseo). */
 const inPaseo = () => proj().assistant === "paseo";
+
+/**
+ * Whether a chat's state says Paseo runs it and the queue counts it: any such
+ * chat with the key, without it one `plans chat --paseo` opened
+ * (decisions.md#chat-opened-in-paseo).
+ */
+const paseoRuns = ({ paseo: mark }) => Boolean(mark?.agentId) && (inPaseo() || mark.by === "chat");
 
 /**
  * The id Paseo gives a row's chat, by its state; "" for one it does not run,
@@ -4881,6 +4889,9 @@ export function assistantPrompt(path) {
   return `Built: ${path}.`;
 }
 
+/** Who opened a chat `plans chat --paseo` gave no message, as `openedPrompt` names it. */
+const CHAT_COMMAND = "plans chat";
+
 /**
  * The prompt of an assistant chat opened with nothing handed over: an agent
  * that has a message for it sends it next; the owner reads the line.
@@ -5267,52 +5278,61 @@ function launch(args, name, kind, cwd = root, known = []) {
 const commandWords = (command, args) =>
   `${command} ${args.map((arg) => JSON.stringify(arg)).join(" ")}`;
 
-/**
- * Why Paseo cannot open the assistant chat now, in the words of
- * `paseoFellBack`; "" when it can.
- */
-function paseoRefuses() {
-  if (paseoStart(root).agent !== "workflow:assistant")
-    return "agent setting is not workflow:assistant";
+/** Why Paseo cannot open a chat of `agent` now, as `paseoFellBack` words it; "" when it can. */
+function paseoRefuses(agent = "assistant") {
+  if (paseoStart(root).agent !== `workflow:${agent}`)
+    return `agent setting is not workflow:${agent}`;
   return paseo.answers() ? "" : "paseo does not answer";
 }
 
-/** The assistant chat as `paseo run` opens it. */
-const paseoChat = (title, prompt) => ({ cwd: root, title, prompt, mode: paseoStart(root).mode });
+/** A chat as `paseo run` opens it; `by` and `thinking` are `runArgs`'s. */
+const paseoChat = (title, prompt, { by, thinking } = {}) => ({
+  ...{ cwd: root, title, prompt, by, thinking },
+  mode: paseoStart(root).mode,
+});
 
 /**
- * **The assistant chat opened through Paseo**
- * (decisions.md#assistant-in-paseo), in `launch`'s place and within its wait:
- * `{ id, paseo, row }`, its session, the id Paseo gives it and its row, once
- * Paseo has recorded the session and `claude agents` lists it with a process,
- * its state then saying the queue opened it. Else why not, a chat Paseo made archived again.
+ * **A chat opened through Paseo** (decisions.md#assistant-in-paseo), in
+ * `launch`'s place and within its wait: `{ id, paseo, row }`, its session, the
+ * id Paseo gives it and its row, once Paseo has recorded the session and
+ * `claude agents` lists it with a process, an assistant chat's state then
+ * saying who opened it (`by`); a maker's has no state, which no hook of a
+ * compact project reads. Else why not, a chat Paseo made archived again.
+ *
+ * **One he opens himself is archived only when it is surely this one and not
+ * yet his** (decisions.md#chat-opened-in-paseo): the id came from `run`, since
+ * another terminal's may have opened at the same time (Codex C1), and he has
+ * not written in it, which its hook records (/code-review). `{ unsure: true }`
+ * when it may still be open, `{ error }`, Paseo's own words or "", when Paseo
+ * opened none.
  */
-function launchPaseo(title, prompt) {
+function launchPaseo(title, prompt, { by = "queue", agent = "assistant", thinking = "" } = {}) {
   const began = Date.now();
   const deadline = began + START_WAIT * 1000;
   // A command cut off at its time may have opened the chat: it would answer
   // the prompt beside the one opened in its place (/code-review).
-  const agentId =
-    paseo.run(paseoChat(title, prompt), START_WAIT * 1000) || paseo.openedSince(root, began);
+  const chat = paseoChat(title, prompt, { by, thinking });
+  const { agentId: given, error } = paseo.run(chat, START_WAIT * 1000);
+  const agentId = given || paseo.openedSince(root, began, by);
+  if (!agentId && by === "chat") return { error };
   if (!agentId) return "paseo does not answer";
+  if (!given && by === "chat") return { unsure: true };
   for (let left; (left = deadline - Date.now()) > 0;) {
     const id = paseo.sessionOf(agentId);
     const rows = id ? liveSessions({ fresh: true, timeout: left, tries: 1, keep: true }) : null;
     const row = rows?.find((one) => one.sessionId === id && statusOf(one) !== "not running");
     if (row) {
       // Its own hook, at its first prompt, writes the same from the label.
-      const state = readJson(files.state(id));
-      if (state?.paseo?.by !== "queue")
-        writeJson(files.state(id), {
-          ...state,
-          agent: "assistant",
-          paseo: { agentId, root, by: "queue" },
-        });
+      const state = agent === "assistant" ? readJson(files.state(id)) : null;
+      if (agent === "assistant" && state?.paseo?.by !== by)
+        writeJson(files.state(id), { ...state, agent, paseo: { agentId, root, by } });
       return { id, paseo: agentId, row };
     }
     sleep(Math.max(0, Math.min(500, deadline - Date.now())));
   }
-  archiveOrKeep(agentId);
+  const id = by === "chat" ? paseo.sessionOf(agentId) : "";
+  if (id && readJson(files.assistant())?.sessionId === id) return { id, paseo: agentId };
+  if (!archiveOrKeep(agentId) && by === "chat") return { unsure: true };
   return `no session after ${START_WAIT} seconds`;
 }
 
@@ -11524,7 +11544,8 @@ export function plannerContext(state, live = null, textOf = planText, options = 
 /** **Handed to the assistant**, as the planner's hook strings say it, one wording for every one; another project's assistant writes in another checkout. */
 function byMessage() {
   // A chat Paseo runs has another name (decisions.md#assistant-in-paseo).
-  if (inPaseo()) return "by one message (to the chat plans start --agent assistant names)";
+  if (inPaseo() || paseoRuns(readState(readJson(files.assistant())?.sessionId || "")))
+    return "by one message (to the chat plans start --agent assistant names)";
   const name = proj().name;
   return `by one message (${name ? `the ${name} Assistant` : "this project's Assistant"} on this machine, by ListAgents)`;
 }
@@ -12676,7 +12697,7 @@ const PASEO_RULES = `"A chat in Paseo" in ${join(here, "..", "docs", "handing-on
 /** Where a chat Paseo runs finds its rules, given once (decisions.md#assistant-in-paseo); else "". */
 function paseoLine(sessionId) {
   const state = readState(sessionId);
-  if (!inPaseo() || !state.paseo?.agentId || state.paseoSaid) return "";
+  if (!paseoRuns(state) || state.paseoSaid) return "";
   writeJson(files.state(sessionId), { ...state, paseoSaid: Date.now() });
   return `This chat runs in Paseo. Read ${PASEO_RULES} and do as it says.`;
 }
@@ -12690,7 +12711,7 @@ function paseoLine(sessionId) {
  */
 function paseoModeLine(sessionId, { permission_mode: mode, prompt }) {
   const state = readState(sessionId);
-  if (!inPaseo() || !state.paseo?.agentId || !mode) return "";
+  if (!paseoRuns(state) || !mode) return "";
   const theirs = paseoStart(root).mode;
   const { paseoModeSaid: said, ...rest } = state;
   if (mode === theirs) {
@@ -13491,18 +13512,21 @@ function hook(mode, input) {
   if (kindOf(input) === "assistant" && ["wrote", "prompt", "stop"].includes(mode)) {
     const state = readState(sessionId);
     // **And that Paseo runs it** (decisions.md#assistant-in-paseo): by Paseo's
-    // own variable, else its records, which a tool call does not read.
-    const agentId =
-      inPaseo() && !state.paseo?.agentId
-        ? process.env.PASEO_AGENT_ID || (mode === "wrote" ? "" : paseo.agentOf(sessionId))
-        : "";
+    // own variable, else its records, which a tool call does not search;
+    // without the key by the variable alone, of a chat `plans chat --paseo`
+    // opened (decisions.md#chat-opened-in-paseo), looked up at no tool call.
+    const calling = mode === "wrote";
+    const found =
+      state.paseo?.agentId || (calling && !inPaseo())
+        ? ""
+        : process.env.PASEO_AGENT_ID || (inPaseo() && !calling ? paseo.agentOf(sessionId) : "");
+    const by = found ? paseo.openedBy(found) : "";
+    const agentId = inPaseo() || by === "chat" ? found : "";
     if (state.agent !== "assistant" || agentId)
       writeJson(statePath, {
         ...state,
         agent: "assistant",
-        ...(agentId
-          ? { paseo: { agentId, root, ...(paseo.openedByQueue(agentId) ? { by: "queue" } : {}) } }
-          : {}),
+        ...(agentId ? { paseo: { agentId, root, ...(by ? { by } : {}) } } : {}),
       });
   }
   if (mode === "wrote" && kindOf(input) === "assistant") {
@@ -13538,7 +13562,16 @@ function hook(mode, input) {
     }
     // A chat's own task's notice is its own work, never sent on.
     const notice = prompt.startsWith("<task-notification>");
-    if (!notice && !replacing && record?.sessionId && !sameSession(record.sessionId, sessionId)) {
+    // The first prompt `plans chat --paseo` gives a chat is that chat's own to
+    // answer, whichever is open (decisions.md#chat-opened-in-paseo).
+    const opened = prompt === openedPrompt(CHAT_COMMAND);
+    if (
+      !notice &&
+      !opened &&
+      !replacing &&
+      record?.sessionId &&
+      !sameSession(record.sessionId, sessionId)
+    ) {
       const live = liveSessions();
       const open = openFor(sessionId, live, record);
       if (open) {
@@ -13552,7 +13585,7 @@ function hook(mode, input) {
       .filter(Boolean)
       .join("\n\n");
     // The queue check's message, reaching an earlier chat, was passed on above.
-    if (isQueueCheck(prompt)) {
+    if (opened || isQueueCheck(prompt)) {
       if (after) hookOutput("UserPromptSubmit", after);
       return;
     }
@@ -14164,15 +14197,21 @@ function checkCatalogues(project = proj(), dir = root) {
   return { text: [...lines, tail].join("\n"), faults: lines.length };
 }
 
+/** The agent `plans chat` opens: the maker in a compact project, else the assistant. */
+const chatAgent = (project = proj()) => (project.form === "compact" ? "maker" : "assistant");
+
+/** The effort a chat of `chatAgent` is given on the command line; "" for none. */
+const chatEffort = (agent) => (agent === "maker" ? agentEffort("maker") : "");
+
 /**
- * **`plans chat`**: the maker in a compact project, else the assistant, with
- * the project's `mcp` configs (beside what the user settings load) and its
- * inherited catalogues as added directories.
+ * **`plans chat`**: `chatAgent` with the project's `mcp` configs (beside what
+ * the user settings load) and its inherited catalogues as added directories,
+ * the owner's `args` last.
  */
 function chatCommand(args = [], project = proj(), dir = root) {
   const at = (p) => (isAbsolute(p) ? p : resolve(dir, p));
-  const agent = project.form === "compact" ? "maker" : "assistant";
-  const effort = agent === "maker" ? agentEffort("maker") : "";
+  const agent = chatAgent(project);
+  const effort = chatEffort(agent);
   // `--mcp-config` and `--add-dir` take every value up to the next flag, so
   // they come first and the owner's words after a flag of one value.
   return [
@@ -19802,8 +19841,75 @@ function machineCommand([name, key, address, ...more]) {
   ].join("\n");
 }
 
-/** `plans chat`: what it runs, said, then the chat itself in this terminal. */
+/** What to do when Paseo opened no chat, by the start of why. */
+const PASEO_CURES = [
+  ["the paseo command", "Install Paseo from https://paseo.sh, or run plans chat without --paseo."],
+  ["paseo does not", "Start Paseo with paseo daemon start, or run plans chat without --paseo."],
+  ["paseo run failed", "Try again, or run plans chat without --paseo."],
+  ["agent setting", "Run plans chat without --paseo."],
+  ["no session", "Try again."],
+];
+
+/**
+ * **`plans chat --paseo`**: the same chat opened in Paseo, his own
+ * (decisions.md#chat-opened-in-paseo), and what Paseo's command cannot give
+ * it said. When Paseo opens none, none is opened here in its place.
+ */
+function chatInPaseo(rest) {
+  const words = rest.filter((a) => !["--paseo", "--dry"].includes(a));
+  if (words.some((a) => a.trim().startsWith("-")))
+    return refuse(
+      "plans chat --paseo takes a first message and no option of claude's: plans chat --paseo [--dry] [message].",
+    );
+  const project = proj();
+  const agent = chatAgent(project);
+  const title =
+    agent === "maker"
+      ? [project.name, "Maker"].filter(Boolean).join(" ")
+      : sessionName("assistant", 0, { project: project.name });
+  const prompt = words.join(" ").trim() || openedPrompt(CHAT_COMMAND);
+  const as = { by: "chat", agent, thinking: chatEffort(agent) };
+  const command = commandWords("paseo", paseo.runArgs(paseoChat(title, prompt, as)));
+  if (rest.includes("--dry")) return `Would run: ${command}`;
+  const failed = (why) => ({
+    said: `Paseo did not open the chat (${why}), so none was opened. ${PASEO_CURES.find(([start]) => why.startsWith(start))[1]}`,
+    status: 1,
+  });
+  const refused = paseo.installed() ? paseoRefuses(agent) : "the paseo command is not found";
+  if (refused) return failed(refused);
+  process.stdout.write(`Running: ${command}\n`);
+  const seen = launchPaseo(title, prompt, as);
+  if (seen.unsure)
+    return {
+      said: "Paseo may have opened the chat, but did not confirm it. Look for it in Paseo before you try again.",
+      status: 1,
+    };
+  // It answered a moment ago: one that still does refused this chat (/code-review).
+  if (seen.error !== undefined)
+    return failed(
+      paseo.answers()
+        ? ["paseo run failed", seen.error].filter(Boolean).join(": ")
+        : "paseo does not answer",
+    );
+  if (typeof seen === "string") return failed(seen);
+  const without = [
+    ...(project.mcp.length ? ["mcp"] : []),
+    ...(project.inherits.length ? ["inherits"] : []),
+    ...(agentSettings(agent, "", root).args.length ? [`.claude/settings.${agent}.json`] : []),
+  ];
+  return [
+    `${title} was opened in Paseo.`,
+    ...(without.length
+      ? [
+          `The chat opened without this project's ${without.join(", ")}: Paseo's command takes none of them.`,
+        ]
+      : []),
+  ].join("\n");
+}
+
+/** `plans chat`: what it runs, said, then the chat itself in this terminal, or in Paseo. */
 function chatHere(rest) {
+  if (rest.includes("--paseo")) return chatInPaseo(rest);
   const dry = rest.includes("--dry");
   const command = chatCommand(rest.filter((a) => a !== "--dry"));
   process.stdout.write(
@@ -19817,6 +19923,7 @@ function chatHere(rest) {
     });
     process.exitCode = done.status ?? 1;
   }
+  return undefined;
 }
 
 /**
@@ -20239,8 +20346,10 @@ const COMMANDS = [
   },
   {
     word: "chat",
-    usage:
+    usage: [
       "plans chat [--dry] [args...]  open the maker (compact) or the assistant here, with the project's mcp and inherits",
+      "plans chat --paseo [--dry] [message]  open the same chat in the Paseo app, starting with [message], without the project's mcp and inherits",
+    ],
     run: chatHere,
   },
   {

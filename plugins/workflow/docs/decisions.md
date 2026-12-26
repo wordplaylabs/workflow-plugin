@@ -1072,7 +1072,17 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   started: its row's id, else the id `claude --bg` printed before
   `claude agents` lists it, and its name only when neither is read; a
   name claim is that session's wherever a claim is read, and its refusal
-  shows no name in the id's place.
+  shows no name in the id's place. A claim ends too when its holder is
+  retired, wherever it is read but by the start that replaces that
+  session, which takes it over in one write; a stop that retires its
+  session leaves it no claim, and a start that gives a plan back gives
+  it to no retired session (26 December, by `hiccups-fixed`). Twice in
+  one night in a project's queue a plan put first stood a quarter of an
+  hour: a hook's start took the retiring chat's number in the seconds
+  between its retirement and its own start's claim of the number, that
+  start gave the plan back to the retired chat, and every later start
+  passed the plan as claimed. client-go's leader election releases its
+  Lease when the holder steps down.
 - `push-not-waited-on` **The executor runs the checks once, before the
   push, and waits on no pull request's run of them; a failed run reaches
   the assistant by the webhook.** (Javi, 14 November) The pull request's

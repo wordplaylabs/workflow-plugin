@@ -8,6 +8,7 @@ import {
   statSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -2640,6 +2641,100 @@ if (args[0] === "run") {
       for (const file of [...files, deferred]) rmSync(file, { force: true });
     }
   });
+
+  it(
+    "a planner's stop that retires it starts the next on the brief leased to it, and leaves it no lease",
+    { timeout: 60_000 },
+    () => {
+      const dir = fixture("Leased");
+      const id = "a1b2c3d4-bbbb-4000-8000-000000000000";
+      const claude = fakeClaude(dir, { prefix: "leased" });
+      const rows = join(dir, "rows.json");
+      writeFileSync(
+        rows,
+        JSON.stringify([
+          {
+            sessionId: id,
+            name: "Leased Planner 4",
+            kind: "background",
+            status: "busy",
+            pid: 1,
+            cwd: dir,
+          },
+        ]),
+      );
+      // An executor holds the lock, so no stop starts one.
+      writeFileSync(
+        join(dir, ".claude", "executor.1.lock"),
+        JSON.stringify({ sessionId: "held", pid: process.pid, released: false }),
+      );
+      const write = (file: string, text: string, minutes: number) => {
+        const at = new Date(Date.now() - minutes * 60_000);
+        writeFileSync(join(dir, "plans", file), text);
+        utimesSync(join(dir, "plans", file), at, at);
+      };
+      write("own.md", "# Own\n\nPlan only, 6 November 2026, for Javi.\n", 30);
+      write("older.md", brief("6 November 2026"), 20);
+      write("newer.md", brief("6 November 2026"), 10);
+      const deferred = join(dir, ".claude", "handed.deferred");
+      const until = Date.now() + ANSWER_WINDOW;
+      writeFileSync(
+        deferred,
+        JSON.stringify({
+          until,
+          pid: null,
+          paths: ["plans/older.md"],
+          leases: {
+            "plans/older.md": {
+              until,
+              why: "handed to Leased Planner 4 [a1b2c3d4] at 10:25 by message",
+              holder: id,
+              held: true,
+            },
+          },
+        }),
+      );
+      const transcript = join(dir, "transcript.jsonl");
+      transcriptAt(transcript, 400_000);
+      writeFileSync(
+        stateFile(id),
+        JSON.stringify({ agent: "planner", brief: "plans/own.md", plans: ["plans/own.md"] }),
+      );
+      try {
+        const said = run(
+          join(here, "plan-queue.mjs"),
+          ["stop"],
+          { session_id: id, agent_type: "planner", transcript_path: transcript, cwd: dir },
+          {
+            WORKFLOW_ROOT: dir,
+            CLAUDE_PROJECT_DIR: dir,
+            WORKFLOW_CLAUDE: claude,
+            WORKFLOW_LIVE: "",
+            WORKFLOW_STARTS_LOG: join(dir, ".claude", "starts.log"),
+            WORKFLOW_USAGE_FILE: join(dir, ".claude", "usage.json"),
+          },
+        );
+        expect(said).toContain("Retired: its context is 400k tokens");
+        expect(said).toContain("was started on: plans/older.md");
+        const { leases } = JSON.parse(readFileSync(deferred, "utf8"));
+        const fresh = JSON.parse(readFileSync(rows, "utf8")).find(
+          (row: { sessionId: string }) => row.sessionId !== id,
+        );
+        expect(leases["plans/older.md"]).toMatchObject({ holder: fresh.sessionId, by: "start" });
+        expect(
+          Object.values(leases).map((one) => (one as { holder: string }).holder),
+        ).not.toContain(id);
+      } finally {
+        // The lease's timer, which may have ended by itself.
+        try {
+          process.kill(JSON.parse(readFileSync(deferred, "utf8")).pid);
+        } catch {
+          // None is running.
+        }
+        rmSync(stateFile(id), { force: true });
+      }
+    },
+  );
 
   it("a planner's stop never names a twin brief", () => {
     const id = `twin-stop-${process.pid}`;

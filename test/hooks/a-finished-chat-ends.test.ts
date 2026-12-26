@@ -927,6 +927,8 @@ describe("a finished chat ends", () => {
             text("## Handing over, 18 December 2026\n\nStep in hand: 3, on branch `fix`."),
           ]) {
             rmSync(log, { force: true });
+            // The pass before ended the chat, which retires it.
+            writeFileSync(stateFile(exec), JSON.stringify({ agent: "executor" }));
             writeFileSync(file(), was);
             writeFileSync(claimsFile(), JSON.stringify({ [path]: claim }));
             expect(run(["change", path]).out).toMatch(

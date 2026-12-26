@@ -7061,16 +7061,19 @@ function unholdPlans(paths) {
  * **A plan is claimed before it is taken**: `.claude/executor.claims.json`, a
  * path to `{ holder, name, at, until }`, with `started` and `number` when a
  * start handed it to the session it launched. A claim ends with its plan's
- * Building line, its holder gone from `claude agents` (when they could be
- * read; never within a start's span, `holderRuns`), or `until`. The live
- * claims.
+ * Building line, its holder gone from `claude agents` or retired (when they
+ * could be read; never within a start's span, `holderRuns`), or `until`. The
+ * live claims. `self`, the session a path acts for: its own claims are kept
+ * though it is retired, for the start that replaces it to take over
+ * (decisions.md#plan-waits-on).
  */
-function readClaims(plans = [], live = null, now = Date.now()) {
+function readClaims(plans = [], live = null, now = Date.now(), self = "") {
   const table = readJson(files.claims()) || {};
   return Object.fromEntries(
     Object.entries(table).filter(([path, one]) => {
       if (!one || !(one.until > now)) return false;
-      if (live && !holderRuns(one, live, now)) return false;
+      if (live && !holderRuns(one, live, now, { retired: holdsClaim(one, self, live) }))
+        return false;
       const plan = plans.find((p) => p.path === path);
       return !plan || (plan.state !== "building" && plan.state !== "built");
     }),
@@ -7108,7 +7111,7 @@ function holdsClaim(one, sessionId, live) {
 function claimsFor(plans, live, sessionId) {
   const others = {};
   const own = {};
-  for (const [path, one] of Object.entries(readClaims(plans, live)))
+  for (const [path, one] of Object.entries(readClaims(plans, live, Date.now(), sessionId)))
     (holdsClaim(one, sessionId, live) ? own : others)[path] = one;
   return { others, own };
 }
@@ -7128,15 +7131,17 @@ function idHolds(holder, sessionId, rows) {
 }
 
 /**
- * Whether a claim's holder is a session with its process running: a row
- * of its id (`idHolds`) or its name that is not "not running". A claim a
+ * Whether a claim's holder is a session at work: a row of its id
+ * (`idHolds`) or its name that is not "not running", its session not
+ * retired, as a Lease is released when its holder steps down. With
+ * `retired`, a retired one counts too, its process running. A claim a
  * start handed to the session it launched (`started`) is that session's for
  * the start's span whatever the rows say: a session is listed a moment
  * before its process starts, and a reader's rows may be older than the
  * claim. A name, or an id `claude --bg` printed (`launched`), that no row lists
  * yet is a session starting, held for the start's span.
  */
-function holderRuns(one, live, now = Date.now()) {
+function holderRuns(one, live, now = Date.now(), { retired = false } = {}) {
   const holder = one?.holder || "";
   const start = /^start:(\d+)$/.exec(holder);
   if (start) return pidAlive(Number(start[1]));
@@ -7149,18 +7154,22 @@ function holderRuns(one, live, now = Date.now()) {
   // old, kept from the claim a start took over.
   if (!rows.length)
     return (named || one.launched) && now - (one.started || one.at || 0) < STARTING_SPAN;
-  return rows.some((row) => statusOf(row) !== "not running");
+  return rows.some(
+    (row) =>
+      statusOf(row) !== "not running" && (retired || readState(row.sessionId).retired !== true),
+  );
 }
 
 /**
  * Ends a session's claim on a plan, under the guard: the claim `holder`
  * holds; given the live rows (`{ live }`), any claim `holdsClaim` says is
  * that session's, by a start of its id or by its name. With `back`, the
- * claim it took over, that one is put back in the same write. Written without
+ * claim it took over from session `to`, that one is put back in the same
+ * write, unless `to` is retired, read under the guard. Written without
  * the guard when it cannot be taken (`force`): a claim not given up keeps the
  * plan from every executor.
  */
-function unclaim(path, holder, { live, back } = {}) {
+function unclaim(path, holder, { live, back, to = "" } = {}) {
   update(
     files.claims(),
     (claims) => {
@@ -7170,9 +7179,27 @@ function unclaim(path, holder, { live, back } = {}) {
         one?.holder === holder ||
         (live !== undefined && Boolean(one) && holdsClaim(one, holder, live));
       if (!mine) return undefined;
-      if (back) table[path] = back;
+      if (back && !(to && readState(to).retired)) table[path] = back;
       else delete table[path];
       return table;
+    },
+    { force: true },
+  );
+}
+
+/**
+ * Ends every claim session `sessionId` still holds (`holdsClaim`), as its
+ * stop retires it; forced, as `unclaim` is.
+ */
+function dropClaimsOf(sessionId, live) {
+  update(
+    files.claims(),
+    (claims) => {
+      const kept = Object.entries(claims || {}).filter(
+        ([, one]) => !holdsClaim(one, sessionId, live),
+      );
+      if (kept.length === Object.keys(claims || {}).length) return undefined;
+      return Object.fromEntries(kept);
     },
     { force: true },
   );
@@ -7214,7 +7241,7 @@ function claim(
   const change = (claims) => {
     const table = claims || {};
     const held = table[path];
-    // A claim whose holder is gone from the sessions read ends, as `readClaims` reads it.
+    // A claim whose holder is gone from the sessions read, or retired, ends, as `readClaims` reads it.
     const gone = live && held && !holderRuns(held, live, now);
     // A claim a start made for this session, by its name or a start of its
     // id, is its own to take again, so its stop names the plan it was started
@@ -8914,24 +8941,28 @@ function startHere(
   )
     return `${decision.name} is being opened by another start at this moment: send it the message once plans lists it.`;
   // The session this start replaces hands this start the plan its stop
-  // claimed in the same write, so no start beside it sees the plan
-  // unclaimed, and gets it back when the start fails: its claim orders two
-  // handed plans (decisions.md#plan-waits-on).
+  // claimed in one write, and gets it back when the start fails, unless it is
+  // retired: its claim orders two handed plans (decisions.md#plan-waits-on).
+  // A retired session's plan is free to any start until then: the first to
+  // claim it has it.
   const before = tree && replace ? (readJson(files.claims()) || {})[paths[0]] : null;
   const back = before && holdsClaim(before, replace, live) ? before : undefined;
   // Gives back what this start took: its name, unless the launch failed
-  // (`keepName`), an executor's plan claim, put back as it was, and its
-  // number's slot, unless the claims are not to be written (`claims`), the
-  // replaced sessions' state and lock, the handed plans' text.
+  // (`keepName`), the replaced sessions' state and lock, an executor's plan
+  // claim, put back as it was, but to no retired session, and its number's
+  // slot, unless the claims are not to be written (`claims`), the handed
+  // plans' text.
   const giveBack = ({ keepName = false, claims = true } = {}) => {
     if (!keepName) dropName(name);
-    if (tree && claims) {
-      unclaim(paths[0], starter, { back });
-      unclaim(`slot:${number}`, starter);
-    }
+    // The replaced sessions' state first: this start marked them retired, and
+    // one that was not has its claim back.
     for (const { old, state, lock } of replaced) {
       writeJson(files.state(old.sessionId), state);
       if (lock?.sessionId === old.sessionId) writeJson(files.lock(number), lock);
+    }
+    if (tree && claims) {
+      unclaim(paths[0], starter, { back, to: replace });
+      unclaim(`slot:${number}`, starter);
     }
     for (const [path, one] of handed)
       if (onDisk(path) === one.text) writeFileSync(join(root, path), one.before);
@@ -14010,6 +14041,8 @@ function hook(mode, input) {
     state.retired = true;
     writeJson(statePath, state);
     const said = start(paths, { replace: sessionId, why });
+    // One the start took over has another holder by now.
+    dropClaimsOf(sessionId, live);
     armEnd(sessionId, live);
     armWarm(sessionId, live, { keep: false });
     const started = /was started on/.test(said);

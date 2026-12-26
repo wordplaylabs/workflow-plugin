@@ -2245,6 +2245,139 @@ describe("several executors build at once", () => {
     ).toBe(fresh.sessionId);
   });
 
+  describe("a claim ends with its holder retired", () => {
+    const old = "abcd1234-0000-4000-8000-000000000003";
+    /** Two ready plans, plans/a.md first in the queue, and an idle executor 1; `retired`, its state, with plans/a.md claimed for it. */
+    const retiring = (name: string, retired: boolean) => {
+      const one = pool(
+        name,
+        { "a.md": plan("A", "Change src/a.js."), "b.md": plan("B", "Change src/b.js.") },
+        "executors: 2\n",
+      );
+      const chat = `${name} Executor 1 (lab)`;
+      one.write([
+        { sessionId: old, name: chat, kind: "background", status: "idle", cwd: one.tree(1) },
+      ]);
+      const at = Date.now() - 5 * 60_000;
+      if (retired)
+        writeFileSync(
+          join(one.dir, ".claude", "executor.claims.json"),
+          JSON.stringify({
+            "plans/a.md": { holder: old, name: chat, at, until: at + 30 * 60_000 },
+          }),
+        );
+      writeFileSync(stateFile(old), JSON.stringify({ agent: "executor", retired }));
+      return { ...one, at };
+    };
+
+    it(
+      "a stop that retires its session and starts nothing leaves it no claim",
+      { timeout: 60_000 },
+      () => {
+        const one = retiring("Leaves", false);
+        // Another start takes number 1 between this stop's start's read and its claim.
+        const file = join(one.dir, ".claude", "executor.claims.json");
+        const take = join(one.dir, ".claude", "take.cjs");
+        const slot = { holder: `start:${process.pid}`, name: "Leaves Executor 9 (lab)" };
+        writeFileSync(
+          take,
+          `const fs = require("node:fs");
+const claims = JSON.parse(fs.readFileSync(${JSON.stringify(file)}, "utf8"));
+const now = Date.now();
+claims["slot:1"] = { ...${JSON.stringify(slot)}, at: now, until: now + 1_800_000 };
+fs.writeFileSync(${JSON.stringify(file)}, JSON.stringify(claims));
+`,
+        );
+        onTreeMade(one, `node "${take}"`);
+        const transcript = join(one.dir, "old.jsonl");
+        writeFileSync(
+          transcript,
+          `${JSON.stringify({
+            type: "assistant",
+            timestamp: new Date().toISOString(),
+            message: { usage: { input_tokens: 10, cache_read_input_tokens: 470_000 } },
+          })}\n`,
+        );
+        try {
+          const said = one.queue(["stop"], {
+            session_id: old,
+            agent_type: "executor",
+            cwd: one.tree(1),
+            transcript_path: transcript,
+          });
+          expect(said).toContain("Retired: its context is 470k tokens");
+          expect(said).toContain("but no executor was started: ");
+          expect(said).toContain(
+            "plans/a.md or executor-1 was taken by another start at this moment",
+          );
+          expect(JSON.parse(readFileSync(stateFile(old), "utf8")).retired).toBe(true);
+          const holders = Object.values(claimsIn(one)).map(
+            (held) => (held as { holder: string }).holder,
+          );
+          expect(holders).toEqual([slot.holder]);
+          expect(one.queue(["start"])).toContain("was started on: plans/a.md, in executor-2.");
+        } finally {
+          rmSync(stateFile(old), { force: true });
+        }
+      },
+    );
+
+    it(
+      "a plan claimed for a retired chat is listed as free and started on",
+      { timeout: 60_000 },
+      () => {
+        const one = retiring("Free", true);
+        try {
+          const listed = one.queue(["list"]);
+          expect(listed).toMatch(/plans\/a\.md +Plan only/);
+          expect(listed).not.toContain("takes it, since");
+          expect(one.queue(["start"])).toContain("was started on: plans/a.md, in executor-");
+        } finally {
+          rmSync(stateFile(old), { force: true });
+        }
+      },
+    );
+
+    it(
+      "the start that replaces a retired session takes its claim over with its time",
+      { timeout: 60_000 },
+      () => {
+        const one = retiring("Over", true);
+        try {
+          expect(one.queue(["start", "--replace", old, "plans/a.md"])).toContain(
+            "was started on: plans/a.md, in executor-1.",
+          );
+          const fresh = one.read().find((row: { sessionId: string }) => row.sessionId !== old);
+          expect(claimsIn(one)["plans/a.md"]).toMatchObject({
+            holder: fresh.sessionId,
+            at: one.at,
+          });
+        } finally {
+          rmSync(stateFile(old), { force: true });
+        }
+      },
+    );
+
+    it(
+      "a start that fails gives the plan back to the session it replaced only when that one is not retired",
+      { timeout: 60_000 },
+      () => {
+        for (const retired of [false, true]) {
+          const one = retiring(retired ? "Drops" : "Keeps", true);
+          writeFileSync(stateFile(old), JSON.stringify({ agent: "executor", retired }));
+          try {
+            expect(
+              one.queue(["start", "--replace", old, "plans/a.md"], {}, { STUB: "untrusted" }),
+            ).toContain("was not started");
+            expect(claimsIn(one)["plans/a.md"]?.holder).toBe(retired ? undefined : old);
+          } finally {
+            rmSync(stateFile(old), { force: true });
+          }
+        }
+      },
+    );
+  });
+
   it("a name claim's refusal shows no name in the id's place", () => {
     const one = pool("Bracket", { "a.md": plan("A", "Change src/a.js.") });
     const other = "ef015678-0000-4000-8000-000000000002";

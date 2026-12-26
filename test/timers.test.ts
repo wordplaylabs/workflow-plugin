@@ -41,12 +41,39 @@ afterEach(() => {
     }
 });
 
+/** The command line of a process, or "" when it has none or is gone. */
+const commandLine = (pid: number) => {
+  try {
+    return execFileSync("ps", ["-ww", "-o", "args=", "-p", String(pid)], {
+      encoding: "utf8",
+      timeout: 5_000,
+    }).trim();
+  } catch {
+    return "";
+  }
+};
+
+/**
+ * Waits until a started process shows its command line: on a busy machine a
+ * look taken at once can find it empty.
+ */
+const shown = async (pid: number) => {
+  const until = Date.now() + 5_000;
+  for (;;) {
+    const line = commandLine(pid);
+    if (line.includes("plan-queue.mjs")) return;
+    if (Date.now() > until) throw new Error(`process ${pid} shows no timer, but "${line}"`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+};
+
 /** An older copy's timer: a file of the queue script's name that only waits. */
-const olderTimer = (word: string, at: number, rest: string[]): ChildProcess => {
+const olderTimer = async (word: string, at: number, rest: string[]): Promise<ChildProcess> => {
   const script = join(mkdtempSync(join(tmpdir(), "older-copy-")), "plan-queue.mjs");
   writeFileSync(script, `setTimeout(() => {}, ${TEN_MINUTES});\n`);
   const child = spawn("node", [script, word, "--timer", String(at), ...rest], { stdio: "ignore" });
   pids.push(child.pid!);
+  await shown(child.pid!);
   return child;
 };
 const gone = (child: ChildProcess) =>
@@ -56,7 +83,7 @@ describe("the queue's timers", () => {
   it("When an older copy of the plugin set a timer, then the new copy knows it and stops it", async () => {
     const at = Date.now() + TEN_MINUTES;
     for (const { word, rest, id } of TIMERS) {
-      const child = olderTimer(word, at, rest);
+      const child = await olderTimer(word, at, rest);
       const pid = child.pid!;
       const ended = gone(child);
       expect(timerRuns(word, { pid, at }, id), word).toBe(true);
@@ -69,7 +96,7 @@ describe("the queue's timers", () => {
       { word: "daily", rest: [], wrong: ["send", ""], right: "" },
       { word: "end", rest: [ID], wrong: ["end", ID.replace("9a", "9b")], right: ID },
     ]) {
-      const child = olderTimer(word, at, rest);
+      const child = await olderTimer(word, at, rest);
       let ended = false;
       void gone(child).then(() => (ended = true));
       stopTimer(wrong[0], child.pid, wrong[1]);
@@ -79,15 +106,14 @@ describe("the queue's timers", () => {
     }
   });
 
-  it("When the new copy sets a timer, then an older copy knows it by its command line", () => {
+  it("When the new copy sets a timer, then an older copy knows it by its command line", async () => {
     const at = Date.now() + TEN_MINUTES;
     for (const { word, rest, older } of TIMERS) {
       const pid = startTimer(word, at, rest);
       expect(pid, word).toBeGreaterThan(0);
       pids.push(pid!);
-      const line = execFileSync("ps", ["-ww", "-o", "args=", "-p", String(pid)], {
-        encoding: "utf8",
-      }).trim();
+      await shown(pid!);
+      const line = commandLine(pid!);
       expect(
         line.endsWith(`plan-queue.mjs ${[word, "--timer", at, ...rest].join(" ")}`),
         line,

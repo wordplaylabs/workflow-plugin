@@ -9,8 +9,12 @@ import {
   dayStart,
   daysBefore,
   dayWords,
+  groupTold,
   logEntries,
   logsIn,
+  planLines,
+  stretchesOf,
+  toldText,
   written,
 } from "./chat-logs.mjs";
 
@@ -23,19 +27,31 @@ export const PUSH =
   /(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*git(?:\s+-C\s+\S+)?\s+push\b(?![^;&|\n]*(?:--dry-run|\s-n\b))/;
 
 /**
- * Each build in one transcript: `{ plan, start, push, shell, reads }`, `push`
- * 0 when the session that started it never pushed, `shell` the milliseconds
- * while a shell command in the foreground ran before the push (calls at once
- * counted once), `reads` each Read's seconds. A session's later Building line for another plan ends the one before.
+ * Each build in one transcript: `{ plan, start, push, group, minutes, shell,
+ * reads }`, `push` 0 when the session that started it never pushed, `minutes`
+ * from its start to its push, `shell` the milliseconds while a shell command in
+ * the foreground ran before the push (calls at once counted once), `reads` each
+ * Read's seconds. A session's later Building line for another plan ends the one
+ * before, but in a group (`stretchesOf`), whose `group` plans have one build
+ * each with a like share of its minutes and its shell time, its reads dealt out
+ * among them one by one (decisions.md#group-shared-equally); `grouped`, whether
+ * it was built in one, though it be the one plan left of it.
  */
 function buildsIn(path) {
-  const builds = [];
+  const events = [];
+  const told = [];
   const open = new Map();
-  let build = null;
+  // The calls that ended, in order; an event's `at` is a place in it.
+  const calls = [];
   for (const one of logEntries(path, '"timestamp"') || []) {
     const at = new Date(one.timestamp).getTime();
     // A subagent's turns are its own, not the session's.
     if (!at || one.isSidechain) continue;
+    const group = groupTold(toldText(one));
+    if (group.length) {
+      told.push(group);
+      events.push({ told: group });
+    }
     const content = one.message?.content;
     if (!Array.isArray(content)) continue;
     for (const part of content) {
@@ -43,38 +59,55 @@ function buildsIn(path) {
       if (part.type === "tool_use") {
         const input = part.input || {};
         // Edit, Write or a shell command: whichever tool wrote the line, in what it wrote.
-        const text = written(part.name, input);
-        const plan = /plans\/([a-z0-9-]+\.md)/.exec(
-          `${input.file_path || ""} ${part.name === "Bash" ? text : ""}`,
-        )?.[1];
-        const building =
-          plan && /## Building, \d/.test(text) && !text.includes("## Built,") ? plan : "";
+        const lines = planLines(part.name, input, told);
         open.set(part.id, {
-          at,
+          from: at,
           name: part.name,
-          command: part.name === "Bash" ? text : "",
+          command: part.name === "Bash" ? written(part.name, input) : "",
           background: Boolean(input.run_in_background),
-          building,
+          building: lines.building ? lines.plans : [],
+          out: lines.out,
         });
       } else if (part.type === "tool_result" && open.has(part.tool_use_id)) {
         const call = open.get(part.tool_use_id);
         open.delete(part.tool_use_id);
+        const place = calls.push({ ...call, to: at }) - 1;
+        if (part.is_error) continue;
         // A build starts at the call that wrote its Building line, once the write went through.
-        if (call.building && !part.is_error && build?.plan !== call.building) {
-          if (build) builds.push(build);
-          build = { plan: call.building, start: call.at, push: 0, shell: [], reads: [] };
-        }
-        if (!build || build.push) continue;
-        if (call.name === "Bash" && !call.background) build.shell.push([call.at, at]);
-        if (call.name === "Read") build.reads.push((at - call.at) / 1000);
+        for (const plan of call.building) events.push({ plan, at: place });
+        for (const plan of call.out) events.push({ out: plan });
         const out =
           typeof part.content === "string" ? part.content : JSON.stringify(part.content || "");
-        if (PUSH.test(call.command) && !part.is_error && !REFUSED.test(out)) build.push = at;
+        if (PUSH.test(call.command) && !REFUSED.test(out)) events.push({ push: place });
       }
     }
   }
-  if (build) builds.push(build);
-  return builds.map((one) => ({ ...one, shell: covered(one.shell) }));
+  const stretches = stretchesOf(events);
+  return stretches.flatMap(({ plans, start, push, group: grouped }, i) => {
+    const end = push === null ? (stretches[i + 1]?.start ?? calls.length) : push + 1;
+    const during = calls.slice(start, end);
+    const shell = covered(
+      during
+        .filter((call) => call.name === "Bash" && !call.background)
+        .map((call) => [call.from, call.to]),
+    );
+    const reads = during
+      .filter((call) => call.name === "Read")
+      .map((call) => (call.to - call.from) / 1000);
+    const group = plans.length;
+    const began = calls[start].from;
+    const pushed = push === null ? 0 : calls[push].to;
+    return plans.map((plan, k) => ({
+      plan,
+      start: began,
+      push: pushed,
+      group,
+      grouped,
+      minutes: pushed ? (pushed - began) / MINUTE / group : null,
+      shell: shell / group,
+      reads: reads.filter((_, r) => r % group === k),
+    }));
+  });
 }
 
 /** The milliseconds a list of `[from, to]` spans covers, each moment once. */
@@ -131,11 +164,20 @@ export function timesWords({ since, until, builds }) {
   ];
   if (!pushed.length) return lines;
   const n = pushed.length;
-  const minutes = pushed.map((one) => (one.push - one.start) / MINUTE);
+  const minutes = pushed.map((one) => one.minutes);
+  const grouped = pushed.filter((one) => one.grouped);
+  const alone = pushed.filter((one) => !one.grouped);
+  const shared = grouped.length
+    ? " (a plan built together with others counts its equal share of their time)"
+    : "";
   lines.push(
-    `For those ${n}, from the start of the build to its first push: median ${lowerMiddle(minutes)} minutes, shortest ${Math.round(Math.min(...minutes))}, longest ${Math.round(Math.max(...minutes))}.`,
+    `For those ${n}, from the start of the build to its first push${shared}: median ${lowerMiddle(minutes)} minutes, shortest ${Math.round(Math.min(...minutes))}, longest ${Math.round(Math.max(...minutes))}.`,
   );
-  const total = pushed.reduce((sum, one) => sum + (one.push - one.start), 0);
+  const plans = (list) => `${list.length} plan${list.length === 1 ? "" : "s"}, median`;
+  const middle = (list) => `${lowerMiddle(list.map((one) => one.minutes))} minutes.`;
+  if (grouped.length) lines.push(`Built together: ${plans(grouped)} share ${middle(grouped)}`);
+  if (grouped.length && alone.length) lines.push(`Built alone: ${plans(alone)} ${middle(alone)}`);
+  const total = pushed.reduce((sum, one) => sum + one.minutes * MINUTE, 0);
   const shell = total
     ? Math.round((100 * pushed.reduce((sum, one) => sum + one.shell, 0)) / total)
     : 0;

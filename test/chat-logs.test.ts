@@ -10,11 +10,14 @@ import {
   dayWords,
   dayYear,
   dollars,
+  groupTold,
   isDay,
   kTokens,
   logEntries,
   logsIn,
   median,
+  planLines,
+  stretchesOf,
   subagentsOf,
   turnPrice,
 } from "../plugins/workflow/scripts/chat-logs.mjs";
@@ -88,6 +91,96 @@ describe("the chat logs' reader", () => {
     utimesSync(a, now / 1000 - 86_400, now / 1000 - 86_400);
     expect(logsIn(dir, now - 3_600_000)).toEqual([b]);
     expect(logsIn(join(dir, "none"))).toEqual([]);
+  });
+
+  it("the plans of a group are one stretch, until a push", () => {
+    const told = { told: ["a.md", "b.md", "c.md"] };
+    const line = (plan: string, at: number) => ({ plan, at });
+    const read = (events: object[]) =>
+      stretchesOf(events).map(({ plans, start, push }) => ({ plans, start, push }));
+    expect(
+      read([
+        told,
+        line("a.md", 1),
+        line("b.md", 1),
+        line("c.md", 2),
+        { push: 9 },
+        line("d.md", 12),
+      ]),
+    ).toEqual([
+      { plans: ["a.md", "b.md", "c.md"], start: 1, push: 9 },
+      { plans: ["d.md"], start: 12, push: null },
+    ]);
+    // Taken out before the push, a plan has no part in it, and is built alone after.
+    expect(
+      read([
+        told,
+        line("a.md", 1),
+        line("c.md", 1),
+        { out: "c.md" },
+        { push: 9 },
+        line("a.md", 10),
+        line("c.md", 12),
+        { push: 15 },
+      ]),
+    ).toEqual([
+      { plans: ["a.md"], start: 1, push: 9 },
+      { plans: ["c.md"], start: 12, push: 15 },
+    ]);
+    // The command that takes a plan's line out holds the line too.
+    expect(
+      read([told, line("a.md", 1), line("c.md", 1), { out: "c.md" }, line("c.md", 3), { push: 9 }]),
+    ).toEqual([{ plans: ["a.md"], start: 1, push: 9 }]);
+    // With every plan taken out the group is over, and each is built alone.
+    expect(
+      read([
+        told,
+        line("a.md", 1),
+        line("b.md", 1),
+        { out: "a.md" },
+        { out: "b.md" },
+        line("a.md", 5),
+        line("b.md", 6),
+        { push: 9 },
+      ]),
+    ).toEqual([
+      { plans: [], start: 1, push: null },
+      { plans: ["a.md"], start: 5, push: null },
+      { plans: ["b.md"], start: 6, push: 9 },
+    ]);
+    // A push whose result comes after the next plan's line is the first plan's.
+    expect(read([line("a.md", 1), line("b.md", 6), { push: 5 }])).toEqual([
+      { plans: ["a.md"], start: 1, push: 5 },
+      { plans: ["b.md"], start: 6, push: null },
+    ]);
+    // A plan the group does not hold, and two plans with no word of a group.
+    expect(read([told, line("a.md", 1), line("x.md", 3)])).toHaveLength(2);
+    expect(read([line("a.md", 1), line("b.md", 3), { push: 9 }])).toEqual([
+      { plans: ["a.md"], start: 1, push: null },
+      { plans: ["b.md"], start: 3, push: 9 },
+    ]);
+  });
+
+  it("one command writes the line of every plan of a group", () => {
+    const told = [["a.md", "b-two.md"]];
+    const loop = {
+      command:
+        "for p in a b-two; do sed -i '1a ## Building, 1 December 2026, session x' plans/$p.md; done",
+    };
+    expect(planLines("Bash", loop, told).plans).toEqual(["a.md", "b-two.md"]);
+    expect(planLines("Bash", loop).plans).toEqual([]);
+    // Alone, a second plan a command names is one it reads.
+    const reads = {
+      command: "sed -i '1a ## Building, 1 December 2026, session x' plans/a.md; cat plans/b-two.md",
+    };
+    expect(planLines("Bash", reads).plans).toEqual(["a.md"]);
+    expect(groupTold("Build plans/a.md.")).toEqual([]);
+    // A section goes in the plans of a loop, or in the first one named.
+    const section = "## Taken out of a group, 1 December 2026";
+    const outs = { command: `for p in a b-two; do echo '${section}' >> plans/$p.md; done` };
+    expect(planLines("Bash", outs, told).out).toEqual(["a.md", "b-two.md"]);
+    const one = { command: `echo '${section}' >> plans/a.md; cat plans/b-two.md` };
+    expect(planLines("Bash", one, told).out).toEqual(["a.md"]);
   });
 
   it("a chat's subagents come with their meta", () => {

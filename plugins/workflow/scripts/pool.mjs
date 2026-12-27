@@ -4,6 +4,7 @@
 // sets up carries between machines, and `plans numbers`' comparison of every
 // project's. The plugin sends nothing and names no server. No model call.
 
+import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -73,15 +74,39 @@ function withoutPlans(value) {
   );
 }
 
-/** A week's builds as `timesOf` gives them, made numbers. */
+/**
+ * The plans of a build's group as numbers, the same in each of its builds and
+ * in every file of the project, so a trial still counts the group once, and
+ * each plan of it once by its own (`member`)
+ * (decisions.md#group-is-one-build) and no plan is named.
+ */
+const groupNumbers = (project, plans) =>
+  plans.map((plan) =>
+    parseInt(createHash("sha256").update(`${project} ${plan}`).digest("hex").slice(0, 12), 16),
+  );
+
+/**
+ * A week's builds as `timesOf` gives them, made numbers: `grouped` and `alone`,
+ * the median minutes of a group's plans and of the others, null with none, and
+ * `each`, every plan's of the two, from which weeks are added.
+ */
 function timesSaid({ builds }) {
   const pushed = builds.filter((one) => one.push);
+  const tenth = (minutes) => Math.round(10 * minutes) / 10;
+  const minutes = (list) => list.map((one) => tenth(one.minutes));
+  const each = {
+    grouped: minutes(pushed.filter((one) => one.grouped)),
+    alone: minutes(pushed.filter((one) => !one.grouped)),
+  };
   return {
     started: builds.length,
     pushed: pushed.length,
-    minutes: pushed.map((one) => Math.round((10 * (one.push - one.start)) / MINUTE) / 10),
+    minutes: minutes(pushed),
+    grouped: median(each.grouped),
+    alone: median(each.alone),
+    each,
     shell: pushed.reduce((sum, one) => sum + one.shell, 0),
-    total: pushed.reduce((sum, one) => sum + (one.push - one.start), 0),
+    total: pushed.reduce((sum, one) => sum + one.minutes * MINUTE, 0),
   };
 }
 
@@ -91,8 +116,9 @@ function timesSaid({ builds }) {
  * `root` keeps, `{ since, until, numbers, flags, times, chats }`, `times` and
  * `chats` measured in `dirs` (the folders of the project's chat logs) when a
  * week is first sent and taken from `last`, the file last written, after;
- * `builds`, each entry of `.claude/builds.json` with no plan's path; `trial`,
- * the project file's (`trialOf`'s), or null.
+ * `builds`, each entry of `.claude/builds.json` with no plan's path, the plans
+ * of its group as numbers (`groupNumbers`); `trial`, the project file's
+ * (`trialOf`'s), or null.
  */
 export function poolFile({
   root,
@@ -133,7 +159,17 @@ export function poolFile({
   const record = readJson(join(root, ".claude", "builds.json"));
   const builds = Object.values(
     record?.builds && typeof record.builds === "object" ? record.builds : {},
-  ).map(withoutPlans);
+  ).map((one) =>
+    withoutPlans(
+      Array.isArray(one?.together)
+        ? {
+            ...one,
+            together: groupNumbers(project, one.together),
+            member: groupNumbers(project, [one.plan])[0],
+          }
+        : one,
+    ),
+  );
   return { v: VERSION, project, machine, at: now, weeks, builds, trial: trial || null };
 }
 
@@ -216,8 +252,12 @@ const sum = (list, f) => list.reduce((a, one) => a + (Number(f(one)) || 0), 0);
  * or one of too few builds, holds none); `commands` from its two sums; the
  * first turn and a chat's turns the median of the weeks' medians, by agent; a
  * build's minutes the median of them all; the wait on a shell command its
- * milliseconds over the builds'; `questions`, the questions put to the owner
- * summed over the weeks that count them, and how many `weeks` those are.
+ * milliseconds over the builds'; `grouped` and `alone`, the plans built in a
+ * group and the others (decisions.md#group-shared-equally), each `{ plans,
+ * minutes, dollars }`, the dollars a plan's average and the minutes the median
+ * of them all; `questions`, the
+ * questions put to the owner summed over the weeks that count them, and how
+ * many `weeks` those are.
  */
 export function weeksAdded(weeks) {
   const total = sum(weeks, (w) => w.numbers?.total);
@@ -247,6 +287,16 @@ export function weeksAdded(weeks) {
   }
   const times = weeks.map((w) => w.times).filter(Boolean);
   const buildTime = sum(times, (t) => t.total);
+  const side = (key) => {
+    const held = weeks.filter((w) => w.numbers?.[key]?.plans);
+    const plans = sum(held, (w) => w.numbers[key].plans);
+    const spent = sum(held, (w) => w.numbers[key].plans * w.numbers[key].dollars);
+    return {
+      plans,
+      minutes: median(times.flatMap((t) => t.each?.[key] ?? [])),
+      dollars: plans ? spent / plans : null,
+    };
+  };
   const asking = weeks.filter((w) => w.numbers?.counts?.questions);
   const put = (key) => sum(asking, (w) => w.numbers.counts.questions[key]);
   return {
@@ -257,6 +307,8 @@ export function weeksAdded(weeks) {
     plan: planned ? sum(weeks, (w) => w.numbers?.agents?.planner) / planned : null,
     minutes: median(times.flatMap((t) => (Array.isArray(t.minutes) ? t.minutes : []))),
     shell: buildTime ? sum(times, (t) => t.shell) / buildTime : null,
+    grouped: side("grouped"),
+    alone: side("alone"),
     turns: {
       executor: median(weeks.map((w) => w.chats?.executor?.turns)),
       planner: median(weeks.map((w) => w.chats?.planner?.turns)),
@@ -461,7 +513,7 @@ function spentWords(n) {
   const time =
     n.minutes === null
       ? ""
-      : `; building a plan took ${Math.round(n.minutes)} minutes at the median, from the start of the work to its first push, and for ${Math.round(100 * (n.shell || 0))}% of all that building time the executor was waiting for a shell command to end`;
+      : `; building a plan took ${Math.round(n.minutes)} minutes at the median, from the start of the work to its first push${n.grouped.plans ? " (a plan built in a group counts its equal share of the group's time)" : ""}, and for ${Math.round(100 * (n.shell || 0))}% of all that building time the executor was waiting for a shell command to end`;
   return `${dollars(n.total)} spent; ${built} and ${written}${time}.`;
 }
 
@@ -475,6 +527,22 @@ function projectWords(one, owner) {
     ? ` Questions put to ${owner}: on average ${Math.round(asked.answered / asked.weeks)} answered a week, and in ${recommendedShare(asked)} he chose the option marked as recommended.`
     : "";
   return `${one.name} (${weeks}${machines}): ${spentWords(one.numbers)}${questions}`;
+}
+
+/**
+ * A project's two rows, its plans built in a group and those built alone; none
+ * for a project whose weeks hold no group.
+ */
+function sidesWords({ name, numbers: { grouped, alone } }) {
+  if (!grouped.plans) return [];
+  const each = ({ dollars: cost, minutes }) =>
+    `$${cost.toFixed(2)}${minutes === null ? "" : ` and a median of ${Math.round(minutes)} minutes`} a plan.`;
+  const rows = [
+    `${name}, grouped: ${plansOf(grouped.plans, "built in groups")}, each counted at an equal share of its group's cost and time: ${each(grouped)}`,
+  ];
+  if (alone.plans)
+    rows.push(`${name}, alone: ${plansOf(alone.plans, "built one at a time")}: ${each(alone)}`);
+  return rows;
 }
 
 /** The chats' line: each project's median turns a chat, by agent. */
@@ -530,8 +598,8 @@ function asShared(one, trial) {
 /**
  * **`plans numbers`' lines** (decisions.md#numbers-compared), from `poolOf`'s
  * comparison: the head; with nothing `fetched`, that only this machine's
- * projects are compared; a line a project, this one first; all together; the
- * chats; the signals' head and a line each; then what each review is worth,
+ * projects are compared; a line a project, this one first, with its two rows
+ * when it built a group (`sidesWords`); all together; the chats; the signals' head and a line each; then what each review is worth,
  * every project's builds together (`worthWords`).
  */
 export function numbersWords(pool, { fetched = null, owner = "the owner", now = Date.now() } = {}) {
@@ -543,7 +611,7 @@ export function numbersWords(pool, { fetched = null, owner = "the owner", now = 
     lines.push(
       "Only the projects on this machine are compared: nothing has brought other machines' numbers to the folder ~/.claude/workflow-numbers/all yet. The workflow plugin sends nothing anywhere; a sync that the owner sets up carries that folder between machines.",
     );
-  for (const one of pool.projects) lines.push(projectWords(one, owner));
+  for (const one of pool.projects) lines.push(projectWords(one, owner), ...sidesWords(one));
   // One project's line already says what all together would.
   if (listed.length > 1)
     lines.push(`All ${listed.length} projects together: ${spentWords(pool.all)}`);

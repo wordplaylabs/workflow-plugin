@@ -1113,10 +1113,14 @@ first, as a group of four at most; no plan waits for a group to fill.
 The group is one branch, one commit a plan and one push, and its checks,
 suites and reviews run once, on all of it. A plan that cannot be built,
 or still fails the checks after two fixes of its own, is taken out and
-built alone later, and the rest go on. A group's steps are in
-`docs/group.md`. (decisions.md#plans-built-together,
+built alone later, and the rest go on. The reports on what builds take
+and cost (`plans times`, `plans tokens`, `plans worth`, `plans numbers`)
+divide all of a group's minutes and dollars, those of a plan taken out
+included, equally among the plans it pushed. A group's steps are in
+`docs/group.md`.
+(decisions.md#plans-built-together,
 decisions.md#group-loses-its-failing-plan,
-decisions.md#group-is-one-build)
+decisions.md#group-is-one-build, decisions.md#group-shared-equally)
 
 **The executor works in one thread**: a subagent only for the reviews, a
 sweep that would flood its context, a failure unexplained after two

@@ -7,7 +7,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { MONTHS, dayOf, dayWords, dayYear, logsIn, median, subagentsOf } from "./chat-logs.mjs";
-import { priced, readTranscript, subKind } from "./tokens.mjs";
+import { plansOf, priced, readTranscript, subKind } from "./tokens.mjs";
 import { SMALL, TRIAL_MOST, partName } from "./reviews.mjs";
 import { writeJson } from "./store.mjs";
 
@@ -49,15 +49,19 @@ function daysFrom(from, to) {
 }
 
 /**
- * What one executor's transcript gives each build it holds: `{ <plan>: {
- * all, codeReview, planReview, resultReview, coldReaders, turns } }`, the
+ * What one executor's transcript gives each build it holds: `{ builds, out }`,
+ * `out` the plans it took out of a group, `builds` `{ <plan>: { all, codeReview,
+ * planReview, resultReview, coldReaders, turns } }`, the
  * dollars of the build's turns, from its Building line to the next build's
  * (the first build's from the chat's start), plus those of the subagents
- * whose first turn falls in that span, each also priced under its part.
+ * whose first turn falls in that span, each also priced under its part; of a
+ * group's build, a like share to each of its plans, with `group`, their number,
+ * when it was pushed (decisions.md#group-shared-equally).
  */
 function chatBuilds(path) {
   const main = readTranscript(path);
-  if (!main?.turns.length || main.role !== "executor" || !main.segments.length) return {};
+  if (!main?.turns.length || main.role !== "executor" || !main.segments.length)
+    return { builds: {}, out: [] };
   const row = priced(main, 0, Infinity);
   const subs = [];
   for (const { path: subPath, meta } of subagentsOf(path)) {
@@ -75,15 +79,23 @@ function chatBuilds(path) {
     const last = main.segments[i + 1]?.start ?? main.turns.length;
     const from = i === 0 ? -Infinity : (main.turns[first]?.at ?? Infinity);
     const to = main.segments[i + 1] ? (main.turns[last]?.at ?? Infinity) : Infinity;
-    const one = (out[segment.plan] ||= { ...noCost(), turns: 0 });
-    for (let k = first; k < last; k++) one.all += row.turnCost[k] || 0;
-    one.turns += Math.max(0, last - first);
+    const spent = noCost();
+    for (let k = first; k < last; k++) spent.all += row.turnCost[k] || 0;
     for (const sub of subs.filter((s) => s.at >= from && s.at < to)) {
-      one.all += sub.cost;
-      if (sub.part) one[sub.part] += sub.cost;
+      spent.all += sub.cost;
+      if (sub.part) spent[sub.part] += sub.cost;
+    }
+    const plans = plansOf(segment);
+    const n = plans.length;
+    for (const plan of plans) {
+      const one = (out[plan] ||= { ...noCost(), turns: 0 });
+      for (const key of Object.keys(spent)) one[key] += spent[key] / n;
+      one.turns += Math.max(0, last - first) / n;
+      if (n > 1 && segment.pushTurn >= 0) one.group = n;
     }
   });
-  return out;
+  const taken = main.segments.flatMap((segment) => segment.out || []);
+  return { builds: out, out: taken.filter((plan) => !out[plan]) };
 }
 
 /** A review's line in "Built": null with none, `{ ran: false }` for "not run", else `{ found, fixed }`. */
@@ -112,10 +124,11 @@ function findingsOf(section, label) {
  * What a plan's "Built" section says (docs/push.md, "After"): `built`, its
  * heading's day; from the `Reviews:` line the reviews run, the lines changed
  * and a trial's half; each review's findings and the fixed; the cold readers'
- * rounds and readers; whether a `Run failed:` line is there. Null with no
- * "Built" section.
+ * rounds and readers; whether a `Run failed:` line is there; and, from the line
+ * `Built in a group with …`, `together`, the paths of the group's plans with
+ * `plan`, its own, sorted. Null with no "Built" section.
  */
-export function builtOf(text) {
+export function builtOf(text, plan) {
   const plain = String(text).replace(/\r\n?/g, "\n");
   const head = /^## Built, (.+)$/m.exec(plain);
   if (!head) return null;
@@ -126,12 +139,15 @@ export function builtOf(text) {
   const lines = reviewsLine && /(\d+) lines? added or deleted/.exec(reviewsLine);
   const half =
     reviewsLine &&
-    /(The code review|Codex's review)(?: \(by a model that is not Claude\))? (runs on this build|is left out of this build)/.exec(
+    /(The code review|Codex's review)(?: \(by a model that is not Claude\))? (runs on|is left out of) (?:this build|these \d+ plans together)/.exec(
       reviewsLine,
     );
   // The trial's last day tells one trial of a part from a later one (/code-review).
   const until = reviewsLine && isoOf(/\bUntil (\d{1,2} [A-Z][a-z]+ \d{4})/.exec(reviewsLine)?.[1]);
   const cold = /^(?:[-*] )?Read cold:[ \t]*(\d+) rounds?, (\d+) readers?/m.exec(section);
+  // The paths alone: the line may be wrapped, and ends at its full stop.
+  const others = /\bBuilt in a group with ((?:[`,\s]|and\b|plans\/[a-z0-9-]+\.md)+)/.exec(section);
+  const group = others ? others[1].match(/plans\/[a-z0-9-]+\.md/g) : null;
   return {
     built: isoOf(head[1]),
     reviews:
@@ -145,7 +161,7 @@ export function builtOf(text) {
     trial: half
       ? {
           part: half[1] === "The code review" ? "code-review" : "codex",
-          arm: half[2] === "runs on this build" ? "with" : "without",
+          arm: half[2] === "runs on" ? "with" : "without",
           until: until || null,
         }
       : null,
@@ -157,6 +173,7 @@ export function builtOf(text) {
     },
     readCold: cold ? { rounds: Number(cold[1]), readers: Number(cold[2]) } : null,
     runFailed: /^(?:[-*] )?Run failed:/m.test(section),
+    ...(group ? { together: [...new Set([plan, ...group])].sort() } : {}),
   };
 }
 
@@ -184,7 +201,8 @@ export function followsOf(file) {
  * until its "Built" section is read. Each executor transcript of `dirs`
  * changed since the last record (`chatBuilds`) gives the build's cost by
  * part and its turns, `chats` keeping each chat's own, so a plan built in two
- * chats is summed and a transcript gone keeps what it gave; each plan in the
+ * chats is summed and a transcript gone keeps what it gave, `group` how many
+ * plans it was pushed with when over one; each plan in the
  * `plans` folder with a "Built" section (`builtOf`); each `follows` line naming
  * the plan, `back`. An entry keeps what an earlier run recorded when the
  * transcript or the plan is gone. Written only when `write`; returned.
@@ -205,9 +223,13 @@ export function recordBuilds({ dirs = [], plans, file, follows, now = Date.now()
     return one;
   };
   // A transcript unchanged since the last record gave what it holds.
-  for (const path of dirs.flatMap((dir) => logsIn(dir, since)))
-    for (const [plan, one] of Object.entries(chatBuilds(path)))
-      entry(plan).chats[basename(path, ".jsonl")] = one;
+  for (const path of dirs.flatMap((dir) => logsIn(dir, since))) {
+    const chat = chatBuilds(path);
+    const id = basename(path, ".jsonl");
+    for (const [plan, one] of Object.entries(chat.builds)) entry(plan).chats[id] = one;
+    // A plan taken out of its group since the last record has no share left.
+    for (const plan of chat.out) delete builds[plan]?.chats?.[id];
+  }
   let planNames = [];
   try {
     planNames = readdirSync(plans).filter((name) => name.endsWith(".md"));
@@ -217,7 +239,7 @@ export function recordBuilds({ dirs = [], plans, file, follows, now = Date.now()
   for (const name of planNames) {
     let read = null;
     try {
-      read = builtOf(readFileSync(join(plans, name), "utf8"));
+      read = builtOf(readFileSync(join(plans, name), "utf8"), `plans/${name}`);
     } catch {
       continue;
     }
@@ -230,6 +252,9 @@ export function recordBuilds({ dirs = [], plans, file, follows, now = Date.now()
     for (const chat of chats) for (const key of Object.keys(cost)) cost[key] += chat[key] || 0;
     one.cost = chats.length ? cost : null;
     one.turns = chats.reduce((sum, chat) => sum + (chat.turns || 0), 0);
+    const group = Math.max(1, ...chats.map((chat) => chat.group || 1));
+    if (group > 1) one.group = group;
+    else delete one.group;
     // The last line of each plan that follows this one: a corrected cause wins.
     const latest = new Map();
     for (const { follows: of, by, plan, day } of lines)
@@ -388,14 +413,68 @@ function coldLine(builds) {
   return `Cold readers (agents that read a changed doc knowing nothing else): ran in ${plural(ran.length, "build")}, ${dollars(each)} a build${how}.`;
 }
 
-/** The builds of one half (`arm`, "with" or "without") of `trial`. */
-function inTrial(builds, trial, arm) {
-  return builds.filter(
+/**
+ * The plans of one group as the one build a trial counts them as
+ * (decisions.md#group-is-one-build): pushed when the last of them was, come
+ * back by every cause one of them came back by, its cost and each review's
+ * findings the sums of theirs. With a plan of the group not on record, or one
+ * with no cost, the sum is not the group's: neither pushed nor priced. A plan
+ * that two files of `plans numbers` hold, one of them older, counts once, as
+ * the first says: they come newest first.
+ */
+function asOne(entries) {
+  const members = new Map();
+  for (const one of entries) {
+    const key = one.plan ?? one.member;
+    if (!members.has(key)) members.set(key, one);
+  }
+  const list = [...members.values()];
+  const whole = list.length === list[0].together.length && list.every((one) => one.built);
+  const built = whole
+    ? list
+        .map((one) => one.built)
+        .sort()
+        .at(-1)
+    : null;
+  const causes = new Set(list.flatMap((one) => [...backBy(one)]));
+  const cost = noCost();
+  for (const one of list) for (const key of Object.keys(cost)) cost[key] += one.cost?.[key] || 0;
+  const findings = {};
+  for (const { key } of REVIEWS) {
+    const said = list.map((one) => one.findings?.[key]).filter(Boolean);
+    const ran = said.filter((one) => one.ran !== false);
+    const total = (what) => ran.reduce((sum, one) => sum + (one[what] || 0), 0);
+    findings[key] = ran.length
+      ? { found: total("found"), fixed: total("fixed") }
+      : (said[0] ?? null);
+  }
+  return {
+    ...list[0],
+    built,
+    cost: whole && list.every((one) => one.cost) ? cost : null,
+    findings,
+    runFailed: causes.has("run"),
+    back: [...causes].filter((by) => by !== "run").map((by) => ({ by, day: built })),
+  };
+}
+
+/**
+ * The builds of one half (`arm`, "with" or "without") of `trial`, the plans of
+ * a group, those with the same `together`, as one build (`asOne`).
+ */
+export function inTrial(builds, trial, arm) {
+  const half = builds.filter(
     (b) =>
       b.trial?.part === trial.part &&
       b.trial.arm === arm &&
       (!b.trial.until || b.trial.until === trial.until),
   );
+  const groups = new Map();
+  for (const one of half) {
+    const key = one.together ? JSON.stringify(one.together) : one;
+    groups.set(key, [...(groups.get(key) || []), one]);
+  }
+  return [...groups.values()].map((list) => (list[0].together ? asOne(list) : list[0]));
 }
 
 /**

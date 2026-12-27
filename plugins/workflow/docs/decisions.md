@@ -2296,6 +2296,14 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   $0.50 to fix against $1.68 under it. The plan review holds each commit
   to its own plan in one run. A trial's lot is the first plan's, so the
   group has one.
+- `group-shared-equally` **A group's minutes and cost are shared equally
+  among the plans it pushed, and the reports say grouped and alone side
+  by side.** (Javi, 26 December) The tests a group runs once are most of
+  its time and follow no one plan's diff, so no weight is fairer than
+  equal. A plan taken out has no share: its cost is the group's. A chat's
+  second plan is of a group only when the chat was told to build the
+  plans together, by the queue's words: of 1,414 Building lines in one
+  machine's logs, 50 followed a plan put down unpushed, none in a group.
 - `context-cost` **A session's context is worth keeping only while it is
   cheaper than a fresh one, by the wash worked out for each project and
   agent from its transcripts, raised by what the work shares with the
@@ -2466,7 +2474,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   ten: under five builds a half is too few, and a high end of 15 points
   or less counts as no harm, what 40 builds a half can show when both
   halves come back alike (8 of 40 each gives 14.7), a margin set before
-  the trial as Yang's. The cold readers get counts and no trial: the
+  the trial as Yang's. A group is one build of a trial: its plans were
+  reviewed once, by one lot. The cold readers get counts and no trial: the
   score sees a missed bug, not an unclear sentence. arxiv.org/abs/2602.11988,
   arxiv.org/abs/2611.22238, arxiv.org/abs/2610.15093,
   arxiv.org/abs/2509.23586, arxiv.org/pdf/2601.16746,

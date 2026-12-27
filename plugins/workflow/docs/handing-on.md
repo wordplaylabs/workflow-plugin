@@ -271,15 +271,18 @@ in the workflow plugin or in this project's setup (its project file,
 settings and instructions). Tell `<the owner>`, in three lines at most,
 what the week cost, a built plan's cost against the review before (the
 line beginning `Per plan`), and, in plain words, each flag the output's
-last line names as new. A new flag whose cause is a rule he decided to
-keep, written in the plugin's catalogue (`docs/decisions.md`), in this
-project's catalogue (the file or folder its project file's `catalogue`
-key names) or in a plan's "Decided" (such as the reviews each build
-runs, or the planner's model), is told and not asked about. Ask him about
-each other new flag once: whether to have it planned. His yes is a
-brief: through `/workflow:change` for a fix in the workflow plugin; for
-one in this project's setup, this project's own brief, or an issue in
-its place when the project has issues on.
+last line names as new. In a week when an executor built several plans
+together, the output has a further line, beginning `Average share of a
+plan built together`: the same three lines then also say what a plan
+built together cost and what a plan built alone cost. A new flag whose
+cause is a rule he decided to keep, written in the plugin's catalogue
+(`docs/decisions.md`), in this project's catalogue (the file or folder
+its project file's `catalogue` key names) or in a plan's "Decided" (such
+as the reviews each build runs, or the planner's model), is told and not
+asked about. Ask him about each other new flag once: whether to have it
+planned. His yes is a brief: through `/workflow:change` for a fix in the
+workflow plugin; for one in this project's setup, this project's own
+brief, or an issue in its place when the project has issues on.
 
 **What a part is worth.** When `<the owner>` asks whether a part of
 a build (one of its reviews, or its cold readers) is worth its cost,

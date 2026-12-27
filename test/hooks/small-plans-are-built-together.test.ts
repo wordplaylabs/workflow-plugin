@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { groupTold } from "../../plugins/workflow/scripts/chat-logs.mjs";
+import { startPrompt } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import { here, temp, g, stateFile, fakeClaude } from "./helpers";
 
 // Small plans of one area, a glob of the project file's `areas`, are handed to
@@ -214,6 +216,20 @@ describe("small plans of one area are built together", () => {
     );
     expect(one.take("a.md", id)).toBe("");
     expect(one.take("b.md", id)).toBe("");
+  });
+
+  // `plans times` and the other reports tell a group by these words alone.
+  it("the reports read the words that name a group", { timeout: 60_000 }, () => {
+    const paths = ["plans/a.md", "plans/b.md", "plans/c.md"];
+    const names = ["a.md", "b.md", "c.md"];
+    expect(groupTold(startPrompt(paths, []))).toEqual(names);
+    expect(groupTold(startPrompt(paths, [{ path: "plans/a.md", state: "handed" }]))).toEqual(names);
+    const one = pool({ "z.md": fix("src/z.ts") });
+    one.queue(["start"]);
+    const [{ sessionId: id }] = one.read();
+    writeFileSync(join(one.dir, "plans", "z.md"), "# Gone\n");
+    for (const name of names) writeFileSync(join(one.dir, "plans", name), fix("apps/forum/a.ts"));
+    expect(groupTold(`Stop hook feedback:\n${one.stop(id).reason}`)).toEqual(names);
   });
 
   it("plans shows the group an executor builds", { timeout: 60_000 }, () => {

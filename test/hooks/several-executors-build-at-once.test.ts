@@ -16,7 +16,13 @@ import { basename, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { executorsOf } from "../../plugins/workflow/scripts/project.mjs";
 import { reasonFor as questionRefusal } from "../../plugins/workflow/scripts/plain-words.mjs";
-import { recordBuilds, sureOf, worthWords } from "../../plugins/workflow/scripts/worth.mjs";
+import {
+  inTrial,
+  recordBuilds,
+  sureOf,
+  trialScore,
+  worthWords,
+} from "../../plugins/workflow/scripts/worth.mjs";
 import {
   keepPool,
   numbersWords,
@@ -36,7 +42,7 @@ import {
   tokensOf,
   tokensWords,
 } from "../../plugins/workflow/scripts/tokens.mjs";
-import { timesOf } from "../../plugins/workflow/scripts/times.mjs";
+import { timesOf, timesWords } from "../../plugins/workflow/scripts/times.mjs";
 import {
   canStart,
   loadLine,
@@ -4323,6 +4329,333 @@ exec sh -c "$*"
       / The other machines' numbers are those brought to that folder on 9 December\.$/,
     );
     expect(head[1]).toMatch(/^Alpha /);
+  });
+
+  /** A tool call as a log holds it. */
+  const use = (id: string, name: string, input: object) => ({ type: "tool_use", id, name, input });
+  /**
+   * An executor's chat of 1 December that built plans/a.md, b.md and c.md, its
+   * three Building lines at 10:00 and its one push at 11:00, `$1.60` of its own
+   * turns and two reviews of `$0.16` each. `out` takes c.md out before the push;
+   * `told` is the prompt.
+   */
+  const groupLog = (
+    folder: string,
+    id: string,
+    {
+      out = false,
+      told = "Build plans/a.md, plans/b.md and plans/c.md together, as a group.",
+      plans = ["a", "b", "c"],
+    } = {},
+  ) => {
+    const at = (time: string) => `2026-12-01T${time}Z`;
+    const write = { cache_creation_input_tokens: 100_000 };
+    const building = (plan: string) =>
+      use(plan, "Edit", {
+        file_path: `/x/plans/${plan}.md`,
+        old_string: "# A\n",
+        new_string: `# A\n\n## Building, 1 December 2026, session ${id}\n`,
+      });
+    tokensLog(join(folder, `${id}.jsonl`), [
+      { type: "agent-setting", agentSetting: "workflow:executor" },
+      { type: "user", timestamp: at("10:00:00"), message: { content: told } },
+      turnAt(`${id}1`, at("10:00:00"), write, plans.map(building)),
+      ...plans.map((plan) => resultAt(at("10:00:01"), plan, "ok")),
+      turnAt(`${id}2`, at("10:10:00"), {}, [
+        ...["r1", "r2", "r3"].map((read) => use(read, "Read", { file_path: "/x/a.ts" })),
+        ...(out
+          ? [
+              use("out", "Bash", {
+                command:
+                  "python3 - <<'E'\np='plans/c.md'\nnew='''## Taken out of a group, 1 December 2026\n\nBuilt with plans/a.md and plans/b.md, which went on without it.\n'''\nE",
+              }),
+            ]
+          : []),
+      ]),
+      // Three reads of 1, 2 and 6 seconds.
+      resultAt(at("10:10:01"), "r1", "x"),
+      resultAt(at("10:10:02"), "r2", "x"),
+      resultAt(at("10:10:06"), "r3", "x"),
+      ...(out ? [resultAt(at("10:10:00"), "out", "")] : []),
+      turnAt(`${id}3`, at("10:30:00"), write, [
+        use("push", "Bash", { command: "git push origin HEAD:test" }),
+      ]),
+      resultAt(at("11:00:00"), "push", "To x\n   1..2  HEAD -> test"),
+    ]);
+    for (const [name, meta] of [
+      ["p1", { agentType: "workflow:reviewer" }],
+      ["c1", { agentType: "general-purpose", description: "code-review of the diff" }],
+    ] as const) {
+      const path = join(folder, id, "subagents", `agent-${name}`);
+      const spent = { cache_creation_input_tokens: 20_000 };
+      tokensLog(`${path}.jsonl`, [
+        turnAt(name, at("10:20:00"), spent, [], "claude-opus-5-5", true),
+      ]);
+      writeFileSync(`${path}.meta.json`, JSON.stringify(meta));
+    }
+  };
+  /** A chat of the same day that built plans/<plan>.md alone, in 50 minutes, for $0.80. */
+  const aloneLog = (folder: string, plan: string) =>
+    tokensLog(join(folder, `${plan}.jsonl`), [
+      { type: "agent-setting", agentSetting: "workflow:executor" },
+      turnAt(`${plan}1`, "2026-12-01T12:00:00Z", { cache_creation_input_tokens: 50_000 }, [
+        use(`${plan}-line`, "Edit", {
+          file_path: `/x/plans/${plan}.md`,
+          new_string: `# A\n\n## Building, 1 December 2026, session ${plan}\n`,
+        }),
+      ]),
+      resultAt("2026-12-01T12:00:01Z", `${plan}-line`, "ok"),
+      turnAt(`${plan}2`, "2026-12-01T12:50:00Z", { cache_creation_input_tokens: 50_000 }, [
+        use(`${plan}-push`, "Bash", { command: "git push origin HEAD:test" }),
+      ]),
+      resultAt("2026-12-01T12:50:00Z", `${plan}-push`, "ok"),
+    ]);
+  const groupDay = { since: "2026-12-01", until: "2026-12-01" };
+
+  it("a group's minutes are shared among its plans", () => {
+    const folder = temp("group-times-");
+    groupLog(folder, "g");
+    const { builds } = timesOf([folder], groupDay);
+    expect(builds.map(({ plan, group, minutes }) => ({ plan, group, minutes }))).toEqual(
+      ["a.md", "b.md", "c.md"].map((plan) => ({ plan, group: 3, minutes: 20 })),
+    );
+    // The push took half an hour: ten minutes of it each. Each read is one plan's, at its own length.
+    expect(builds.map((one) => one.shell)).toEqual([600_000, 600_000, 600_000]);
+    expect(builds.flatMap((one) => one.reads)).toEqual([1, 2, 6]);
+  });
+
+  it("a plan taken out has no share", () => {
+    const folder = temp("group-out-");
+    groupLog(folder, "g", { out: true });
+    const { builds } = timesOf([folder], groupDay);
+    expect(builds.map(({ plan, group, minutes }) => ({ plan, group, minutes }))).toEqual(
+      ["a.md", "b.md"].map((plan) => ({ plan, group: 2, minutes: 30 })),
+    );
+    const week = tokensOf([folder], groupDay);
+    expect(week.pushed).toBe(2);
+    expect(week.build).toBeCloseTo(1.92 / 2, 6);
+  });
+
+  it("the one plan left of a group is not said to be built alone", () => {
+    const folder = temp("group-left-");
+    groupLog(folder, "g", {
+      out: true,
+      told: "Build plans/a.md and plans/c.md together, as a group.",
+      plans: ["a", "c"],
+    });
+    const times = timesWords(timesOf([folder], groupDay));
+    expect(times[2]).toBe("Built together: 1 plan, median share 60 minutes.");
+    const week = tokensOf([folder], groupDay);
+    expect([week.grouped.plans, week.alone.plans]).toEqual([1, 0]);
+  });
+
+  it("the plans of one group are one build in what chance explains", () => {
+    const folder = temp("group-chance-");
+    groupLog(folder, "g");
+    aloneLog(folder, "d");
+    const week = tokensOf([folder], groupDay);
+    expect([week.pushed, week.pushes]).toEqual([4, 2]);
+    // Four plans and two builds: too few to hold against another week's.
+    const days = { since: "2026-11-24", until: "2026-11-30" };
+    const review = { reviews: [{ at: 1, ...days, numbers: { ...week, ...days, build: 0.1 } }] };
+    expect(tokensWords(week, { review }).join("\n")).toContain(
+      "not compared: one of the two weeks had under 4 builds, plans built together counting as one (limit: up 15%).",
+    );
+  });
+
+  it("two plans taken up one after the other with no word of a group are two builds", () => {
+    const folder = temp("group-none-");
+    groupLog(folder, "g", { told: "Build plans/a.md." });
+    expect(
+      timesOf([folder], groupDay).builds.map(({ plan, push, group }) => [plan, push > 0, group]),
+    ).toEqual([
+      ["a.md", false, 1],
+      ["b.md", false, 1],
+      ["c.md", true, 1],
+    ]);
+    expect(tokensOf([folder], groupDay).grouped).toEqual({ plans: 0, dollars: null });
+  });
+
+  it("a group's cost is shared among its plans", () => {
+    const base = temp("group-cost-");
+    const folder = join(base, "projects", "here");
+    groupLog(folder, "g");
+    const week = tokensOf([folder], groupDay);
+    expect(week.pushed).toBe(3);
+    expect(week.build).toBeCloseTo(0.64, 6);
+    expect(week.grouped.dollars).toBeCloseTo(0.64, 6);
+    const record = () =>
+      recordBuilds({
+        dirs: [folder],
+        plans: join(base, "plans"),
+        file: join(base, ".claude", "builds.json"),
+        follows: join(base, ".claude", "follows.jsonl"),
+        now: 1,
+      }).builds;
+    const builds = record();
+    for (const plan of ["plans/a.md", "plans/b.md", "plans/c.md"]) {
+      expect(builds[plan].cost.all).toBeCloseTo(0.64, 6);
+      expect(builds[plan].cost.planReview).toBeCloseTo(0.16 / 3, 6);
+      expect(builds[plan].cost.codeReview).toBeCloseTo(0.16 / 3, 6);
+    }
+    // Recorded with three plans, then one is taken out: what it held goes to the rest.
+    groupLog(folder, "g", { out: true });
+    const after = record();
+    expect(after["plans/a.md"].cost.all).toBeCloseTo(0.96, 6);
+    expect(after["plans/c.md"].cost).toBeNull();
+  });
+
+  it("a build's record says its group", () => {
+    const base = temp("group-record-");
+    const folder = join(base, "projects", "here");
+    const file = join(base, ".claude", "builds.json");
+    groupLog(folder, "g");
+    aloneLog(folder, "d");
+    recordBuilds({ dirs: [folder], plans: join(base, "plans"), file, follows: "" });
+    const { builds } = JSON.parse(readFileSync(file, "utf8"));
+    expect(["a", "b", "c"].map((plan) => builds[`plans/${plan}.md`].group)).toEqual([3, 3, 3]);
+    expect(builds["plans/d.md"]).not.toHaveProperty("group");
+  });
+
+  it("grouped and alone are said side by side", () => {
+    const folder = temp("group-words-");
+    groupLog(folder, "g");
+    aloneLog(folder, "d");
+    aloneLog(folder, "e");
+    const times = timesWords(timesOf([folder], groupDay));
+    expect(times.slice(1, 4)).toEqual([
+      "For those 5, from the start of the build to its first push (a plan built together with others counts its equal share of their time): median 20 minutes, shortest 20, longest 50.",
+      "Built together: 3 plans, median share 20 minutes.",
+      "Built alone: 2 plans, median 50 minutes.",
+    ]);
+    const lines = tokensWords(tokensOf([folder], groupDay));
+    expect(lines[lines.findIndex((line) => line.startsWith("Per plan:")) + 1]).toBe(
+      "Average share of a plan built together: $0.64 (3 plans). Built alone: $0.80 (2 plans).",
+    );
+  });
+
+  it("a week with no group says nothing of groups", () => {
+    const folder = temp("group-quiet-");
+    aloneLog(folder, "d");
+    const said = [
+      ...timesWords(timesOf([folder], groupDay)),
+      ...tokensWords(tokensOf([folder], groupDay)),
+      ...numbersOf([poolFileOf("Alpha", "one", [poolWeek("2026-12-07")])]),
+    ].join("\n");
+    expect(said).not.toMatch(/built together|built alone|grouped|equal share/i);
+  });
+
+  it("a project's week holds both kinds", () => {
+    const base = temp("group-pool-");
+    const folder = join(base, "projects", "here");
+    groupLog(folder, "g");
+    aloneLog(folder, "d");
+    aloneLog(folder, "e");
+    mkdirSync(join(base, ".claude"), { recursive: true });
+    const numbers = { ...poolWeek("2026-12-07").numbers, ...tokensOf([folder], groupDay) };
+    writeFileSync(
+      join(base, ".claude", "tokens.json"),
+      JSON.stringify({ reviews: [{ since: "2026-12-01", until: "2026-12-07", numbers }] }),
+    );
+    const file = poolFile({
+      root: base,
+      dirs: [folder],
+      now: poolNow,
+      project: "Alpha",
+      machine: "one",
+    });
+    const [week] = file.weeks;
+    expect(week.numbers.grouped).toEqual({ plans: 3, dollars: expect.closeTo(0.64, 6) });
+    expect(week.numbers.alone).toEqual({ plans: 2, dollars: expect.closeTo(0.8, 6) });
+    expect(week.times).toMatchObject({ grouped: 20, alone: 50 });
+    const lines = numbersOf([file]);
+    const own = lines.findIndex((line) => line.startsWith("Alpha (1 week): "));
+    expect(lines[own]).toContain(
+      "to its first push (a plan built in a group counts its equal share of the group's time), and for ",
+    );
+    expect(lines.slice(own + 1, own + 3)).toEqual([
+      "Alpha, grouped: 3 plans built in groups, each counted at an equal share of its group's cost and time: $0.64 and a median of 20 minutes a plan.",
+      "Alpha, alone: 2 plans built one at a time: $0.80 and a median of 50 minutes a plan.",
+    ]);
+    // Weeks are added by each plan's minutes, not by the weeks' medians.
+    const minutes = (grouped: number[]) => ({
+      numbers: { grouped: { plans: grouped.length, dollars: 1 } },
+      times: { minutes: grouped, each: { grouped, alone: [] } },
+    });
+    expect(weeksAdded([minutes([2, 2, 100, 100]), minutes([10, 10])]).grouped).toEqual({
+      plans: 6,
+      minutes: 10,
+      dollars: 1,
+    });
+  });
+
+  /** The record of three plans of one group whose "Built" says `half` of the trial, with a lone build beside them. */
+  const groupTrial = (half: string) => {
+    const base = temp("group-trial-");
+    const plans = join(base, "plans");
+    mkdirSync(plans, { recursive: true });
+    const reviews = (said: string) =>
+      `Reviews: plan. 120 lines added or deleted in 3 files. The code review ${said}. Until 15 April 2027 that review is left out, at random, of half of the builds.`;
+    const others = {
+      a: "plans/b.md\nand plans/c.md",
+      b: "plans/a.md and plans/c.md",
+      c: "plans/a.md and plans/b.md",
+    };
+    for (const [name, rest] of Object.entries(others))
+      writeFileSync(
+        join(plans, `${name}.md`),
+        builtPlan(name, "1 December 2026", [
+          `Built in a group with ${rest}.`,
+          reviews(`${half} these 3 plans together`),
+          "Code review: 2 findings; fixed 1.",
+          ...(name === "b" ? ["Run failed: 48594170285; fixed in abc1234."] : []),
+        ]),
+      );
+    writeFileSync(
+      join(plans, "d.md"),
+      builtPlan("d", "1 December 2026", [reviews(`${half} this build`)]),
+    );
+    const folder = join(base, "projects", "here");
+    groupLog(folder, "g");
+    mkdirSync(join(base, ".claude"));
+    const file = join(base, ".claude", "builds.json");
+    const record = recordBuilds({ dirs: [folder], plans, file, follows: "" });
+    const trial = { part: "code-review", until: "2027-04-15" };
+    const pooled = poolFile({ root: base, now: poolNow, project: "Alpha", machine: "one", trial });
+    return { builds: Object.values(record.builds) as Record<string, unknown>[], trial, pooled };
+  };
+
+  it("a group is one build in the half that ran the review", () => {
+    const { builds, trial, pooled } = groupTrial("runs on");
+    const nothing = { n: 0, back: 0 };
+    expect(trialScore(builds, trial, poolNow)).toEqual({
+      with: { n: 2, back: 1 },
+      without: nothing,
+    });
+    const [group] = inTrial(builds, trial, "with").filter((one) => one.together);
+    expect(group.cost.all).toBeCloseTo(1.92, 6);
+    expect(group.cost.codeReview).toBeCloseTo(0.16, 6);
+    expect(group.findings.codeReview).toEqual({ found: 6, fixed: 3 });
+    // The file sent to the other projects names no plan and counts the group once too.
+    expect(JSON.stringify(pooled)).not.toContain("plans/");
+    expect(trialScore(pooled.builds, trial, poolNow).with).toEqual({ n: 2, back: 1 });
+    // An older file of the project that holds the same plans changes nothing.
+    const older = pooled.builds.map((one: object) => ({ ...one, runFailed: false }));
+    const both = inTrial([...pooled.builds, ...older], trial, "with");
+    const held = both.filter((one) => one.together);
+    expect(held.map((one) => [one.built, one.runFailed])).toEqual([["2026-12-01", true]]);
+    // With one of its plans not on record, the group is not counted.
+    const some = builds.filter((one) => one.plan !== "plans/c.md");
+    expect(trialScore(some, trial, poolNow).with).toEqual({ n: 1, back: 0 });
+  });
+
+  it("a group is one build in the half left out", () => {
+    const { builds, trial } = groupTrial("is left out of");
+    const nothing = { n: 0, back: 0 };
+    expect(trialScore(builds, trial, poolNow)).toEqual({
+      with: nothing,
+      without: { n: 2, back: 1 },
+    });
   });
 
   it("plans numbers gives each project's questions a week", () => {

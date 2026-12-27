@@ -12,11 +12,15 @@ import {
   dayWords,
   dayYear,
   dollars,
+  groupTold,
   logEntries,
   logsIn,
   median,
+  planLines,
+  stretchesOf,
   subagentsOf,
   thousands,
+  toldText,
   turnPrice,
   written,
 } from "./chat-logs.mjs";
@@ -367,7 +371,8 @@ export function commandsIn(command) {
  * plan from the call that wrote its Building, Planning or Resumed line (a
  * Resumed line's with `resumed`), or, with none, from the plan its first
  * prompt names (`Build plans/<x>.md.`, `Resume plans/<x>.md`), each with the
- * turn of its first push that went through; and the builds it stopped for a
+ * turn of its first push that went through, and a group's with `plans`, those
+ * still in it at that push, and `out`, those taken out (`stretchesOf`); and the builds it stopped for a
  * change with `plans change` (`stopped`, each `{ plan, at }`); and the calls
  * that put questions to the owner (`questions`, each `{ id, at, asked, answered,
  * recommended }`, the last three counts of its questions).
@@ -393,15 +398,21 @@ export function readTranscript(path, meta = null) {
   // The files Claude Code saved a long output to, for a call that read a
   // plan or a plugin's doc: reading one is told as that call was.
   const saved = [];
-  const pushes = [];
+  // What `stretchesOf` reads the builds from, a turn's place its `at`.
+  const events = [];
+  const told = [];
   let compacted = false;
   // The compactions so far: the stretch a turn or an announcement is in.
   let stretch = 0;
   // The next turn is one a keep-warm message started.
   let warm = false;
-  let segment = null;
   for (const entry of entries) {
     if (!meta && entry.isSidechain) continue;
+    const group = groupTold(toldText(entry));
+    if (group.length) {
+      told.push(group);
+      events.push({ told: group });
+    }
     if (entry.type === "agent-setting" && !meta)
       one.role = (entry.agentSetting || "").split(":").at(-1);
     else if (entry.type === "system" && entry.subtype === "compact_boundary") {
@@ -439,7 +450,6 @@ export function readTranscript(path, meta = null) {
           compacted,
           warm,
           commands: 0,
-          segment,
           stretch,
         };
         compacted = false;
@@ -456,14 +466,12 @@ export function readTranscript(path, meta = null) {
         const command = part.name === "Bash" ? text : "";
         const names = `${input.file_path || ""} ${command}`;
         const plan = PLAN_PATH.exec(names)?.[1];
-        const line = /## (Building|Planning|Resumed), \d/.exec(text)?.[1];
-        const marks = plan && line && !text.includes("## Built,") ? `plans/${plan}` : "";
+        const marks = planLines(part.name, input, told);
         const commands = part.name === "Bash" ? commandsIn(command) : 1;
         calls.set(part.id, {
           name: part.name,
           command,
           marks,
-          resumed: line === "Resumed",
           turn: one.turns.length - 1,
           alone: part.name === "Read" || (part.name === "Bash" && commands === 1),
           told: !!plan || PLUGIN_DOC.test(names) || saved.some((file) => names.includes(file)),
@@ -510,17 +518,15 @@ export function readTranscript(path, meta = null) {
         });
         const persisted = entry.toolUseResult?.persistedOutputPath;
         if (call.told && typeof persisted === "string" && persisted) saved.push(persisted);
-        if (call.marks && !part.is_error && segment?.plan !== call.marks) {
-          segment = {
-            plan: call.marks,
-            start: one.turns.length,
-            ...(call.resumed ? { resumed: true } : {}),
-          };
-          one.segments.push(segment);
+        if (!part.is_error) {
+          for (const plan of call.marks.plans)
+            events.push({ plan, at: one.turns.length, line: call.marks.line });
+          for (const plan of call.marks.out) events.push({ out: plan });
         }
         const out =
           typeof part.content === "string" ? part.content : JSON.stringify(part.content || "");
-        if (PUSH.test(call.command) && !part.is_error && !REFUSED.test(out)) pushes.push(call.turn);
+        if (PUSH.test(call.command) && !part.is_error && !REFUSED.test(out))
+          events.push({ push: call.turn });
         // The path as the command prints it, however it was given.
         const changed =
           /\bplans["']? change\b/.test(call.command) &&
@@ -542,15 +548,29 @@ export function readTranscript(path, meta = null) {
     }));
   // A session that wrote no line its plan's: the plan its start prompt names.
   const named = /^\s*(?:Build|Resume) (plans\/[a-z0-9-]+\.md)/.exec(one.firstPrompt)?.[1];
-  if (!one.segments.length && named && !meta)
-    one.segments.push({ plan: named, start: 0, fromPrompt: true });
-  // Each build's first push that went through, before the next build's start.
-  one.segments.forEach((build, i) => {
-    const next = one.segments[i + 1]?.start ?? Infinity;
-    build.pushTurn = pushes.find((turn) => turn >= build.start && turn < next) ?? -1;
-  });
+  const lines = events.some((event) => event.plan);
+  if (!lines && named && !meta) {
+    const together = told.find((plans) => plans.some((plan) => `plans/${plan}` === named));
+    const plans = together || [named.slice("plans/".length)];
+    events.push(...plans.map((plan) => ({ plan, at: 0, fromPrompt: true })));
+    // The lines come first: the prompt's plans are taken from the chat's start.
+    events.sort((a, b) => (b.told || b.fromPrompt ? 1 : 0) - (a.told || a.fromPrompt ? 1 : 0));
+  }
+  one.segments = stretchesOf(events).map(({ plans, start, push, opened, group, out }) => ({
+    plan: `plans/${opened.plan}`,
+    start,
+    ...(opened.line === "Resumed" ? { resumed: true } : {}),
+    ...(opened.fromPrompt ? { fromPrompt: true } : {}),
+    ...(group
+      ? { plans: plans.map((plan) => `plans/${plan}`), out: out.map((plan) => `plans/${plan}`) }
+      : {}),
+    pushTurn: push ?? -1,
+  }));
   return one;
 }
+
+/** The plans of a segment (`readTranscript`'s): a group's, or its one. */
+export const plansOf = (segment) => segment.plans ?? [segment.plan];
 
 /**
  * One result of a question call read into `ask`: each answer it holds, by the
@@ -693,7 +713,8 @@ export function priced(one, from, end) {
  * of a chat of `SHORT` turns or fewer that took no plan; the turns a chat
  * started to resume a plan needed to pick it up, to the one that wrote its
  * line; and the builds `stops` (the week's `stopped` entries) ended for a
- * change before a push, with the turns before a chat's first one
+ * change before a push, with the turns before a chat's first one, a group's by
+ * the share of its plans stopped, and whole when every one was taken out
  * (decisions.md#token-review).
  *
  * Known limits: a reused session's pick-up is not counted, since its prompt is
@@ -702,14 +723,15 @@ export function priced(one, from, end) {
  */
 export function unbuiltOf(row, stops = []) {
   const { turns, segments, firstPrompt } = row.one;
-  const spent = new Set();
-  const add = (from, to) => {
-    for (let i = from; i < to; i++) spent.add(i);
+  // Each turn spent, with the share of it that built nothing.
+  const spent = new Map();
+  const add = (from, to, share = 1) => {
+    for (let i = from; i < to; i++) spent.set(i, Math.max(share, spent.get(i) || 0));
   };
   if (!segments.length && row.turns <= SHORT) add(0, turns.length);
   const resumed = /^\s*Resume (plans\/[a-z0-9-]+\.md)/.exec(firstPrompt)?.[1];
   if (resumed) {
-    const taken = segments.find((s) => !s.fromPrompt && s.plan === resumed);
+    const taken = segments.find((s) => !s.fromPrompt && [s.plan, ...plansOf(s)].includes(resumed));
     // A chat whose line was not read but that pushed, or went on to another
     // plan, picked the build up at a turn not known: none is counted.
     if (taken) add(0, taken.start);
@@ -718,19 +740,24 @@ export function unbuiltOf(row, stops = []) {
   segments.forEach((segment, i) => {
     // A line written in a chat's last turn starts a segment with no turn yet.
     const at = (turns[segment.start] || turns.at(-1))?.at;
-    if (segment.pushTurn >= 0 || !stops.some((s) => s.plan === segment.plan && at < s.at)) return;
-    add(i ? segment.start : 0, segments[i + 1]?.start ?? turns.length);
+    const plans = plansOf(segment);
+    const stopped = plans.filter((plan) => stops.some((s) => s.plan === plan && at < s.at));
+    if (segment.pushTurn >= 0 || (plans.length && !stopped.length)) return;
+    const to = segments[i + 1]?.start ?? turns.length;
+    add(i ? segment.start : 0, to, plans.length ? stopped.length / plans.length : 1);
   });
-  return [...spent].reduce((sum, i) => sum + (row.turnCost[i] || 0), 0);
+  return [...spent].reduce((sum, [i, share]) => sum + share * (row.turnCost[i] || 0), 0);
 }
 
 /**
- * Each build an executor's chat (`main`) pushed, `[{ plan, at, cost }]`: `at`
+ * Each build an executor's chat (`main`) pushed, `[{ plan, at, cost, grouped }]`: `at`
  * the time of its first push's turn; `cost` every turn of the chat from the
  * build's start (the chat's first turn, for its first build) to the next
  * build's start or the chat's end, whatever day it ran, and the whole cost of
  * each of the chat's subagents (`subs`, their transcripts) whose first turn
- * falls in that span of time (decisions.md#token-review).
+ * falls in that span of time (decisions.md#token-review); of a group's, a like
+ * share to each of its plans, `grouped` though one alone be left of it
+ * (decisions.md#group-shared-equally).
  *
  * Known limits: a build with no push (stopped for a change, or left for
  * another chat) is in no plan's cost, and the `unbuilt` signal counts it; a
@@ -751,7 +778,10 @@ export function buildsOf(main, subs = []) {
     let cost = 0;
     for (let k = from; k < to; k++) cost += turnCost[k] || 0;
     for (const sub of helpers) if (sub.at >= startAt && sub.at < endAt) cost += sub.cost;
-    return [{ plan: segment.plan, at: turns[segment.pushTurn].at, cost }];
+    const plans = plansOf(segment);
+    const at = turns[segment.pushTurn].at;
+    const grouped = Boolean(segment.plans);
+    return plans.map((plan) => ({ plan, at, cost: cost / plans.length, grouped }));
   });
 }
 
@@ -770,10 +800,13 @@ export function subKind(meta) {
  * included, in the transcripts of `dirs` (`*.jsonl`, and each session's
  * `<id>/subagents/agent-*.jsonl`, a subagent counted with the agent that
  * started it): `{ since, until, transcripts, total, kinds, agents, pushed,
- * planned, build, buildSpread, plan, signals, counts, pauses, compactions,
- * warm }`, `pushed` the plans first pushed in the week, `build` the average of
- * their whole builds (`buildsOf`) and `buildSpread` the builds' sample
- * standard deviation, `signals` each
+ * pushes, planned, build, buildSpread, grouped, alone, plan, signals, counts,
+ * pauses, compactions, warm }`, `pushed` the plans first pushed in the week and
+ * `pushes` their builds, a group's one, `build` the average of the plans' whole
+ * builds (`buildsOf`) and `buildSpread` the builds' sample standard deviation,
+ * `grouped` and `alone` the builds of a group's plans and
+ * the others, each `{ plans, dollars }`, a plan's average, null with no plan,
+ * `signals` each
  * signal's number but the last, which needs the review before (`signalsOf`);
  * the last three by agent, each `{ n, cost }` (`priced`'s). `since` is seven days
  * before `now`'s day by default, `until` the day before it.
@@ -830,16 +863,31 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
       if (!(byPush.get(key)?.cost >= one.cost)) byPush.set(key, one);
     }
   const byPlan = new Map();
-  for (const { plan, at, cost } of byPush.values()) {
-    const one = byPlan.get(plan) || { at, cost: 0 };
-    byPlan.set(plan, { at: Math.min(one.at, at), cost: one.cost + cost });
+  for (const { plan, at, cost, grouped } of byPush.values()) {
+    const one = byPlan.get(plan) || { at, cost: 0, grouped };
+    // Grouped or alone as its first push was.
+    const first = at < one.at ? { at, grouped } : one;
+    byPlan.set(plan, { at: first.at, grouped: first.grouped, cost: one.cost + cost });
   }
   const builds = [...byPlan].filter(([, one]) => inWeek(one.at));
   const pushed = new Set(builds.map(([plan]) => plan));
   const costs = builds.map(([, one]) => one.cost);
   const build = costs.length ? sum(costs, (c) => c) / costs.length : 0;
-  const buildSpread =
-    costs.length > 1 ? Math.sqrt(sum(costs, (c) => (c - build) ** 2) / (costs.length - 1)) : 0;
+  // The shares of one group are alike and measured once, so its plans are one
+  // build here: how far it lies from the average is the sum of theirs, and the
+  // spread the ratio estimator's, the plain one when every plan is alone.
+  const apart = new Map();
+  for (const [plan, one] of builds) {
+    const key = one.grouped ? one.at : plan;
+    apart.set(key, (apart.get(key) || 0) + one.cost - build);
+  }
+  const pushes = apart.size;
+  const squares = sum([...apart.values()], (c) => c ** 2);
+  const buildSpread = pushes > 1 ? (pushes / costs.length) * Math.sqrt(squares / (pushes - 1)) : 0;
+  const sideOf = (list) => ({
+    plans: list.length,
+    dollars: list.length ? sum(list, ([, one]) => one.cost) / list.length : null,
+  });
   const planned = new Set(
     mains("planner").flatMap((r) => r.one.segments.filter((s) => !s.fromPrompt).map((s) => s.plan)),
   );
@@ -892,9 +940,12 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
     kinds,
     agents,
     pushed: pushed.size,
+    pushes,
     planned: planned.size,
     build,
     buildSpread,
+    grouped: sideOf(builds.filter(([, one]) => one.grouped)),
+    alone: sideOf(builds.filter(([, one]) => !one.grouped)),
     plan: planned.size ? agents.planner / planned.size : 0,
     signals,
     // The two sums the `commands` signal is divided from, and the questions put
@@ -948,16 +999,21 @@ export function signalsOf(numbers, before = null) {
 /**
  * The cost to build a plan against the review before's, `{ value, flagged,
  * chance }`: the change in percent, not measured with no review before or with
- * fewer than `FEW_BUILDS` plans pushed in either week; flagged when past the
- * limit and the rise in dollars is over twice its standard error, from both
- * weeks' `pushed` and `buildSpread`, the review before's spread taken as this
+ * fewer than `FEW_BUILDS` builds pushed in either week, a group's plans one
+ * build; flagged when past the limit and the rise in dollars is over twice its
+ * standard error, from both weeks' `pushes` (`pushed` in a review that kept
+ * none) and `buildSpread`, the review before's spread taken as this
  * week's when it kept none (decisions.md#token-review). `chance`, the two
- * weeks' builds, marks a change past the limit that is not flagged.
+ * weeks' plans, marks a change past the limit that is not flagged, and
+ * `together` a week with plans enough and builds too few.
  */
 function buildChangeOf(signal, numbers, before) {
-  const [n1, n0] = [numbers.pushed || 0, before?.pushed || 0];
-  if (!before?.build || !numbers.build || n1 < FEW_BUILDS || n0 < FEW_BUILDS)
-    return { value: null, flagged: false };
+  const [p1, p0] = [numbers.pushed || 0, before?.pushed || 0];
+  const [n1, n0] = [numbers.pushes ?? p1, before?.pushes ?? p0];
+  if (!before?.build || !numbers.build || n1 < FEW_BUILDS || n0 < FEW_BUILDS) {
+    const together = Math.min(p1, p0) >= FEW_BUILDS;
+    return { value: null, flagged: false, ...(together ? { together } : {}) };
+  }
   const rise = numbers.build - before.build;
   // To the ninth place, so a rise of 15 percent is not past 15 by a rounding.
   const value = Number(((100 * rise) / before.build).toFixed(9));
@@ -965,20 +1021,20 @@ function buildChangeOf(signal, numbers, before) {
   const s1 = numbers.buildSpread || 0;
   const s0 = before.buildSpread ?? s1;
   if (rise > 2 * Math.sqrt((s1 * s1) / n1 + (s0 * s0) / n0)) return { value, flagged: true };
-  return { value, flagged: false, chance: { now: n1, before: n0 } };
+  return { value, flagged: false, chance: { now: p1, before: p0 } };
 }
 
 const percent = (n) => `${Math.round(n)}%`;
 const plans = (n) => `${n} plan${n === 1 ? "" : "s"}`;
 
 /** One signal's line. */
-function signalLine(signal, { value, flagged, chance }, before) {
+function signalLine(signal, { value, flagged, chance, together }, before) {
   const head = `${flagged ? "flagged" : "within its limit"}  ${signal.name}`;
   if (signal.unit === "change") {
     const of = before ? `, of ${dayWords(before.at)}` : "";
     if (value === null)
       return before
-        ? `${head}${of}: not compared: one of the two weeks had under ${FEW_BUILDS} plans (limit: up ${signal.limit}%).`
+        ? `${head}${of}: not compared: one of the two weeks had under ${FEW_BUILDS} ${together ? "builds, plans built together counting as one" : "plans"} (limit: up ${signal.limit}%).`
         : `${head}: no review before this one yet (limit: up ${signal.limit}%).`;
     const said =
       Math.round(value) === 0
@@ -1063,6 +1119,7 @@ export function tokensWords(
     `By agent, each one's figure counting the agents it started: executors ${dollars(a.executor)} (${share(a.executor)}), planners ${dollars(a.planner)} (${share(a.planner)}), the assistant ${dollars(a.assistant)} (${share(a.assistant)}).`,
     pausesLine(numbers),
     `Per plan: $${numbers.build.toFixed(2)} to build (the average of ${plans(numbers.pushed)} pushed), $${numbers.plan.toFixed(2)} to plan (the average of ${plans(numbers.planned)} written)${before ? `; the review of ${dayWords(before.at)} gave $${before.numbers.build.toFixed(2)} and $${before.numbers.plan.toFixed(2)}` : ""}.`,
+    ...togetherLine(numbers),
     ...questionsLine(numbers, before, owner),
     "What the review watches; a line is flagged when its number is on the wrong side of its limit:",
   ];
@@ -1084,6 +1141,18 @@ export function tokensWords(
     );
   lines.push(lastRunLine(review));
   return lines;
+}
+
+/**
+ * What a plan built in a group cost beside one built alone
+ * (decisions.md#group-shared-equally); no line for a week with no group.
+ */
+function togetherLine({ grouped, alone }) {
+  if (!grouped?.plans) return [];
+  const side = ({ plans: n, dollars: each }) => `$${each.toFixed(2)} (${plans(n)})`;
+  return [
+    `Average share of a plan built together: ${side(grouped)}.${alone.plans ? ` Built alone: ${side(alone)}.` : ""}`,
+  ];
 }
 
 /** How many of the answers were the option marked as recommended, as a share. */

@@ -3,12 +3,15 @@
 // `.claude/workflow.local.md` says `assistant: paseo`, and the chats
 // `plans chat --paseo` opens (decisions.md#chat-opened-in-paseo). Its command
 // starts and archives a chat; its record of each chat, `<home>/agents/<folder>/<agent
-// id>.json`, says which Claude Code session the chat is. Read in Paseo's code
+// id>.json`, says which Claude Code session the chat is and which workspace, a
+// row of his list, holds it; the workspaces are one array,
+// `<home>/projects/workspaces.v2.json`. Read in Paseo's code
 // at v0.22.4: the record in `packages/server/src/server/agent/agent-storage.ts`,
-// what `run` prints in `packages/cli/src/commands/agent/run.ts`.
+// what `run` prints in `packages/cli/src/commands/agent/run.ts`, the title cut
+// from a first message in the server's `agent/create-agent-title.js`.
 //
 // `node:` modules and `store.mjs` only.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -111,6 +114,69 @@ export function openedSince(cwd, since, by = "queue") {
   return "";
 }
 
+/** Paseo's workspaces, archived ones too; [] when its file cannot be read. */
+function workspaces() {
+  const all = readJson(join(paseoHome(), "projects", "workspaces.v2.json"));
+  return Array.isArray(all) ? all.filter((one) => one?.workspaceId) : [];
+}
+
+/** Paseo's own title for a chat with none, the start of its first message; "" for none. */
+export function firstTitle(prompt) {
+  const line = String(prompt || "")
+    .split(/\r?\n/)
+    .map((one) => one.trim())
+    .find(Boolean);
+  return (line || "").replace(/\s+/g, " ").slice(0, 60).trim();
+}
+
+/**
+ * The workspace the next chat opens in (decisions.md#named-in-paseo): the one
+ * of the chat `agentId`, else the newest named `title`, and "" for none. Only
+ * an active one of the folder `cwd` counts, since the chat runs in the
+ * workspace's folder, whatever the command's `--cwd` says.
+ */
+export function workspaceFor({ agentId, cwd, title }) {
+  const here = workspaces().filter((one) => !one.archivedAt && one.cwd === cwd);
+  for (const record of agentId ? records((file) => file === `${agentId}.json`) : [])
+    if (here.some((one) => one.workspaceId === record.workspaceId)) return record.workspaceId;
+  const named = here.filter((one) => one.title === title);
+  named.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  return named[0]?.workspaceId || "";
+}
+
+/**
+ * Whether a chat's workspace and the chat itself still have a name that is
+ * surely Paseo's own (decisions.md#named-in-paseo), as `{ workspaceId,
+ * workspace, chat }`: none, or `first`, its cut of the chat's first message.
+ * Paseo's record does not say who wrote a name, so any other is a person's.
+ * `workspaceId` is "" when Paseo's file does not hold the workspace, as before
+ * it is written; null when Paseo's record of the chat cannot be read.
+ */
+export function unnamed({ agentId, title, first = "" }) {
+  const own = (name) => !name || (name === first && name !== title);
+  for (const record of records((file) => file === `${agentId}.json`)) {
+    const held = workspaces().find((one) => one.workspaceId === record.workspaceId);
+    return {
+      workspaceId: held?.workspaceId || "",
+      workspace: Boolean(held) && !held.archivedAt && own(held.title),
+      chat: own(record.title),
+    };
+  }
+  return null;
+}
+
+/** Gives `title` to the workspace, the chat, or both, as `unnamed` says; waits for neither command. */
+export function name({ agentId, workspaceId, title, workspace, chat }) {
+  for (const args of [
+    ...(workspace ? [["workspace", "rename", workspaceId, title]] : []),
+    ...(chat ? [["agent", "update", agentId, "--name", title]] : []),
+  ])
+    spawn(paseoBin(), args, { detached: true, stdio: "ignore", env: outsidePaseo() })
+      // A command that is not there is an answer never given, not the caller's failure.
+      .on("error", () => {})
+      .unref();
+}
+
 /** Whether Paseo's command is there: one that is, and fails or is slow, is `answers`'s to tell. */
 export function installed() {
   try {
@@ -126,10 +192,20 @@ export const answers = () => paseo(["ls", "--json"], 5_000) !== null;
 
 /**
  * The command that opens a chat in `cwd`, without `paseo` itself: `by`, who
- * opens it, `thinking`, its effort, none given when "".
+ * opens it, `thinking`, its effort, none given when "", and `workspace`, the
+ * one it opens in, a new one when "".
  */
-export const runArgs = ({ cwd, title, prompt, mode, by = "queue", thinking = "" }) => [
+export const runArgs = ({
+  cwd,
+  title,
+  prompt,
+  mode,
+  by = "queue",
+  thinking = "",
+  workspace = "",
+}) => [
   ...["run", "--provider", "claude", "--cwd", cwd, "--title", title],
+  ...(workspace ? ["--workspace", workspace] : []),
   ...["--label", `workflow=${LABELS[by]}`],
   ...(thinking ? ["--thinking", thinking] : []),
   ...["--mode", mode, "--no-wait", "--json", prompt],

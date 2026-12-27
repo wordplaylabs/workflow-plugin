@@ -376,11 +376,13 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   the person's own settings give; a chat over its size is not replaced
   by a copy, nor kept warm while work runs (`kept-warm`), both of which
   the queue does for background chats alone; and `plans` and the workers
-  use the made-up name, where Paseo shows the title. Every behavior was
+  use the made-up name, where Paseo shows the workspace's name
+  (`named-in-paseo`). Every behavior was
   read in Paseo's code at v0.22.4, none run, and is tried in one project
   first. The plan is plans/paseo-chat-is-the-assistant.md.
 - `chat-opened-in-paseo` **`plans chat --paseo` opens the chat in Paseo
-  in place of the terminal, as his own; without the option the command is
+  in place of the terminal, as his own, in the assistant's workspace when
+  the project has one (`named-in-paseo`); without the option the command is
   unchanged, whatever `assistant` says.** (Javi, 26 December) He opens
   chats on a laptop with `plans chat` and wanted them in Paseo's list, to
   write in from his phone, as an option and not the default. The flag
@@ -404,6 +406,22 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   showing the other's turns. With the chat's own window closed the import
   works, and is a command he can type himself. Read in Paseo 0.22.4, none
   run. The plan is plans/plans-chat-opens-in-paseo.md.
+- `named-in-paseo` **The workspace that holds the open assistant chat
+  in Paseo is named `<Project> Assistant`, and the chat too, unless a
+  person named them; the next chat opens in that workspace.** (Javi, 27
+  December) His list in Paseo shows workspaces, and each chat the queue
+  opened made a new one under the folder's name, which he renamed by
+  hand. Paseo keeps a workspace when its chat is archived, so the next
+  chat opens in the open one's, as Paseo's app does for a chat opened in
+  a row, and the list has one row a project. A name is changed only when
+  it is surely Paseo's own, none or the start of the chat's first
+  message, since Paseo's record does not say who wrote a name; any other
+  is taken as his and stays, as tmux switches automatic renaming off for
+  a window once a name is given
+  (https://man.openbsd.org/tmux.1, `automatic-rename`). The commands run
+  apart from his turn, at three prompts of a chat at most. Read in
+  Paseo's code at v0.22.4, none run. The plan is
+  plans/paseo-chat-named-assistant.md.
 - `new-topic-to-assistant` **Every new topic starts in the assistant's
   chat, and what he writes in a worker's chat is passed there.** (Javi,
   24 November, `one-chat`) A planner's chat holds the plans it wrote

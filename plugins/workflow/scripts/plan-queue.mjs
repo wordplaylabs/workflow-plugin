@@ -5376,9 +5376,25 @@ function paseoRefuses(agent = "assistant") {
   return paseo.answers() ? "" : "paseo does not answer";
 }
 
-/** A chat as `paseo run` opens it; `by` and `thinking` are `runArgs`'s. */
-const paseoChat = (title, prompt, { by, thinking } = {}) => ({
-  ...{ cwd: root, title, prompt, by, thinking },
+/** The title of the assistant's chat, and of its workspace in Paseo. */
+const assistantTitle = () => sessionName("assistant", 0, { project: proj().name });
+
+/**
+ * The workspace in Paseo the assistant's next chat opens in, the open chat's
+ * when there is one (decisions.md#named-in-paseo); "" for a new one.
+ */
+function assistantWorkspace() {
+  const open = readJson(files.assistant());
+  return paseo.workspaceFor({
+    agentId: open?.paseo || readState(open?.sessionId || "").paseo?.agentId || "",
+    cwd: root,
+    title: assistantTitle(),
+  });
+}
+
+/** A chat as `paseo run` opens it; `by`, `thinking` and `workspace` are `runArgs`'s. */
+const paseoChat = (title, prompt, { by, thinking, workspace } = {}) => ({
+  ...{ cwd: root, title, prompt, by, thinking, workspace },
   mode: paseoStart(root).mode,
 });
 
@@ -5396,14 +5412,34 @@ const paseoChat = (title, prompt, { by, thinking } = {}) => ({
  * not written in it, which its hook records (/code-review). `{ unsure: true }`
  * when it may still be open, `{ error }`, Paseo's own words or "", when Paseo
  * opened none.
+ *
+ * An assistant's chat opens in the open one's workspace
+ * (decisions.md#named-in-paseo), and in a new one when Paseo refuses that.
  */
-function launchPaseo(title, prompt, { by = "queue", agent = "assistant", thinking = "" } = {}) {
+function launchPaseo(
+  title,
+  prompt,
+  {
+    by = "queue",
+    agent = "assistant",
+    thinking = "",
+    workspace = agent === "assistant" ? assistantWorkspace() : "",
+  } = {},
+) {
   const began = Date.now();
   const deadline = began + START_WAIT * 1000;
   // A command cut off at its time may have opened the chat: it would answer
   // the prompt beside the one opened in its place (/code-review).
-  const chat = paseoChat(title, prompt, { by, thinking });
-  const { agentId: given, error } = paseo.run(chat, START_WAIT * 1000);
+  const chat = paseoChat(title, prompt, { by, thinking, workspace });
+  let { agentId: given, error } = paseo.run(chat, START_WAIT * 1000);
+  // With words of its own Paseo opened nothing, unless its records hold the
+  // chat (Codex C3); with none it may have.
+  const left = deadline - Date.now();
+  if (workspace && !given && error && left > 0 && !paseo.openedSince(root, began, by)) {
+    const again = paseo.run({ ...chat, workspace: "" }, left);
+    given = again.agentId;
+    error = again.error || error;
+  }
   const agentId = given || paseo.openedSince(root, began, by);
   if (!agentId && by === "chat") return { error };
   if (!agentId) return "paseo does not answer";
@@ -5416,7 +5452,11 @@ function launchPaseo(title, prompt, { by = "queue", agent = "assistant", thinkin
       // Its own hook, at its first prompt, writes the same from the label.
       const state = agent === "assistant" ? readJson(files.state(id)) : null;
       if (agent === "assistant" && state?.paseo?.by !== by)
-        writeJson(files.state(id), { ...state, agent, paseo: { agentId, root, by } });
+        writeJson(files.state(id), {
+          ...state,
+          agent,
+          paseo: { ...state?.paseo, agentId, root, by },
+        });
       return { id, paseo: agentId, row };
     }
     sleep(Math.max(0, Math.min(500, deadline - Date.now())));
@@ -9304,7 +9344,10 @@ function startHere(
     return [
       `Would run: ${
         refuses() === ""
-          ? commandWords("paseo", paseo.runArgs(paseoChat(decision.name, prompt)))
+          ? commandWords(
+              "paseo",
+              paseo.runArgs(paseoChat(decision.name, prompt, { workspace: assistantWorkspace() })),
+            )
           : commandWords("claude", argsFor(decision.name))
       }`,
       ...(tree ? [`Would run it in ${relative(root, tree)}.`] : []),
@@ -13128,6 +13171,41 @@ function paseoLine(sessionId) {
   return `This chat runs in Paseo. Read ${PASEO_RULES} and do as it says.`;
 }
 
+/** The prompts of a chat at which a name Paseo does not take is tried. */
+const NAME_TRIES = 3;
+
+/**
+ * **Names the open assistant chat, and its workspace in Paseo, `<Project>
+ * Assistant`** (decisions.md#named-in-paseo), where the name each has is
+ * Paseo's own. A chat the queue opened may be prompted before its start has
+ * written the record: it is the open one unless another replaced it. What
+ * Paseo did with the command is seen at the next prompt; once nothing is left
+ * to name, or at the third try, the chat is never looked at again, so a name
+ * a person gives later stays.
+ */
+function nameInPaseo(sessionId, record) {
+  const state = readState(sessionId);
+  const mark = state.paseo;
+  if (!paseoRuns(state) || mark.named) return;
+  const open = record?.sessionId && sameSession(record.sessionId, sessionId);
+  if (!open && (mark.by !== "queue" || state.closing)) return;
+  const chat = { agentId: mark.agentId, title: assistantTitle(), first: mark.first };
+  const todo = paseo.unnamed(chat);
+  // A workspace Paseo's file does not hold yet is looked for again (Codex C1).
+  const done = todo?.workspaceId && !todo.workspace && !todo.chat;
+  const tries = (mark.tries || 0) + (done ? 0 : 1);
+  // Written first: a try that is not counted would be made at every prompt.
+  writeJson(files.state(sessionId), {
+    ...state,
+    paseo: {
+      ...mark,
+      ...(tries ? { tries } : {}),
+      ...(done || tries >= NAME_TRIES ? { named: true } : {}),
+    },
+  });
+  if (todo) paseo.name({ ...chat, ...todo });
+}
+
 /**
  * **That a Paseo chat runs in another permission mode than the queue would
  * start it in** (decisions.md#assistant-in-paseo), so Claude Code holds the
@@ -13951,11 +14029,25 @@ function hook(mode, input) {
         : process.env.PASEO_AGENT_ID || (inPaseo() && !calling ? paseo.agentOf(sessionId) : "");
     const by = found ? paseo.openedBy(found) : "";
     const agentId = inPaseo() || by === "chat" ? found : "";
+    // The title Paseo gave a chat he opened in the app (decisions.md#named-in-paseo),
+    // by its first prompt alone, the one before its state names the agent: a
+    // later one may be the very words he named it with (Codex C4).
+    const first =
+      mode === "prompt" && !by && state.agent !== "assistant" ? paseo.firstTitle(input.prompt) : "";
     if (state.agent !== "assistant" || agentId)
       writeJson(statePath, {
         ...state,
         agent: "assistant",
-        ...(agentId ? { paseo: { agentId, root, ...(by ? { by } : {}) } } : {}),
+        ...(agentId
+          ? {
+              paseo: {
+                agentId,
+                root,
+                ...(by ? { by } : {}),
+                ...(first ? { first } : {}),
+              },
+            }
+          : {}),
       });
   }
   if (mode === "wrote" && kindOf(input) === "assistant") {
@@ -14008,6 +14100,7 @@ function hook(mode, input) {
         return;
       }
     }
+    nameInPaseo(sessionId, record);
     // **A chat opened in place of a cold one is told so once**
     // (decisions.md#cold-takes-fresh), whatever its first prompt.
     const after = [afterLine(sessionId), paseoLine(sessionId), paseoModeLine(sessionId, input)]
@@ -20512,11 +20605,12 @@ function chatInPaseo(rest) {
   const project = proj();
   const agent = chatAgent(project);
   const title =
-    agent === "maker"
-      ? [project.name, "Maker"].filter(Boolean).join(" ")
-      : sessionName("assistant", 0, { project: project.name });
+    agent === "maker" ? [project.name, "Maker"].filter(Boolean).join(" ") : assistantTitle();
   const prompt = words.join(" ").trim() || openedPrompt(CHAT_COMMAND);
-  const as = { by: "chat", agent, thinking: chatEffort(agent) };
+  const as = {
+    ...{ by: "chat", agent, thinking: chatEffort(agent) },
+    workspace: agent === "assistant" ? assistantWorkspace() : "",
+  };
   const command = commandWords("paseo", paseo.runArgs(paseoChat(title, prompt, as)));
   if (rest.includes("--dry")) return `Would run: ${command}`;
   const failed = (why) => ({

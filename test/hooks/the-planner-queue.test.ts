@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { REUSE_DEFAULT } from "../../plugins/workflow/scripts/project.mjs";
 import { inputsOf, measureFile } from "../../plugins/workflow/scripts/cost.mjs";
 import {
@@ -1508,7 +1508,11 @@ describe("the planner queue", () => {
      * `STUB_PASEO=down` fails every call but `--version`, `silent` records and
      * lists nothing, `stuck` is `silent` and archives nothing, `refused` fails
      * `run` alone, `cut` records the chat and prints no id, and `taken` records
-     * it, unlisted, as the open assistant chat.
+     * it, unlisted, as the open assistant chat. The chat's record has the
+     * workspace `run` was given, else `wks-new`, one it adds with no name.
+     * `late` refuses `run` like `lost`, its chat opened all the same.
+     * `lost` knows no workspace `run` is given, `unnamed` refuses every new
+     * name, and `hung` answers none until the project's folder is gone.
      */
     const paseoProject = (first: string, key = "assistant: paseo\n", front = "") => {
       const made = takeover(first, front);
@@ -1536,10 +1540,27 @@ describe("the planner queue", () => {
           permissions: { defaultMode: "acceptEdits" },
         }),
       );
-      const paseoRecord = (id: string, sessionId: string) =>
+      const paseoRecord = (id: string, sessionId: string, more: object = {}) =>
         writeFileSync(
           join(home, "agents", "repo", `${id}.json`),
-          JSON.stringify({ id, persistence: { provider: "claude", sessionId } }),
+          JSON.stringify({
+            ...{ id, title: "Mine", workspaceId: "wks-1" },
+            ...{ persistence: { provider: "claude", sessionId }, ...more },
+          }),
+        );
+      const spaces = join(home, "projects", "workspaces.v2.json");
+      mkdirSync(dirname(spaces), { recursive: true });
+      writeFileSync(spaces, "[]");
+      /** Paseo's one workspace, `wks-1`, of this project's folder. */
+      const workspace = (title: string | null) =>
+        writeFileSync(
+          spaces,
+          JSON.stringify([
+            {
+              ...{ workspaceId: "wks-1", cwd: dir, title, archivedAt: null },
+              createdAt: "2026-12-26T10:00:00.000Z",
+            },
+          ]),
         );
       writeFileSync(
         join(dir, "paseo"),
@@ -1554,10 +1575,29 @@ if (stub === "refused" && args[0] === "run") {
   process.exit(1);
 }
 if (stub === "down") process.exit(1);
+const spaces = ${JSON.stringify(spaces)};
+const given = args.includes("--workspace") ? args[args.indexOf("--workspace") + 1] : "";
+if ((stub === "lost" || stub === "late") && given) {
+  if (stub === "late") fs.writeFileSync(${JSON.stringify(join(home, "agents", "repo", "agent-new.json"))}, JSON.stringify({ id: "agent-new", workspaceId: given, title: "Test Assistant", cwd: ${JSON.stringify(dir)}, createdAt: new Date().toISOString(), labels: { workflow: "assistant" }, persistence: null }));
+  console.error(JSON.stringify({ error: { code: "WORKSPACE_NOT_FOUND", message: "Workspace not found: " + given } }));
+  process.exit(1);
+}
+const renames = args[0] === "workspace" || args[0] === "agent";
+if (stub === "unnamed" && renames) process.exit(1);
+if (stub === "hung" && renames) setInterval(() => fs.existsSync(${JSON.stringify(dir)}) || process.exit(), 50);
+else if (args[0] === "workspace") {
+  const all = JSON.parse(fs.readFileSync(spaces, "utf8"));
+  all.find((one) => one.workspaceId === args[2]).title = args[3];
+  fs.writeFileSync(spaces, JSON.stringify(all));
+} else if (args[0] === "agent") {
+  const file = ${JSON.stringify(join(home, "agents", "repo"))} + "/" + args[2] + ".json";
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), title: args[4] }));
+}
 if (stub === "stuck" && args[0] === "archive") process.exit(1);
 if (args[0] === "run") {
   if (!["silent", "stuck"].includes(stub)) {
-    fs.writeFileSync(${JSON.stringify(join(home, "agents", "repo", "agent-new.json"))}, JSON.stringify({ id: "agent-new", cwd: args[args.indexOf("--cwd") + 1], createdAt: new Date().toISOString(), labels: Object.fromEntries([args[args.indexOf("--label") + 1].split("=")]), persistence: { provider: "claude", sessionId: ${JSON.stringify(fresh)} } }));
+    if (!given) fs.writeFileSync(spaces, JSON.stringify([...JSON.parse(fs.readFileSync(spaces, "utf8")), { workspaceId: "wks-new", cwd: args[args.indexOf("--cwd") + 1], title: null, createdAt: new Date().toISOString(), archivedAt: null }]));
+    fs.writeFileSync(${JSON.stringify(join(home, "agents", "repo", "agent-new.json"))}, JSON.stringify({ id: "agent-new", workspaceId: given || "wks-new", title: args[args.indexOf("--title") + 1], cwd: args[args.indexOf("--cwd") + 1], createdAt: new Date().toISOString(), labels: Object.fromEntries([args[args.indexOf("--label") + 1].split("=")]), persistence: { provider: "claude", sessionId: ${JSON.stringify(fresh)} } }));
     if (stub === "cut") process.exit(1);
     if (stub === "taken") fs.writeFileSync(${JSON.stringify(join(dir, ".claude", "assistant.json"))}, JSON.stringify({ sessionId: ${JSON.stringify(fresh)}, at: Date.now(), by: "owner" }));
     const all = JSON.parse(fs.readFileSync(${JSON.stringify(rows)}, "utf8"));
@@ -1602,6 +1642,13 @@ if (args[0] === "run") {
           `${JSON.stringify({ type: "assistant", timestamp: new Date(Date.now() - minutes * 60_000).toISOString(), message: { model: "claude-opus-5-5", usage: { input_tokens: 50_000 } } })}\n`,
         );
       };
+      const paseoCalls = (): string[][] =>
+        existsSync(calls)
+          ? readFileSync(calls, "utf8")
+              .trim()
+              .split("\n")
+              .map((line) => JSON.parse(line))
+          : [];
       /** Every chat gone, and the start log with them, so a start is no repeat. */
       const gone = () => {
         writeFileSync(rows, "[]");
@@ -1615,6 +1662,14 @@ if (args[0] === "run") {
         env,
         socks,
         paseoRecord,
+        workspace,
+        /** The commands that gave a name, and the workspaces' names now. */
+        named: (): string[][] =>
+          paseoCalls().filter(([word]) => word === "workspace" || word === "agent"),
+        titles: (): (string | null)[] =>
+          JSON.parse(readFileSync(spaces, "utf8")).map(
+            (one: { title: string | null }) => one.title,
+          ),
         stateOf,
         opened,
         quiet,
@@ -1634,13 +1689,7 @@ if (args[0] === "run") {
           });
           return { said: ran.stdout, refused: ran.stderr, status: ran.status };
         },
-        paseoCalls: (): string[][] =>
-          existsSync(calls)
-            ? readFileSync(calls, "utf8")
-                .trim()
-                .split("\n")
-                .map((line) => JSON.parse(line))
-            : [],
+        paseoCalls,
         clean: () => {
           for (const id of [mine.sessionId, fresh]) rmSync(stateFile(id), { force: true });
           made.clean();
@@ -1662,8 +1711,9 @@ if (args[0] === "run") {
         );
         expect(p.record()).toMatchObject({ sessionId: p.mine.sessionId, by: "owner" });
         expect(p.stateOf(p.mine.sessionId).paseo).toEqual({
-          agentId: "agent-mine",
-          root: p.dir,
+          ...{ agentId: "agent-mine", root: p.dir, first: "What is waiting?" },
+          // Paseo's file does not hold its workspace yet, which counts as a try.
+          tries: 1,
         });
         p.timer(p.env);
         expect(p.lines()).toContain(p.old.sessionId);
@@ -1673,8 +1723,9 @@ if (args[0] === "run") {
         rmSync(stateFile(p.mine.sessionId));
         p.prompt(p.mine.sessionId, "And?", { PASEO_AGENT_ID: "agent-env" });
         expect(p.stateOf(p.mine.sessionId).paseo).toEqual({
-          agentId: "agent-env",
-          root: p.dir,
+          ...{ agentId: "agent-env", root: p.dir, first: "And?" },
+          // Paseo has no record of it yet, which counts as a try.
+          tries: 1,
         });
       } finally {
         p.clean();
@@ -1860,7 +1911,7 @@ if (args[0] === "run") {
           // Its own hook writes the mark, from the label in Paseo's record.
           rmSync(stateFile(p.fresh));
           p.prompt(p.fresh, "And?", { PASEO_AGENT_ID: "agent-new" });
-          expect(p.stateOf(p.fresh).paseo).toEqual(mark);
+          expect(p.stateOf(p.fresh).paseo).toMatchObject(mark);
           // Another chat he writes in takes its place, and this one is left as it is.
           const rows = JSON.parse(readFileSync(p.rows, "utf8"));
           writeFileSync(p.rows, JSON.stringify([...rows, p.old]));
@@ -2013,6 +2064,203 @@ if (args[0] === "run") {
       } finally {
         keyed.clean();
         plain.clean();
+      }
+    });
+
+    const RENAME = ["workspace", "rename", "wks-1", "Test Assistant"];
+
+    it("the next chat opens in the open chat's workspace", { timeout: 60_000 }, () => {
+      const p = paseoProject("90100000");
+      try {
+        p.opened("agent-mine", Date.now(), "queue");
+        p.paseoRecord("agent-mine", p.mine.sessionId, { workspaceId: "wks-1" });
+        p.workspace("My own row");
+        expect(p.start(["--dry"])).toContain(
+          '"--title" "Test Assistant" "--workspace" "wks-1" "--label"',
+        );
+        expect(p.start()).toContain("test-ff [9010ffff] was opened for Javi.");
+        expect(runs(p)).toHaveLength(1);
+        expect(runs(p)[0].slice(5, 10)).toEqual([
+          ...["--title", "Test Assistant", "--workspace", "wks-1", "--label"],
+        ]);
+        // His name for the row stays.
+        p.prompt(p.fresh, "Hi");
+        expect(p.stateOf(p.fresh).paseo).toEqual({
+          ...{ agentId: "agent-new", root: p.dir, by: "queue", named: true },
+        });
+        expect([p.named(), p.titles()]).toEqual([[], ["My own row"]]);
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("a new workspace is named at the chat's first prompt", { timeout: 60_000 }, async () => {
+      const p = paseoProject("90200000");
+      const rename = ["workspace", "rename", "wks-new", "Test Assistant"];
+      try {
+        p.start();
+        expect(runs(p)[0]).not.toContain("--workspace");
+        expect(p.titles()).toEqual([null]);
+        // Its first prompt can come before the start has written the record.
+        rmSync(join(p.dir, ".claude", "assistant.json"));
+        p.prompt(p.fresh, runs(p)[0].at(-1) || "");
+        await vi.waitFor(() => expect(p.titles()).toEqual(["Test Assistant"]), 20_000);
+        p.prompt(p.fresh, "Hi");
+        expect(p.stateOf(p.fresh).paseo).toMatchObject({ tries: 1, named: true });
+        expect(p.named()).toEqual([rename]);
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("a workspace Paseo refuses is left out", { timeout: 60_000 }, () => {
+      const p = paseoProject("90300000");
+      try {
+        p.opened("agent-mine", Date.now(), "queue");
+        p.paseoRecord("agent-mine", p.mine.sessionId, { workspaceId: "wks-1" });
+        p.workspace("Test Assistant");
+        const said = p.start([], { STUB_PASEO: "lost" });
+        expect(said).toContain("test-ff [9030ffff] was opened for Javi.");
+        expect(said).not.toContain("Paseo did not");
+        const [first, second, ...more] = runs(p);
+        expect(first.slice(7, 9)).toEqual(["--workspace", "wks-1"]);
+        expect(second).toEqual([...first.slice(0, 7), ...first.slice(9)]);
+        expect(more).toEqual([]);
+        // One its records hold after all is not opened a second time.
+        p.gone();
+        rmSync(join(p.env.PASEO_HOME, "agents", "repo", "agent-new.json"));
+        p.opened("agent-mine", Date.now(), "queue");
+        p.start([], { STUB_PASEO: "late" });
+        expect(runs(p)).toHaveLength(3);
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("plans chat --paseo opens in the assistant's workspace", { timeout: 60_000 }, () => {
+      const p = paseoProject("90400000", "");
+      try {
+        p.opened("agent-mine", Date.now(), "chat");
+        p.paseoRecord("agent-mine", p.mine.sessionId, { workspaceId: "wks-1" });
+        p.workspace("Test Assistant");
+        const words = '"--title" "Test Assistant" "--workspace" "wks-1" "--label" "workflow=chat"';
+        expect(p.chat(["--paseo", "--dry", "Hi"]).said).toContain(words);
+        const { said, status } = p.chat(["--paseo", "Hi"]);
+        expect([status, said.includes(words)]).toEqual([0, true]);
+        expect(runs(p)).toHaveLength(1);
+        expect(runs(p)[0].slice(7, 9)).toEqual(["--workspace", "wks-1"]);
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("a chat he opens is named, and a name of his own is kept", { timeout: 90_000 }, async () => {
+      const update = ["agent", "update", "agent-mine", "--name", "Test Assistant"];
+      for (const [first, workspace, chat, commands] of [
+        ["90500000", null, "Test Assistant", [RENAME]],
+        ["90600000", "What is waiting?", "What is waiting?", [RENAME, update]],
+        ["90700000", "My own row", "Mine", []],
+      ] as [string, string | null, string, string[][]][]) {
+        const p = paseoProject(first);
+        try {
+          writeFileSync(p.rows, JSON.stringify([p.old, p.mine]));
+          writeFileSync(
+            join(p.dir, ".claude", "assistant.json"),
+            JSON.stringify({ sessionId: p.old.sessionId, at: Date.now() }),
+          );
+          p.paseoRecord("agent-mine", p.mine.sessionId, { workspaceId: "wks-1", title: chat });
+          p.workspace(workspace);
+          p.prompt(p.mine.sessionId, "\n  What is\twaiting?\nTell me all.");
+          expect(p.record().sessionId).toBe(p.mine.sessionId);
+          // Two commands run side by side, so in either order.
+          await vi.waitFor(
+            () => expect(p.named().map(String).toSorted()).toEqual(commands.map(String).toSorted()),
+            20_000,
+          );
+          const mark = p.stateOf(p.mine.sessionId).paseo;
+          expect(mark).toMatchObject(commands.length ? { tries: 1 } : { named: true });
+          const shown = commands.length ? "Test Assistant" : workspace;
+          await vi.waitFor(() => expect(p.titles()).toEqual([shown]), 20_000);
+        } finally {
+          p.clean();
+        }
+      }
+    });
+
+    it("a later prompt is not taken for a chat's first", { timeout: 60_000 }, () => {
+      const p = paseoProject("90500000");
+      try {
+        // Paseo's record holds the chat only once he has named its row.
+        writeFileSync(p.rows, JSON.stringify([p.mine]));
+        p.prompt(p.mine.sessionId, "What is waiting?");
+        p.paseoRecord("agent-mine", p.mine.sessionId);
+        p.workspace("Review");
+        p.prompt(p.mine.sessionId, "Review");
+        expect(p.stateOf(p.mine.sessionId).paseo).toEqual({
+          ...{ agentId: "agent-mine", root: p.dir, named: true },
+        });
+        expect([p.named(), p.titles()]).toEqual([[], ["Review"]]);
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("a chat that is not the open one is not named", { timeout: 60_000 }, () => {
+      const p = paseoProject("90800000");
+      const unnamed = () => {
+        const { tries, named } = p.stateOf(p.mine.sessionId).paseo;
+        expect([tries, named, p.named()]).toEqual([undefined, undefined, []]);
+      };
+      try {
+        writeFileSync(p.rows, JSON.stringify([p.old, p.mine]));
+        p.paseoRecord("agent-mine", p.mine.sessionId, { workspaceId: "wks-1" });
+        p.workspace(null);
+        for (const by of ["", "queue"]) {
+          p.opened("agent-mine", Date.now(), by);
+          writeFileSync(
+            stateFile(p.mine.sessionId),
+            JSON.stringify({ ...p.stateOf(p.mine.sessionId), closing: { at: Date.now() } }),
+          );
+          writeFileSync(
+            join(p.dir, ".claude", "assistant.json"),
+            JSON.stringify({ sessionId: p.old.sessionId, at: Date.now() }),
+          );
+          expect(p.prompt(p.mine.sessionId, "Built: plans/x.md.")).toContain(
+            "Test Assistant [90800000]",
+          );
+          unnamed();
+          // Its own task's notice is not passed on, and names it no more.
+          p.prompt(p.mine.sessionId, "<task-notification>done</task-notification>");
+          unnamed();
+        }
+      } finally {
+        p.clean();
+      }
+    });
+
+    it("a name Paseo refuses is tried three times", { timeout: 60_000 }, async () => {
+      const p = paseoProject("90900000");
+      const tried = (times: number) =>
+        vi.waitFor(() => expect(p.named()).toEqual(Array(times).fill(RENAME)), 20_000);
+      const say = (STUB_PASEO: string) => p.prompt(p.mine.sessionId, "Hi", { STUB_PASEO });
+      try {
+        writeFileSync(p.rows, JSON.stringify([p.mine]));
+        p.paseoRecord("agent-mine", p.mine.sessionId, { workspaceId: "wks-1" });
+        p.workspace(null);
+        expect(say("unnamed")).toMatch(/^This chat runs in Paseo\. .*says\.$/);
+        await tried(1);
+        // One that never answers holds no prompt.
+        expect(say("hung")).toBe("");
+        await tried(2);
+        expect(say("unnamed")).toBe("");
+        await tried(3);
+        const { paseo } = p.stateOf(p.mine.sessionId);
+        expect(paseo).toMatchObject({ tries: 3, named: true });
+        expect(say("")).toBe("");
+        expect(p.stateOf(p.mine.sessionId).paseo).toEqual(paseo);
+        expect([p.named().length, p.titles()]).toEqual([3, [null]]);
+      } finally {
+        p.clean();
       }
     });
 

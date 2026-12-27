@@ -905,14 +905,16 @@ checkout's git remote `origin`, and under "No folder" with none, or with
 a host that is an IP address or a name with no dot. To end "No folder",
 a person gives `origin` a host name with a dot (`git config url.<old
 address>.insteadOf <new address>` keeps the old address), ends the
-assistant's chat and starts a new one. With `assistant: paseo` the
-assistant's chat is no Remote Control chat either: Paseo lists it, under
-the title `<Project> Assistant` when the queue opened it, while `plans`
-and the other chats know it by the name Claude Code made up. When Paseo
-cannot open it, the queue opens a Remote Control chat, and the start's
-output says why.
+assistant's chat and starts a new one. With `assistant: paseo` no
+chat is a Remote Control chat: Paseo lists the assistant's in a
+workspace, its row for a folder and that folder's chats. The queue opens
+each new assistant chat in that workspace, and names both the workspace
+and the chat `<Project> Assistant`, but never one a person named. That
+name shows in Paseo alone: `plans` and the other chats use the one
+Claude Code made up. When Paseo cannot open the chat, the queue opens a
+Remote Control chat, and the start's output says why.
 (decisions.md#session-names, decisions.md#chat-filed-by-origin,
-decisions.md#assistant-in-paseo)
+decisions.md#assistant-in-paseo, decisions.md#named-in-paseo)
 
 **A finished chat ends an hour after it goes quiet**, by `claude stop`,
 which keeps its conversation; never the open assistant chat, nor one

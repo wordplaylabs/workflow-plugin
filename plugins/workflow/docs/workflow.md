@@ -920,8 +920,11 @@ may not do". (decisions.md#chat-ends-after-an-hour)
 **A chat waits for the owner only while a question or a prompt is open
 in it**: `plans` says `waiting for input` from the prompt Claude Code
 reports standing, never from its reading of the last turn; a chat whose
-turn is over reads `idle` and is a finished chat, and one with no
-process `not running`. (decisions.md#waiting-is-an-open-prompt)
+turn is over reads `idle` and is a finished chat, or reads `busy` for as
+long as a command it started in the background runs, and until that
+command ends it is not a finished chat and the queue does not end it;
+and one with no process `not running`.
+(decisions.md#waiting-is-an-open-prompt, decisions.md#kept-warm)
 
 **A chat nobody watches never waits on a permission prompt.** An
 executor's or a planner's chat is started with Claude Code's

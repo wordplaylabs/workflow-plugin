@@ -87,6 +87,17 @@ describe("the cache-aware queue", () => {
         `${JSON.stringify({ type: "assistant", timestamp: "2026-10-27T13:59:00Z", message: { model: "claude-fable-5-1", usage: { input_tokens: 5 } } })}\n`,
       );
       expect(sessionUsage(file)).toMatchObject({ context: 5, model: "claude-fable-5-1" });
+      // Whether its last turn ended, by how the entry stopped (decisions.md#kept-warm).
+      const stopped = (stop_reason: string, after = "system") => {
+        const message = { stop_reason, usage: { input_tokens: 5 } };
+        const entries = [{ type: "assistant", message }, { type: after }];
+        writeFileSync(file, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""));
+        return sessionUsage(file);
+      };
+      expect(stopped("end_turn")).toMatchObject({ ended: true });
+      expect(stopped("tool_use")).not.toHaveProperty("ended");
+      // A prompt or a notice since: the next turn has begun, its first reply not written yet.
+      expect(stopped("end_turn", "user")).not.toHaveProperty("ended");
       expect(sessionUsage(join(dir, "none.jsonl"))).toBeNull();
       expect(transcriptOf({ sessionId: "s1", cwd: "/home/v/.claude/x" }, "/p")).toBe(
         "/p/-home-v--claude-x/s1.jsonl",

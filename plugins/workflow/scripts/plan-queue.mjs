@@ -2408,7 +2408,10 @@ const agentOfDeferral = (file) =>
 /**
  * **A session's context and its age, from its transcript**: the last
  * assistant turn's `usage` (input, cache reads and cache writes) and its
- * time; null when the file is missing or holds no such turn. Reads the last
+ * time; null when the file is missing or holds no such turn. `ended` is true
+ * when that entry closed its turn (`stop_reason` is `end_turn`) and no `user`
+ * entry follows it, which would have begun the next (Codex C1); absent when a
+ * turn goes on. Reads the last
  * 512 KB; an error entry Claude Code writes itself (model `<synthetic>`, its
  * usage all zero) is passed over.
  */
@@ -2416,14 +2419,16 @@ export function sessionUsage(transcriptPath) {
   const text = transcriptEnd(transcriptPath);
   if (text === null) return null;
   const lines = text.split("\n").reverse();
+  let begun = false;
   for (const line of lines) {
-    if (!line.includes('"usage"')) continue;
+    if (!line.includes('"usage"') && (begun || !line.includes('"user"'))) continue;
     let entry;
     try {
       entry = JSON.parse(line);
     } catch {
       continue; // The first line read may be cut.
     }
+    if (entry?.type === "user") begun = true;
     const u = entry?.type === "assistant" ? entry.message?.usage : null;
     if (!u || entry.message?.model === "<synthetic>") continue;
     const total =
@@ -2436,6 +2441,7 @@ export function sessionUsage(transcriptPath) {
       at: Date.parse(entry.timestamp) || 0,
       // Its prices, for the ceiling (decisions.md#reuse-check-cheap).
       ...(entry.message?.model ? { model: entry.message.model } : {}),
+      ...(entry.message?.stop_reason === "end_turn" && !begun ? { ended: true } : {}),
     };
   }
   return null;
@@ -3500,13 +3506,17 @@ export function mayReuse({
  * A row whose turn is over with no prompt open: `state` done, or `state`
  * blocked while `statusOf` reads it `idle`, Claude Code's reading of the last
  * turn's text and not a prompt on screen
- * (decisions.md#waiting-is-an-open-prompt).
+ * (decisions.md#waiting-is-an-open-prompt). A chat whose turn is over while a
+ * command it started in the background runs reads `busy`, its `state` `working`
+ * or `done`, and is not finished: ending it would end the command
+ * (decisions.md#kept-warm).
  */
 function finished(row) {
   // A question or a prompt standing is never finished, whatever `state` says
   // (decisions.md#plan-put-first, "A finished chat ends an hour after it goes
   // quiet").
   if (statusOf(row).startsWith("waiting for input")) return false;
+  if (statusOf(row) === "busy") return false;
   return row.state === "done" || (row.state === "blocked" && statusOf(row) === "idle");
 }
 
@@ -3538,9 +3548,11 @@ export function decideEnd({
     return {
       end: false,
       why:
-        row.state === "done"
-          ? "a question or a prompt is open in it"
-          : `its state is ${row.state || "unknown"}`,
+        row.state !== "done"
+          ? `its state is ${row.state || "unknown"}`
+          : statusOf(row) === "busy"
+            ? "it is busy"
+            : "a question or a prompt is open in it",
     };
   if (on) return { end: false, why: `it has ${on} under way` };
   // With no usage known, the timer fired an hour after the Stop that armed it.
@@ -3552,8 +3564,8 @@ export function decideEnd({
 /**
  * **A chat waiting in the middle of its work is kept warm**
  * (decisions.md#kept-warm), decided from facts alone when its keep-warm timer
- * fires: a background chat with a process, idle (no turn, question or prompt
- * open), an executor with a plan under way (`on`) or the open assistant chat
+ * fires: a background chat with a process, no question or prompt open and its
+ * turn over (listed `idle`, or `busy` with its last entry `ended`), an executor with a plan under way (`on`) or the open assistant chat
  * (`open`) while work is under way (`under`, as the queue check counts it),
  * whose last turn (`usage.at`) is at least `QUIET` old and under
  * the cache's hour, and whose
@@ -3574,7 +3586,11 @@ export function decideWarm({
 }) {
   if (!row || row.kind !== "background" || !row.pid)
     return { send: false, why: "it is not a background chat of the queue with a process" };
-  if (statusOf(row) !== "idle") return { send: false, why: `it is ${statusOf(row)}` };
+  const status = statusOf(row);
+  // Claude Code lists a chat busy while a command it started in the
+  // background runs, its turn over (decisions.md#kept-warm).
+  if (status !== "idle" && !(status === "busy" && usage?.ended))
+    return { send: false, why: `it is ${status}` };
   if (kind === "executor" && !on) return { send: false, why: "it has no build under way" };
   if (kind === "assistant" && !open)
     return { send: false, why: "it is not the open assistant chat" };
@@ -3601,7 +3617,9 @@ export function decideWarm({
  * since }` for a row with a process, idle (no turn, question or prompt open),
  * whose last turn (`usage.at`, `since`) is more than `WARM` old, the reading
  * `usageWords` prints; else `{ cold: false, why }`. A last turn that cannot
- * be read counts as warm, as the reuse rule keeps a chat with no usage.
+ * be read counts as warm, as the reuse rule keeps a chat with no usage. One
+ * whose turn is over while a command it started in the background runs reads
+ * `busy` and is left, since replacing it would end the command.
  *
  * The fresh chat is started first, and the old one stopped once the fresh one
  * is confirmed running. An old chat the queue did not start, opened in a

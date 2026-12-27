@@ -1684,6 +1684,19 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   turn would pay the write the message is there to save. Known
   limit: work that starts in the hour's last ten minutes, with no
   turn of the chat, finds the timer fired, and the chat goes cold.
+  Since 27 December (Javi) a chat counts as waiting when its last turn
+  has ended, read from its transcript (the last reply's `stop_reason` is
+  `end_turn`, and no prompt or notice came after it), whether Claude
+  Code lists it `idle` or `busy`: Claude Code 2.1.358 lists a chat
+  `busy` for as long as a command it started in the background runs, so
+  the first rule, `idle` alone, refused the chats the message was made
+  for, and in one project's week of 20 December none was sent while 13
+  pauses cost $20. In nine days of transcripts 910 turn ends of 910 read
+  `end_turn`. A `busy` chat whose last reply is a tool call is in a turn
+  and is sent nothing. A chat waiting so is still never ended or
+  replaced: that would end its run. So a `busy` chat is no finished chat
+  whatever its `state` says: after a turn taken during such a wait it
+  was seen to read `done`.
 - `cold-takes-fresh` **A message for an assistant chat that has gone
   cold opens a fresh chat in its place: the sender asks `plans start
   --agent assistant`, which names a warm chat and replaces a cold,

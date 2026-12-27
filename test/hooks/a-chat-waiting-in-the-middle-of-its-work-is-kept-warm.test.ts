@@ -24,7 +24,9 @@ describe("a chat waiting in the middle of its work is kept warm", () => {
   let dir: string;
   let projects: string;
   const id = (n: number) => `c7a${n}0000-0000-0000-0000-000000000000`;
-  const [building, finished, planner, busy, asking, assistant] = [1, 2, 3, 4, 5, 6].map(id);
+  const [building, finished, planner, busy, asking, assistant, waiting] = [1, 2, 3, 4, 5, 6, 7].map(
+    id,
+  );
   const row = (sessionId: string, pid: number, name: string, extra: object = {}) => ({
     sessionId,
     id: `bg-${pid}`,
@@ -47,6 +49,8 @@ describe("a chat waiting in the middle of its work is kept warm", () => {
         waitingFor: "input needed",
       }),
       row(assistant, 206, "Warm Assistant"),
+      // Its turn over and a background run going: what Claude Code lists.
+      row(waiting, 207, "Warm Executor 5", { state: "working", status: "busy" }),
     ].map((one) => ({ ...one, cwd: dir }));
   const env = () => ({
     CLAUDE_PROJECT_DIR: dir,
@@ -83,8 +87,8 @@ describe("a chat waiting in the middle of its work is kept warm", () => {
   const state = (sessionId: string) => JSON.parse(readFileSync(stateFile(sessionId), "utf8"));
   const message = (pid: number) =>
     `Recipient: uds:${join(socks, `${pid}.sock`)}\nText:\n${KEEP_WARM.join("\n")}`;
-  /** Its last turn `minutes` ago, on Opus 5.5. */
-  const lastTurn = (sessionId: string, minutes: number) => {
+  /** Its last turn `minutes` ago, on Opus 5.5, its last entry ended by `stop`. */
+  const lastTurn = (sessionId: string, minutes: number, stop = "") => {
     const folder = join(projects, dir.replace(/[^a-zA-Z0-9]/g, "-"));
     mkdirSync(folder, { recursive: true });
     writeFileSync(
@@ -95,6 +99,7 @@ describe("a chat waiting in the middle of its work is kept warm", () => {
         message: {
           id: "m1",
           model: "claude-opus-5-5",
+          ...(stop ? { stop_reason: stop } : {}),
           usage: { cache_read_input_tokens: 100_000, output_tokens: 10 },
         },
       })}\n`,
@@ -111,15 +116,19 @@ describe("a chat waiting in the middle of its work is kept warm", () => {
       [busy, "executor"],
       [asking, "executor"],
       [assistant, "assistant"],
+      [waiting, "executor"],
     ]) {
       writeFileSync(stateFile(sessionId), JSON.stringify({ agent, plans: [] }));
       lastTurn(sessionId, 55);
     }
+    lastTurn(busy, 55, "tool_use");
+    lastTurn(waiting, 55, "end_turn");
   };
 
   beforeAll(() => {
     mkdirSync(socks);
-    for (const pid of [201, 202, 203, 204, 205, 206]) writeFileSync(join(socks, `${pid}.sock`), "");
+    for (const pid of [201, 202, 203, 204, 205, 206, 207])
+      writeFileSync(join(socks, `${pid}.sock`), "");
     writeFileSync(
       join(stub, "claude"),
       `#!/usr/bin/env node
@@ -145,6 +154,7 @@ process.exit(0);
       ["a", building],
       ["b", busy],
       ["c", asking],
+      ["e", waiting],
     ])
       writeFileSync(
         join(dir, "plans", `${name}.md`),
@@ -153,7 +163,7 @@ process.exit(0);
   });
   beforeEach(clean);
   afterAll(() => {
-    for (const sessionId of [building, finished, planner, busy, asking, assistant])
+    for (const sessionId of [building, finished, planner, busy, asking, assistant, waiting])
       rmSync(stateFile(sessionId), { force: true });
     rmSync(dir, { recursive: true, force: true });
     rmSync(projects, { recursive: true, force: true });
@@ -187,7 +197,25 @@ process.exit(0);
     expect(sent()).toHaveLength(1);
   });
 
-  it("a planner, a busy chat and a chat with a question open are sent no keep-warm message", () => {
+  it("an executor whose turn is over while its background run goes on is sent the keep-warm message", () => {
+    queue(["stop"], { session_id: waiting, agent_type: "executor" });
+    expect(armed()).toEqual([expect.stringMatching(new RegExp(`^warm ${waiting} at \\d+$`))]);
+    fire(waiting);
+    expect(sent()).toEqual([message(207)]);
+    expect(state(waiting).warmed).toBe(1);
+    // It answered, and has been quiet fifty minutes again.
+    lastTurn(waiting, 10, "end_turn");
+    fire(waiting);
+    expect(sent()).toHaveLength(1);
+    lastTurn(waiting, 55, "end_turn");
+    fire(waiting);
+    expect(sent()).toEqual([message(207), message(207)]);
+    writeFileSync(stateFile(waiting), JSON.stringify({ agent: "executor", warmed: 20 }));
+    fire(waiting);
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("a planner, a chat in the middle of a turn and a chat with a question open are sent no keep-warm message", () => {
     for (const sessionId of [planner, busy, asking]) fire(sessionId);
     expect(sent()).toEqual([]);
     const now = Date.now();
@@ -205,6 +233,15 @@ process.exit(0);
         now,
       }),
     ).toEqual({ send: false, why: "it is busy" });
+    expect(
+      decideWarm({
+        row: { ...idle, state: "working", status: "busy" },
+        kind: "executor",
+        on: "plans/a.md",
+        usage: { ...quiet, ended: true },
+        now,
+      }),
+    ).toEqual({ send: true });
     expect(
       decideWarm({
         row: { ...idle, status: "waiting", waitingFor: "input needed" },
@@ -273,7 +310,7 @@ process.exit(0);
     // The fixture's building plans set aside.
     const aside = mkdtempSync(join(tmpdir(), "warm-aside-"));
     const brief = join(dir, "plans", "d.md");
-    for (const name of ["a", "b", "c"])
+    for (const name of ["a", "b", "c", "e"])
       renameSync(join(dir, "plans", `${name}.md`), join(aside, `${name}.md`));
     try {
       // Its stop still arms the timer; fired with nothing under way, it sends nothing.
@@ -297,7 +334,7 @@ process.exit(0);
       expect(sent()).toEqual([message(206), message(206)]);
     } finally {
       rmSync(brief, { force: true });
-      for (const name of ["a", "b", "c"])
+      for (const name of ["a", "b", "c", "e"])
         renameSync(join(aside, `${name}.md`), join(dir, "plans", `${name}.md`));
       rmSync(aside, { recursive: true, force: true });
     }

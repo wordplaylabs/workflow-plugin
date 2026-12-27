@@ -74,6 +74,15 @@ describe("a finished chat ends", () => {
     expect(decideEnd({ row: prompted, usage: used(70), now, immediate: true })).toEqual({
       end: true,
     });
+    // Its turn over and a command it started in the background still running,
+    // whichever state Claude Code gives it: ending it would end the command.
+    const running = { ...done, pid: 1, status: "busy" };
+    const kept = { end: false, why: "it is busy" };
+    expect(decideEnd({ row: running, usage: used(70), now })).toEqual(kept);
+    expect(decideEnd({ row: running, usage: used(70), now, force: true })).toEqual(kept);
+    expect(decideEnd({ row: running, usage: used(70), now, immediate: true })).toEqual({
+      end: true,
+    });
     expect(decideEnd({ row: { ...done, state: "working" }, now, force: true })).toEqual({
       end: false,
       why: "its state is working",

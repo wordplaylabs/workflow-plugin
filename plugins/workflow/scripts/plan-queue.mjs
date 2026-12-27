@@ -2990,7 +2990,7 @@ export function weeklyReview({
       // A trial whose last day has passed is news once (decisions.md#worth-by-trial).
       const trial = proj().trial;
       const ended = trial && trial.until < dayOf(now) ? trial.until : "";
-      review = nextReview(review, measureWeek(dirs(), { now }), now, { ended });
+      review = nextReview(review, measureWeek(dirs(), { now, small: smallOf }), now, { ended });
       writeJson(file, review);
       did.push("ran");
       // The record of every build, kept up to date by the same run.
@@ -3066,6 +3066,7 @@ function keepNumbers(dirs) {
     project: project.name,
     machine: name,
     trial: project.trial,
+    small: smallOf,
   });
   return keepPool({ file, dir });
 }
@@ -7269,21 +7270,41 @@ function areaOf(files, areas = []) {
 }
 
 /**
+ * Whether a plan, as `stateOf` reads it, is small, the mark that lets it into a
+ * group: a fix with `land: pull-request`, else a short plan
+ * (decisions.md#plans-built-together).
+ */
+export function isSmall({ lands, kind }, land) {
+  return land === "pull-request" ? lands?.kind === "fix" && !lands.now : kind === "Short plan";
+}
+
+/**
+ * Whether the plan of a build is small (`isSmall`), by its file in this
+ * checkout's `plans/`, for the reports that set plans built together beside
+ * small ones built alone (decisions.md#grouped-beside-small-alone): `name` is
+ * its file's name or path, and null says the file cannot be read.
+ */
+function smallOf(name) {
+  try {
+    const text = readFileSync(join(root, "plans", basename(name)), "utf8");
+    return isSmall(stateOf(text) || {}, proj().land);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The area plan `plan` may be grouped under, "" when it is built alone: it is
- * small (a fix with `land: pull-request`, else a short plan), ready, waits on no
- * plan, was neither put first nor taken out of a group, has no issue, and
- * changes no file on a `sensitive` path, by any name it gives, any file a name
- * stands for and any it may stand for (`planFiles`, of `repo`, the repository's
- * files). A plan that names no file of the repository has no area.
+ * small (`isSmall`), ready, waits on no plan, was neither put first nor taken
+ * out of a group, has no issue, and changes no file on a `sensitive` path, by
+ * any name it gives, any file a name stands for and any it may stand for
+ * (`planFiles`, of `repo`, the repository's files). A plan that names no file
+ * of the repository has no area.
  */
 export function groupArea(plan, { land, areas, sensitive = [], repo }) {
   if (!areas?.length || plan.state !== "ready" || plan.waitsOn) return "";
   if (plan.first || plan.issue || plan.takenOut) return "";
-  const small =
-    land === "pull-request"
-      ? plan.lands?.kind === "fix" && !plan.lands.now
-      : plan.kind === "Short plan";
-  if (!small) return "";
+  if (!isSmall(plan, land)) return "";
   const { names, files, maybe } = planFiles(plan.text, repo);
   const read = [...names, ...files, ...maybe];
   if (sensitive.some((glob) => read.some((file) => globToRegExp(glob).test(file)))) return "";
@@ -20142,7 +20163,7 @@ function tokensCommand(read) {
   // flags and its numbers are of one week.
   const kept = !days.since && !days.until && review?.since && !reviewDue(review, dailyNow());
   if (kept) Object.assign(days, { since: review.since, until: review.until });
-  const numbers = tokensOf(transcriptFolders(transcriptsDir()), days);
+  const numbers = tokensOf(transcriptFolders(transcriptsDir()), { ...days, small: smallOf });
   const told = {
     review,
     trial: proj().trial,
@@ -20901,7 +20922,9 @@ const COMMANDS = [
     options: DAYS,
     run: (read) => {
       const days = daysOf("times", read);
-      return days && timesWords(timesOf(transcriptFolders(transcriptsDir()), days)).join("\n");
+      if (!days) return days;
+      const measured = timesOf(transcriptFolders(transcriptsDir()), { ...days, small: smallOf });
+      return timesWords(measured).join("\n");
     },
   },
   // decisions.md#reviews-by-size

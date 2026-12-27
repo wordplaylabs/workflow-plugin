@@ -4401,21 +4401,24 @@ exec sh -c "$*"
       writeFileSync(`${path}.meta.json`, JSON.stringify(meta));
     }
   };
-  /** A chat of the same day that built plans/<plan>.md alone, in 50 minutes, for $0.80. */
-  const aloneLog = (folder: string, plan: string) =>
+  /**
+   * A chat of the same day that built plans/<plan>.md alone, from 12:00 to its
+   * push at `pushed`, its two turns each writing `write` tokens: $0.80 in all.
+   */
+  const aloneLog = (folder: string, plan: string, pushed = "12:50", write = 50_000) =>
     tokensLog(join(folder, `${plan}.jsonl`), [
       { type: "agent-setting", agentSetting: "workflow:executor" },
-      turnAt(`${plan}1`, "2026-12-01T12:00:00Z", { cache_creation_input_tokens: 50_000 }, [
+      turnAt(`${plan}1`, "2026-12-01T12:00:00Z", { cache_creation_input_tokens: write }, [
         use(`${plan}-line`, "Edit", {
           file_path: `/x/plans/${plan}.md`,
           new_string: `# A\n\n## Building, 1 December 2026, session ${plan}\n`,
         }),
       ]),
       resultAt("2026-12-01T12:00:01Z", `${plan}-line`, "ok"),
-      turnAt(`${plan}2`, "2026-12-01T12:50:00Z", { cache_creation_input_tokens: 50_000 }, [
+      turnAt(`${plan}2`, `2026-12-01T${pushed}:00Z`, { cache_creation_input_tokens: write }, [
         use(`${plan}-push`, "Bash", { command: "git push origin HEAD:test" }),
       ]),
-      resultAt("2026-12-01T12:50:00Z", `${plan}-push`, "ok"),
+      resultAt(`2026-12-01T${pushed}:00Z`, `${plan}-push`, "ok"),
     ]);
   const groupDay = { since: "2026-12-01", until: "2026-12-01" };
 
@@ -4452,8 +4455,8 @@ exec sh -c "$*"
     });
     const times = timesWords(timesOf([folder], groupDay));
     expect(times[2]).toBe("Built together: 1 plan, median share 60 minutes.");
-    const week = tokensOf([folder], groupDay);
-    expect([week.grouped.plans, week.alone.plans]).toEqual([1, 0]);
+    const week = tokensOf([folder], { ...groupDay, small: () => true });
+    expect([week.grouped.plans, week.aloneSmall.plans]).toEqual([1, 0]);
   });
 
   it("the plans of one group are one build in what chance explains", () => {
@@ -4524,21 +4527,113 @@ exec sh -c "$*"
     expect(builds["plans/d.md"]).not.toHaveProperty("group");
   });
 
-  it("grouped and alone are said side by side", () => {
-    const folder = temp("group-words-");
-    groupLog(folder, "g");
-    aloneLog(folder, "d");
-    aloneLog(folder, "e");
-    const times = timesWords(timesOf([folder], groupDay));
-    expect(times.slice(1, 4)).toEqual([
-      "For those 5, from the start of the build to its first push (a plan built together with others counts its equal share of their time): median 20 minutes, shortest 20, longest 50.",
-      "Built together: 3 plans, median share 20 minutes.",
-      "Built alone: 2 plans, median 50 minutes.",
-    ]);
-    const lines = tokensWords(tokensOf([folder], groupDay));
-    expect(lines[lines.findIndex((line) => line.startsWith("Per plan:")) + 1]).toBe(
-      "Average share of a plan built together: $0.64 (3 plans). Built alone: $0.80 (2 plans).",
+  /** The small plans built alone, each with the time of its push: 30, 40, 50 and 50 minutes, $0.80 each. */
+  const smallAlone = { d: "12:30", e: "12:40", f: "12:50", h: "12:50" };
+  /**
+   * A checkout whose queue built plans/a.md, b.md and c.md together on 1
+   * December, the plans of `small` alone, and k.md and l.md alone, which are not
+   * small: 110 minutes and $3.20 each. `pull` makes the project land by pull
+   * request, where the small plans are the fixes. `said` gives the lines of a
+   * command of its queue, run on 8 December.
+   */
+  const sidesOf = (name: string, small: Record<string, string>, pull = false) => {
+    const kinds = pull
+      ? {
+          small: "Plan only, 1 December 2026, for Javi.\nLands: fix.\n",
+          k: "Plan only, 1 December 2026, for Javi.\nLands: fix, now.\n",
+          l: "Short plan, 1 December 2026, for Javi.\nLands: topic big-one.\n",
+        }
+      : {
+          small: "Short plan, 1 December 2026, for Javi.\n",
+          k: "Plan only, 1 December 2026, for Javi.\nLands: fix.\n",
+          l: "Plan only, 1 December 2026, for Javi.\n",
+        };
+    const built = (header: string) =>
+      `# One\n\n${header}\n## Built, 1 December 2026\n\nPushed abc1234 to \`test\`.\n`;
+    const names = ["a", "b", "c", ...Object.keys(small)];
+    const one = pool(
+      name,
+      {
+        ...Object.fromEntries(names.map((plan) => [`${plan}.md`, built(kinds.small)])),
+        "k.md": built(kinds.k),
+        "l.md": built(kinds.l),
+      },
+      pull ? "land: pull-request\n" : "",
     );
+    const projects = temp("sides-projects-");
+    const folder = join(projects, one.dir.replace(/[^a-zA-Z0-9]/g, "-"));
+    groupLog(folder, "g");
+    for (const [plan, pushed] of Object.entries(small)) aloneLog(folder, plan, pushed);
+    for (const plan of ["k", "l"]) aloneLog(folder, plan, "13:50", 200_000);
+    const numbers = temp("sides-numbers-");
+    const said = (...args: string[]) =>
+      one
+        .queue(
+          args,
+          {},
+          {
+            WORKFLOW_PROJECTS: projects,
+            WORKFLOW_NUMBERS: numbers,
+            WORKFLOW_NOW: String(new Date(2026, 11, 8, 12).getTime()),
+          },
+        )
+        .split("\n");
+    const days = ["--since", "2026-12-01", "--until", "2026-12-01"];
+    const from = (lines: string[], start: string) => lines.filter((line) => line.startsWith(start));
+    return {
+      ...one,
+      numbers,
+      said,
+      times: () => said("times", ...days),
+      timesLine: () => from(said("times", ...days), "Built alone"),
+      tokensLine: () => from(said("tokens", ...days), "Average cost:"),
+    };
+  };
+
+  it("plans built together are set beside small plans built alone", () => {
+    for (const pull of [false, true]) {
+      const one = sidesOf(pull ? "SidesPull" : "SidesPush", smallAlone, pull);
+      expect(one.times().slice(1, 4)).toEqual([
+        "For those 9, from the start of the build to its first push (a plan built together with others counts its equal share of their time): median 40 minutes, shortest 20, longest 110.",
+        "Built together: 3 plans, median share 20 minutes.",
+        "Built alone, among short plans and fixes (the only kinds grouped): 4 plans, median 40 minutes.",
+      ]);
+      expect(one.tokensLine()).toEqual([
+        "Average cost: $0.64 a plan built together, an equal share of its group's cost (3 plans); $0.80 a short plan or fix alone (4 plans).",
+      ]);
+    }
+  });
+
+  it("too few small plans built alone give no figure", () => {
+    const { h: _, ...three } = smallAlone;
+    for (const [n, small] of [
+      [3, three],
+      [0, {}],
+    ] as const) {
+      const one = sidesOf(`SidesFew${n}`, small);
+      expect(one.timesLine()).toEqual([
+        `Built alone, among short plans and fixes (the only kinds grouped): ${n}, too few to compare.`,
+      ]);
+      expect(one.tokensLine()).toEqual([
+        `Average cost: $0.64 a plan built together, an equal share of its group's cost (3 plans); a short plan or fix alone, too few to compare (${n}).`,
+      ]);
+      one.said("cost", "--summary");
+      expect(one.said("numbers").filter((line) => line.includes(", alone: "))).toEqual([
+        `SidesFew${n}, alone: ${n} short plans and fixes, too few to compare.`,
+      ]);
+    }
+  });
+
+  it("a plan whose file is gone is of no size", () => {
+    const one = sidesOf("SidesGone", smallAlone);
+    const [before] = one.times();
+    rmSync(join(one.dir, "plans", "h.md"));
+    expect(one.times()[0]).toBe(before);
+    expect(one.timesLine()[0]).toContain("(the only kinds grouped): 3, too few to compare.");
+    expect(one.tokensLine()[0]).toContain("(3 plans); a short plan or fix alone, too few to");
+    // The plans built together are known by the log: their files are not asked.
+    for (const plan of ["a", "b", "c"]) rmSync(join(one.dir, "plans", `${plan}.md`));
+    expect(one.times()[2]).toBe("Built together: 3 plans, median share 20 minutes.");
   });
 
   it("a week with no group says nothing of groups", () => {
@@ -4552,48 +4647,79 @@ exec sh -c "$*"
     expect(said).not.toMatch(/built together|built alone|grouped|equal share/i);
   });
 
-  it("a project's week holds both kinds", () => {
-    const base = temp("group-pool-");
-    const folder = join(base, "projects", "here");
-    groupLog(folder, "g");
-    aloneLog(folder, "d");
-    aloneLog(folder, "e");
-    mkdirSync(join(base, ".claude"), { recursive: true });
-    const numbers = { ...poolWeek("2026-12-07").numbers, ...tokensOf([folder], groupDay) };
-    writeFileSync(
-      join(base, ".claude", "tokens.json"),
-      JSON.stringify({ reviews: [{ since: "2026-12-01", until: "2026-12-07", numbers }] }),
-    );
-    const file = poolFile({
-      root: base,
-      dirs: [folder],
-      now: poolNow,
-      project: "Alpha",
-      machine: "one",
-    });
+  it("a project's week holds the small plans built alone", () => {
+    const one = sidesOf("SidesWeek", smallAlone);
+    // The weekly review measures the dollars, and the file is written from it.
+    one.said("cost", "--summary");
+    const lines = one.said("numbers");
+    const mine = join(one.numbers, "mine", "sidesweek");
+    const file = JSON.parse(readFileSync(join(mine, readdirSync(mine)[0]), "utf8"));
     const [week] = file.weeks;
     expect(week.numbers.grouped).toEqual({ plans: 3, dollars: expect.closeTo(0.64, 6) });
-    expect(week.numbers.alone).toEqual({ plans: 2, dollars: expect.closeTo(0.8, 6) });
-    expect(week.times).toMatchObject({ grouped: 20, alone: 50 });
-    const lines = numbersOf([file]);
-    const own = lines.findIndex((line) => line.startsWith("Alpha (1 week): "));
+    expect(week.numbers.aloneSmall).toEqual({ plans: 4, dollars: expect.closeTo(0.8, 6) });
+    expect(week.times).toMatchObject({ grouped: 20, aloneSmall: 45 });
+    expect([...week.times.each.aloneSmall].sort()).toEqual([30, 40, 50, 50]);
+    expect(week.numbers).not.toHaveProperty("alone");
+    expect(week.times).not.toHaveProperty("alone");
+    const own = lines.findIndex((line) => line.startsWith("SidesWeek (1 week): "));
     expect(lines[own]).toContain(
       "to its first push (a plan built in a group counts its equal share of the group's time), and for ",
     );
     expect(lines.slice(own + 1, own + 3)).toEqual([
-      "Alpha, grouped: 3 plans built in groups, each counted at an equal share of its group's cost and time: $0.64 and a median of 20 minutes a plan.",
-      "Alpha, alone: 2 plans built one at a time: $0.80 and a median of 50 minutes a plan.",
+      "SidesWeek, grouped: 3 plans built in groups, each counted at an equal share of its group's cost and time: average $0.64 a plan, median 20 minutes.",
+      "SidesWeek, alone: 4 short plans and fixes built one at a time (the only kinds grouped): average $0.80 a plan, median 45 minutes.",
     ]);
-    // Weeks are added by each plan's minutes, not by the weeks' medians.
-    const minutes = (grouped: number[]) => ({
-      numbers: { grouped: { plans: grouped.length, dollars: 1 } },
-      times: { minutes: grouped, each: { grouped, alone: [] } },
-    });
-    expect(weeksAdded([minutes([2, 2, 100, 100]), minutes([10, 10])]).grouped).toEqual({
-      plans: 6,
-      minutes: 10,
-      dollars: 1,
-    });
+  });
+
+  /** A week of `poolFile`'s with the minutes of a group's plans, and of the side `key` built alone. */
+  const sidesWeek = (
+    until: string,
+    grouped: number[],
+    key = "aloneSmall",
+    alone: number[] = [],
+  ) => {
+    const week = poolWeek(until);
+    const side = (list: number[]) => ({ plans: list.length, dollars: list.length ? 1 : null });
+    return {
+      ...week,
+      numbers: { ...week.numbers, grouped: side(grouped), [key]: side(alone) },
+      times: { ...week.times, each: { grouped, [key]: alone } },
+    };
+  };
+  const aloneRow = (weeks: object[]) =>
+    numbersOf([poolFileOf("Alpha", "one", weeks)]).filter((l) => l.startsWith("Alpha, alone"));
+
+  it("a project's weeks are added by each plan's minutes, not by their medians", () => {
+    const weeks = [
+      sidesWeek("2026-12-07", [2, 2, 100, 100], "aloneSmall", [5, 5, 90]),
+      sidesWeek("2026-11-30", [10, 10], "aloneSmall", [20]),
+    ];
+    expect(weeksAdded(weeks).grouped).toEqual({ plans: 6, minutes: 10, dollars: 1 });
+    // Three in one week and one in the other: four over the weeks, enough to compare.
+    expect(aloneRow(weeks)).toEqual([
+      "Alpha, alone: 4 short plans and fixes built one at a time (the only kinds grouped): average $1.00 a plan, median 13 minutes.",
+    ]);
+    // Four pushed in a week that three of them did not start in: one's minutes are no median.
+    const late = sidesWeek("2026-12-07", [20], "aloneSmall", [30, 40, 50, 60]);
+    late.times.each.aloneSmall = [200];
+    expect(aloneRow([late])).toEqual([
+      "Alpha, alone: 4 short plans and fixes built one at a time (the only kinds grouped): average $1.00 a plan.",
+    ]);
+    expect(aloneRow(weeks.slice(1))).toEqual([
+      "Alpha, alone: 1 short plan or fix, too few to compare.",
+    ]);
+  });
+
+  it("an older week's plans built alone are not taken for small ones", () => {
+    const old = sidesWeek("2026-11-30", [10, 10], "alone", [200, 200, 200, 200, 200]);
+    expect(aloneRow([old])).toEqual(["Alpha, alone: 0 short plans and fixes, too few to compare."]);
+    // Its dollars kept before the change, its minutes measured after: neither is read.
+    const mixed = {
+      ...old,
+      times: { ...old.times, each: { grouped: [], aloneSmall: [200, 200] } },
+    };
+    const now = sidesWeek("2026-12-07", [20], "aloneSmall", [30, 40, 50, 60]);
+    expect(weeksAdded([mixed, now]).aloneSmall).toEqual({ plans: 4, minutes: 45, dollars: 1 });
   });
 
   /** The record of three plans of one group whose "Built" says `half` of the trial, with a lone build beside them. */

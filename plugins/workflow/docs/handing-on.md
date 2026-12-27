@@ -272,9 +272,10 @@ settings and instructions). Tell `<the owner>`, in three lines at most,
 what the week cost, a built plan's cost against the review before (the
 line beginning `Per plan`), and, in plain words, each flag the output's
 last line names as new. In a week when an executor built several plans
-together, the output has a further line, beginning `Average share of a
-plan built together`: the same three lines then also say what a plan
-built together cost and what a plan built alone cost. A new flag whose
+together, the output has a further line, beginning `Average cost:`: the
+same three lines then also say what a plan built together cost, and
+beside it what a small plan built alone cost or, in place of that second
+cost, that too few of them were built to compare. A new flag whose
 cause is a rule he decided to keep, written in the plugin's catalogue
 (`docs/decisions.md`), in this project's catalogue (the file or folder
 its project file's `catalogue` key names) or in a plan's "Decided" (such

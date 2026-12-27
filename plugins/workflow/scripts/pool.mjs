@@ -8,7 +8,16 @@ import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { dayOf, dayStart, daysBefore, dayWords, dollars, median, thousands } from "./chat-logs.mjs";
+import {
+  FEW_BUILDS,
+  dayOf,
+  dayStart,
+  daysBefore,
+  dayWords,
+  dollars,
+  median,
+  thousands,
+} from "./chat-logs.mjs";
 import { inputsOf, measure } from "./cost.mjs";
 import { SMALL, TRIAL_MOST, partName } from "./reviews.mjs";
 import { readJson, writeJson } from "./store.mjs";
@@ -86,8 +95,9 @@ const groupNumbers = (project, plans) =>
   );
 
 /**
- * A week's builds as `timesOf` gives them, made numbers: `grouped` and `alone`,
- * the median minutes of a group's plans and of the others, null with none, and
+ * A week's builds as `timesOf` gives them, made numbers: `grouped` and
+ * `aloneSmall`, the median minutes of a group's plans and of the small plans
+ * built alone (decisions.md#grouped-beside-small-alone), null with none, and
  * `each`, every plan's of the two, from which weeks are added.
  */
 function timesSaid({ builds }) {
@@ -96,14 +106,14 @@ function timesSaid({ builds }) {
   const minutes = (list) => list.map((one) => tenth(one.minutes));
   const each = {
     grouped: minutes(pushed.filter((one) => one.grouped)),
-    alone: minutes(pushed.filter((one) => !one.grouped)),
+    aloneSmall: minutes(pushed.filter((one) => !one.grouped && one.small)),
   };
   return {
     started: builds.length,
     pushed: pushed.length,
     minutes: minutes(pushed),
     grouped: median(each.grouped),
-    alone: median(each.alone),
+    aloneSmall: median(each.aloneSmall),
     each,
     shell: pushed.reduce((sum, one) => sum + one.shell, 0),
     total: pushed.reduce((sum, one) => sum + one.minutes * MINUTE, 0),
@@ -118,7 +128,8 @@ function timesSaid({ builds }) {
  * week is first sent and taken from `last`, the file last written, after;
  * `builds`, each entry of `.claude/builds.json` with no plan's path, the plans
  * of its group as numbers (`groupNumbers`); `trial`, the project file's
- * (`trialOf`'s), or null.
+ * (`trialOf`'s), or null. `small` says whether a build's plan is small, for
+ * `timesOf`; the dollars of the small plans are in the review's `numbers`.
  */
 export function poolFile({
   root,
@@ -128,6 +139,7 @@ export function poolFile({
   project,
   machine,
   trial = null,
+  small,
 }) {
   const reviews = readJson(join(root, ".claude", "tokens.json"))?.reviews;
   const kept = (Array.isArray(reviews) ? reviews : []).filter(
@@ -152,7 +164,7 @@ export function poolFile({
       until: one.until,
       numbers: one.numbers,
       flags: one.flags || [],
-      times: old?.times || timesSaid(timesOf(dirs, { since: one.since, until: one.until })),
+      times: old?.times || timesSaid(timesOf(dirs, { since: one.since, until: one.until, small })),
       chats: old?.chats || inputsOf(rows.filter((row) => row.start >= from && row.start < end)),
     };
   });
@@ -252,10 +264,12 @@ const sum = (list, f) => list.reduce((a, one) => a + (Number(f(one)) || 0), 0);
  * or one of too few builds, holds none); `commands` from its two sums; the
  * first turn and a chat's turns the median of the weeks' medians, by agent; a
  * build's minutes the median of them all; the wait on a shell command its
- * milliseconds over the builds'; `grouped` and `alone`, the plans built in a
- * group and the others (decisions.md#group-shared-equally), each `{ plans,
- * minutes, dollars }`, the dollars a plan's average and the minutes the median
- * of them all; `questions`, the
+ * milliseconds over the builds'; `grouped` and `aloneSmall`, the plans built in
+ * a group and the small ones built alone (decisions.md#group-shared-equally,
+ * decisions.md#grouped-beside-small-alone), each `{ plans, minutes, dollars }`,
+ * the dollars a plan's average and the minutes the median of them all, over the
+ * weeks that hold that side (one kept as `alone`, of every size, is no
+ * `aloneSmall`), null for under `FEW_BUILDS` minutes of `aloneSmall`; `questions`, the
  * questions put to the owner summed over the weeks that count them, and how
  * many `weeks` those are.
  */
@@ -288,12 +302,16 @@ export function weeksAdded(weeks) {
   const times = weeks.map((w) => w.times).filter(Boolean);
   const buildTime = sum(times, (t) => t.total);
   const side = (key) => {
-    const held = weeks.filter((w) => w.numbers?.[key]?.plans);
+    const held = weeks.filter((w) => w.numbers?.[key]);
     const plans = sum(held, (w) => w.numbers[key].plans);
     const spent = sum(held, (w) => w.numbers[key].plans * w.numbers[key].dollars);
+    const minutes = held.flatMap((w) => w.times?.each?.[key] ?? []);
+    // Plans are counted by their push and minutes by their start, so a week can
+    // hold fewer minutes than plans.
+    const few = key === "aloneSmall" && minutes.length < FEW_BUILDS;
     return {
       plans,
-      minutes: median(times.flatMap((t) => t.each?.[key] ?? [])),
+      minutes: few ? null : median(minutes),
       dollars: plans ? spent / plans : null,
     };
   };
@@ -308,7 +326,7 @@ export function weeksAdded(weeks) {
     minutes: median(times.flatMap((t) => (Array.isArray(t.minutes) ? t.minutes : []))),
     shell: buildTime ? sum(times, (t) => t.shell) / buildTime : null,
     grouped: side("grouped"),
-    alone: side("alone"),
+    aloneSmall: side("aloneSmall"),
     turns: {
       executor: median(weeks.map((w) => w.chats?.executor?.turns)),
       planner: median(weeks.map((w) => w.chats?.planner?.turns)),
@@ -530,19 +548,22 @@ function projectWords(one, owner) {
 }
 
 /**
- * A project's two rows, its plans built in a group and those built alone; none
- * for a project whose weeks hold no group.
+ * A project's two rows, its plans built in a group and the small ones built
+ * alone (decisions.md#grouped-beside-small-alone); none for a project whose
+ * weeks hold no group.
  */
-function sidesWords({ name, numbers: { grouped, alone } }) {
+function sidesWords({ name, numbers: { grouped, aloneSmall } }) {
   if (!grouped.plans) return [];
   const each = ({ dollars: cost, minutes }) =>
-    `$${cost.toFixed(2)}${minutes === null ? "" : ` and a median of ${Math.round(minutes)} minutes`} a plan.`;
-  const rows = [
+    `average $${cost.toFixed(2)} a plan${minutes === null ? "" : `, median ${Math.round(minutes)} minutes`}.`;
+  const n = aloneSmall.plans;
+  const small = `${name}, alone: ${n} ${n === 1 ? "short plan or fix" : "short plans and fixes"}`;
+  return [
     `${name}, grouped: ${plansOf(grouped.plans, "built in groups")}, each counted at an equal share of its group's cost and time: ${each(grouped)}`,
+    n < FEW_BUILDS
+      ? `${small}, too few to compare.`
+      : `${small} built one at a time (the only kinds grouped): ${each(aloneSmall)}`,
   ];
-  if (alone.plans)
-    rows.push(`${name}, alone: ${plansOf(alone.plans, "built one at a time")}: ${each(alone)}`);
-  return rows;
 }
 
 /** The chats' line: each project's median turns a chat, by agent. */

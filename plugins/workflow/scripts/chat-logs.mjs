@@ -52,6 +52,14 @@ export function dayYear(day) {
   return `${date} ${MONTHS[month - 1]} ${year}`;
 }
 
+/**
+ * A week of fewer built plans than this has its cost to build a plan compared
+ * with no other week's and its long results not measured, and fewer small plans
+ * built alone than this are not set beside those built together
+ * (decisions.md#grouped-beside-small-alone).
+ */
+export const FEW_BUILDS = 4;
+
 /** The median of the numbers in a list, nulls left out, the mean of the two middle ones for an even count; `none` for no number. */
 export function median(list, none = null) {
   const sorted = list.filter((n) => typeof n === "number").sort((a, b) => a - b);

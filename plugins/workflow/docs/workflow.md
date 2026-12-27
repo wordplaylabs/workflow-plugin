@@ -1121,11 +1121,14 @@ or still fails the checks after two fixes of its own, is taken out and
 built alone later, and the rest go on. The reports on what builds take
 and cost (`plans times`, `plans tokens`, `plans worth`, `plans numbers`)
 divide all of a group's minutes and dollars, those of a plan taken out
-included, equally among the plans it pushed. A group's steps are in
-`docs/group.md`.
+included, equally among the plans it pushed. All but `plans worth` set
+a plan built together beside the small plans built alone, whose own
+figure is left out when there are fewer than four of them. A group's
+steps are in `docs/group.md`.
 (decisions.md#plans-built-together,
 decisions.md#group-loses-its-failing-plan,
 decisions.md#group-is-one-build, decisions.md#group-shared-equally,
+decisions.md#grouped-beside-small-alone,
 decisions.md#plan-files-are-real)
 
 **The executor works in one thread**: a subagent only for the reviews, a

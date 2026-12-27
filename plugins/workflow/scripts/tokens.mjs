@@ -5,6 +5,7 @@
 // in the background with no model call. Read-only.
 
 import {
+  FEW_BUILDS,
   contextOf,
   dayOf,
   dayStart,
@@ -38,11 +39,6 @@ const HOUR = 3_600_000;
  * saved read a plan or a plugin's doc.
  */
 const LONG = 20_000;
-/**
- * A week of fewer built plans than this does not measure the long results (two
- * would flag it), nor is its cost to build a plan compared with another week's.
- */
-const FEW_BUILDS = 4;
 /**
  * A plan's path, and the path of a doc of an installed plugin (in the plugin
  * cache, or written with the variable that names its folder): what an
@@ -800,18 +796,22 @@ export function subKind(meta) {
  * included, in the transcripts of `dirs` (`*.jsonl`, and each session's
  * `<id>/subagents/agent-*.jsonl`, a subagent counted with the agent that
  * started it): `{ since, until, transcripts, total, kinds, agents, pushed,
- * pushes, planned, build, buildSpread, grouped, alone, plan, signals, counts,
+ * pushes, planned, build, buildSpread, grouped, aloneSmall, plan, signals, counts,
  * pauses, compactions, warm }`, `pushed` the plans first pushed in the week and
  * `pushes` their builds, a group's one, `build` the average of the plans' whole
  * builds (`buildsOf`) and `buildSpread` the builds' sample standard deviation,
- * `grouped` and `alone` the builds of a group's plans and
- * the others, each `{ plans, dollars }`, a plan's average, null with no plan,
- * `signals` each
+ * `grouped` and `aloneSmall` the builds of a group's plans and those of the
+ * small plans built alone, by what `small` says of a plan's path (true, false,
+ * or null for a size not known; decisions.md#grouped-beside-small-alone), each
+ * `{ plans, dollars }`, a plan's average, null with no plan, `signals` each
  * signal's number but the last, which needs the review before (`signalsOf`);
  * the last three by agent, each `{ n, cost }` (`priced`'s). `since` is seven days
  * before `now`'s day by default, `until` the day before it.
  */
-export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}) {
+export function tokensOf(
+  dirs,
+  { since = "", until = "", now = Date.now(), small = () => null } = {},
+) {
   since ||= daysBefore(now, 7);
   until ||= since > daysBefore(now, 1) ? since : daysBefore(now, 1);
   const from = dayStart(since);
@@ -869,7 +869,9 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
     const first = at < one.at ? { at, grouped } : one;
     byPlan.set(plan, { at: first.at, grouped: first.grouped, cost: one.cost + cost });
   }
-  const builds = [...byPlan].filter(([, one]) => inWeek(one.at));
+  const builds = [...byPlan]
+    .filter(([, one]) => inWeek(one.at))
+    .map(([plan, one]) => [plan, { ...one, small: small(plan) }]);
   const pushed = new Set(builds.map(([plan]) => plan));
   const costs = builds.map(([, one]) => one.cost);
   const build = costs.length ? sum(costs, (c) => c) / costs.length : 0;
@@ -945,7 +947,7 @@ export function tokensOf(dirs, { since = "", until = "", now = Date.now() } = {}
     build,
     buildSpread,
     grouped: sideOf(builds.filter(([, one]) => one.grouped)),
-    alone: sideOf(builds.filter(([, one]) => !one.grouped)),
+    aloneSmall: sideOf(builds.filter(([, one]) => !one.grouped && one.small)),
     plan: planned.size ? agents.planner / planned.size : 0,
     signals,
     // The two sums the `commands` signal is divided from, and the questions put
@@ -1144,14 +1146,18 @@ export function tokensWords(
 }
 
 /**
- * What a plan built in a group cost beside one built alone
- * (decisions.md#group-shared-equally); no line for a week with no group.
+ * What a plan built in a group cost beside a small one built alone
+ * (decisions.md#group-shared-equally, decisions.md#grouped-beside-small-alone);
+ * no line for a week with no group.
  */
-function togetherLine({ grouped, alone }) {
+function togetherLine({ grouped, aloneSmall }) {
   if (!grouped?.plans) return [];
-  const side = ({ plans: n, dollars: each }) => `$${each.toFixed(2)} (${plans(n)})`;
+  const alone =
+    aloneSmall.plans < FEW_BUILDS
+      ? `a short plan or fix alone, too few to compare (${aloneSmall.plans})`
+      : `$${aloneSmall.dollars.toFixed(2)} a short plan or fix alone (${plans(aloneSmall.plans)})`;
   return [
-    `Average share of a plan built together: ${side(grouped)}.${alone.plans ? ` Built alone: ${side(alone)}.` : ""}`,
+    `Average cost: $${grouped.dollars.toFixed(2)} a plan built together, an equal share of its group's cost (${plans(grouped.plans)}); ${alone}.`,
   ];
 }
 

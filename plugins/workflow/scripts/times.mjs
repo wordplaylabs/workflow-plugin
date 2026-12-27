@@ -5,6 +5,7 @@
 // is one command. Read-only.
 
 import {
+  FEW_BUILDS,
   dayOf,
   dayStart,
   daysBefore,
@@ -125,10 +126,14 @@ function covered(spans) {
 /**
  * The builds started from `since` to `until`, both `yyyy-mm-dd` and both days
  * included, in the transcripts (`*.jsonl`) of `dirs`: `{ since, until,
- * builds }`, oldest first. `since` is seven days before `now` by default,
- * `until` the day of `now`.
+ * builds }`, oldest first, each build with `small`, what the option of that name
+ * says of its plan: true, false, or null for a size not known. `since` is seven
+ * days before `now` by default, `until` the day of `now`.
  */
-export function timesOf(dirs, { since = "", until = "", now = Date.now() } = {}) {
+export function timesOf(
+  dirs,
+  { since = "", until = "", now = Date.now(), small = () => null } = {},
+) {
   // Seven days with today: six before it.
   since ||= daysBefore(now, 6);
   until ||= dayOf(now);
@@ -137,7 +142,8 @@ export function timesOf(dirs, { since = "", until = "", now = Date.now() } = {})
   const end = dayStart(daysBefore(dayStart(until), -1));
   const builds = [];
   for (const path of dirs.flatMap((dir) => logsIn(dir, from)))
-    for (const one of buildsIn(path)) if (one.start >= from && one.start < end) builds.push(one);
+    for (const one of buildsIn(path))
+      if (one.start >= from && one.start < end) builds.push({ ...one, small: small(one.plan) });
   builds.sort((a, b) => a.start - b.start);
   return { since, until, builds };
 }
@@ -152,7 +158,11 @@ function lowerMiddle(list) {
   return Math.round(sorted[Math.floor((sorted.length - 1) / 2)]);
 }
 
-/** `plans times`' lines for what `timesOf` gave. */
+/**
+ * `plans times`' lines for what `timesOf` gave: in a week with a group, its
+ * plans beside the small ones built alone
+ * (decisions.md#grouped-beside-small-alone).
+ */
 export function timesWords({ since, until, builds }) {
   const span = `from ${dayWords(dayStart(since))} to ${dayWords(dayStart(until))}, both days included`;
   if (!builds.length) return [`No plan's build started ${span}, in this project's sessions.`];
@@ -166,17 +176,19 @@ export function timesWords({ since, until, builds }) {
   const n = pushed.length;
   const minutes = pushed.map((one) => one.minutes);
   const grouped = pushed.filter((one) => one.grouped);
-  const alone = pushed.filter((one) => !one.grouped);
+  const aloneSmall = pushed.filter((one) => !one.grouped && one.small);
   const shared = grouped.length
     ? " (a plan built together with others counts its equal share of their time)"
     : "";
   lines.push(
     `For those ${n}, from the start of the build to its first push${shared}: median ${lowerMiddle(minutes)} minutes, shortest ${Math.round(Math.min(...minutes))}, longest ${Math.round(Math.max(...minutes))}.`,
   );
-  const plans = (list) => `${list.length} plan${list.length === 1 ? "" : "s"}, median`;
   const middle = (list) => `${lowerMiddle(list.map((one) => one.minutes))} minutes.`;
-  if (grouped.length) lines.push(`Built together: ${plans(grouped)} share ${middle(grouped)}`);
-  if (grouped.length && alone.length) lines.push(`Built alone: ${plans(alone)} ${middle(alone)}`);
+  if (grouped.length)
+    lines.push(
+      `Built together: ${grouped.length} plan${grouped.length === 1 ? "" : "s"}, median share ${middle(grouped)}`,
+      `Built alone, among short plans and fixes (the only kinds grouped): ${aloneSmall.length}${aloneSmall.length < FEW_BUILDS ? ", too few to compare." : ` plans, median ${middle(aloneSmall)}`}`,
+    );
   const total = pushed.reduce((sum, one) => sum + one.minutes * MINUTE, 0);
   const shell = total
     ? Math.round((100 * pushed.reduce((sum, one) => sum + one.shell, 0)) / total)

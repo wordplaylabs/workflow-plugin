@@ -2304,6 +2304,21 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   second plan is of a group only when the chat was told to build the
   plans together, by the queue's words: of 1,414 Building lines in one
   machine's logs, 50 followed a plan put down unpushed, none in a group.
+- `grouped-beside-small-alone` **Plans built together are set beside the
+  small plans built alone, small by the mark that lets a plan into a
+  group, and under four of those a report gives no figure.** (per
+  Datadog's docs, 27 December) Taken by the assistant, by the option a
+  build's result review recommended. Only small plans are grouped, so
+  beside all plans built alone part of the gap is size. The changed
+  lines cannot match them: a grouped plan's `Reviews:` line counts its
+  group's whole diff.
+  Datadog's experiment analysis counts only the subjects that could have
+  had either experience
+  (https://docs.datadoghq.com/experiments/holdouts/). Four is the fewest
+  builds `plans tokens` compares between weeks. Known limit: a small
+  plan is built alone mostly for a sensitive path or for no area, and a
+  sensitive build runs every review, so part of the gap left is the
+  reviews.
 - `plan-files-are-real` **A plan's files are the names it gives that the
   repository's index has, at that path or as the one file ending so, and
   a new file named whole, its first folder one the repository has; any

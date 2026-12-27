@@ -1104,10 +1104,15 @@ decisions.md#owners-day, decisions.md#fixes-side-by-side)
 
 **Small plans of one area are built together.** A project turns this on
 by naming its areas, path globs under the project file's `areas`; a plan
-is of the first area that holds every code file it changes. In a project
-with `land: pull-request` a small plan is a fix (`Lands: fix.`); in any
-other it is a short plan. One put first, with an `Issue` line, or
-changing a file on a `sensitive` path is built alone. An executor given
+is of the first area that holds every code file it changes. Those files
+are read from the names in its "The change" and "Building it" sections.
+A name counts when the repository has a file at that path, or only one
+file whose path ends with it, or when it is the whole path of a new file
+whose first folder the repository has; any other is left out. A plan
+with no name that counts is built alone. In a project with
+`land: pull-request` a small plan is a fix (`Lands: fix.`); in any other
+it is a short plan. One put first, with an `Issue` line, or changing a
+file on a `sensitive` path is built alone. An executor given
 a small plan is given the free small plans of its area with it, oldest
 first, as a group of four at most; no plan waits for a group to fill.
 The group is one branch, one commit a plan and one push, and its checks,
@@ -1120,7 +1125,8 @@ included, equally among the plans it pushed. A group's steps are in
 `docs/group.md`.
 (decisions.md#plans-built-together,
 decisions.md#group-loses-its-failing-plan,
-decisions.md#group-is-one-build, decisions.md#group-shared-equally)
+decisions.md#group-is-one-build, decisions.md#group-shared-equally,
+decisions.md#plan-files-are-real)
 
 **The executor works in one thread**: a subagent only for the reviews, a
 sweep that would flood its context, a failure unexplained after two

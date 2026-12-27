@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { sharedCode } from "../../plugins/workflow/scripts/plan-queue.mjs";
+import { sharedCode as shared } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import "./helpers";
 
 describe("sharedCode", () => {
+  // The files the plans below name, the repository's.
+  const docs = ["docs/labs.md", "notes/x.MDX", "a/b.markdown", "a/b.TXT", "a/c.rst", "a/d.adoc"];
+  const REPO = ["src/w.js", "src/x.js", "src/y.js", "src/z.js", ...docs];
+  type Plan = { path: string; text: string; state: string };
+  const sharedCode = (plan: Plan, plans: Plan[]) => shared(plan, plans, { repo: REPO });
   const plan = (title: string, body: string, head = "") =>
     `# ${title}\n\nPlan only, 1 December 2026, for Javi.${head}\n\n## The change, part by part\n\n${body}\n`;
   const at = (path: string, text: string, state = "ready") => ({ path, text, state });
@@ -64,7 +69,6 @@ describe("sharedCode", () => {
   });
 
   it("names none that shares only prose, whatever the ending's case", () => {
-    const docs = ["docs/labs.md", "notes/x.MDX", "a/b.markdown", "a/b.TXT", "a/c.rst", "a/d.adoc"];
     const prose = at("plans/a.md", plan("A", `Change ${docs.join(", ")} and src/z.js.`));
     const mine = at("plans/c.md", plan("C", `Change ${docs.join(", ")} and src/w.js.`));
     expect(sharedCode(mine, [prose, mine])).toEqual([]);
@@ -74,5 +78,19 @@ describe("sharedCode", () => {
     expect(sharedCode(withDoc, [both, withDoc])).toEqual([
       { path: "plans/a.md", files: ["src/x.js"] },
     ]);
+  });
+
+  it("two plans that name one file differently are told of each other", () => {
+    const whole = at("plans/a.md", plan("A", "Change src/x.js."));
+    const last = at("plans/c.md", plan("C", "Change `x.js`."));
+    expect(sharedCode(whole, [whole, last])).toEqual([{ path: "plans/c.md", files: ["src/x.js"] }]);
+    expect(sharedCode(last, [whole, last])).toEqual([{ path: "plans/a.md", files: ["src/x.js"] }]);
+  });
+
+  it("a name that is no file makes no note", () => {
+    const one = at("plans/a.md", plan("A", "Change page/route.get and `page/route.get`."));
+    const two = at("plans/c.md", plan("C", "Change page/route.get and `page/route.get`."));
+    expect(sharedCode(one, [one, two])).toEqual([]);
+    expect(sharedCode(two, [one, two])).toEqual([]);
   });
 });

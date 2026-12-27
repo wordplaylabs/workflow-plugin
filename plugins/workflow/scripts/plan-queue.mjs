@@ -7064,16 +7064,88 @@ function topicOf(plan) {
   return lands?.name || basename(plan.path, ".md");
 }
 
-/** The files a plan changes: those named under "The change, part by part" (a short plan's "The change") and "Building it", else in its text but a `## For ` section. */
-function changedFiles(text = "") {
+/** The files the checkout's git index holds, read once per process; none when git gives none. */
+let repoRead = null;
+function repoFiles() {
+  try {
+    // A large project's list is past Node's one megabyte.
+    repoRead ??= git(["ls-files", "-z"], { timeout: 10_000, maxBuffer: 1 << 28 })
+      .split("\0")
+      .filter(Boolean);
+  } catch {
+    repoRead = [];
+  }
+  return repoRead;
+}
+
+/** A list of files by path, by last part and by the folders that hold one, built once per list. */
+const repoIndexes = new WeakMap();
+function repoIndex(repo) {
+  let index = repoIndexes.get(repo);
+  if (index) return index;
+  index = { paths: new Set(repo), byLast: new Map(), folders: new Set() };
+  // Once each: a merge left unsettled lists a file once for each side.
+  for (const file of index.paths) {
+    const last = basename(file);
+    if (index.byLast.has(last)) index.byLast.get(last).push(file);
+    else index.byLast.set(last, [file]);
+    for (let at = file.lastIndexOf("/"); at > 0; at = file.lastIndexOf("/", at - 1))
+      index.folders.add(file.slice(0, at));
+  }
+  repoIndexes.set(repo, index);
+  return index;
+}
+
+/**
+ * **The files a plan names** (decisions.md#plan-files-are-real), of `repo`, the
+ * repository's: `names`, what stands for a file under "The change, part by
+ * part" (a short plan's "The change") and "Building it", else in its text but a
+ * `## For ` section; `files`, those the names stand for, each the file at that
+ * path, the one file whose path ends so, or a new file named by its whole path,
+ * its first folder one the repository has; and `maybe`, the files a name several end with
+ * may mean, none of them named otherwise.
+ */
+function planFiles(text = "", repo = repoFiles()) {
   const parts = [/^## The change(?:, part by part)?$/m, /^## Building it/m]
     .map((heading) => sectionAfter(text, heading))
     .join("\n");
-  const text2 = parts.trim() ? parts : text.replace(/^## For [\s\S]*?(?=^## |(?![\s\S]))/gm, "");
-  // A file at the repository's root, named in backticks (`package.json`).
-  const root = [...text2.matchAll(/`([\w-][\w.-]*\.\w+)`/g)].map((m) => m[1]);
-  return [...new Set([...pathsIn(text2), ...root])];
+  const from = parts.trim() ? parts : text.replace(/^## For [\s\S]*?(?=^## |(?![\s\S]))/gm, "");
+  const { paths, byLast, folders } = repoIndex(repo);
+  const quoted = [...from.matchAll(/`(?:\.\/)*([^`\n]+)`/g)].map((m) => m[1]);
+  const names = [
+    ...new Set([
+      ...pathsIn(from),
+      // A name with no folder (`package.json`), a path whatever its first
+      // character or ending (`.github/workflows/checks.yml`), and any other
+      // file at that very path (`Makefile`).
+      ...quoted.filter(
+        (name) =>
+          /^[\w-][\w.-]*\.\w+$/.test(name) ||
+          (!name.startsWith("plans/") &&
+            (/^[\w.@/()[\]+$~-]*\/[\w.@/()[\]+$~-]*$/.test(name) || paths.has(name))),
+      ),
+    ]),
+  ];
+  const files = new Set();
+  const several = [];
+  const added = [];
+  for (const name of names) {
+    if (paths.has(name)) {
+      files.add(name);
+      continue;
+    }
+    const ending = (byLast.get(basename(name)) || []).filter((file) => file.endsWith(`/${name}`));
+    if (ending.length === 1) files.add(ending[0]);
+    else if (ending.length) several.push(ending);
+    else if (/\.[a-z\d]+$/i.test(name) && !folders.has(name) && folders.has(name.split("/")[0]))
+      added.push(name);
+  }
+  const maybe = several.filter((ending) => !ending.some((file) => files.has(file))).flat();
+  return { names, files: [...new Set([...files, ...added])], maybe: [...new Set(maybe)] };
 }
+
+/** The files of `repo` a plan changes, as `planFiles` reads them. */
+const changedFiles = (text, repo) => planFiles(text, repo).files;
 
 /** A prose file, by its name's ending whatever its case: a doc, never code. */
 const PROSE = /\.(md|mdx|markdown|txt|rst|adoc)$/i;
@@ -7084,11 +7156,12 @@ const PROSE = /\.(md|mdx|markdown|txt|rst|adoc)$/i;
  * not built (ready, planned, handed or building), that neither rests on the
  * other, that lands on another topic, and that
  * changes a file `plan` changes that is not prose; `files` the shared files
- * that are not prose. The queue holds neither for it: the author reads the
+ * that are not prose, by their whole paths (`planFiles`, of `repo`, the
+ * repository's files). The queue holds neither for it: the author reads the
  * other and names it as a plan rested on when the two conflict.
  */
-export function sharedCode(plan, plans) {
-  const mine = changedFiles(plan.text).filter((file) => !PROSE.test(file));
+export function sharedCode(plan, plans, { repo } = {}) {
+  const mine = changedFiles(plan.text, repo).filter((file) => !PROSE.test(file));
   if (!mine.length) return [];
   const topic = topicOf(plan);
   const rests = restsOn(plan);
@@ -7100,7 +7173,7 @@ export function sharedCode(plan, plans) {
     if (plan.twin?.path === other.path || other.twin?.path === plan.path) return [];
     if (rests.includes(other.path) || restsOn(other).includes(plan.path)) return [];
     if (topicOf(other) === topic) return [];
-    const files = changedFiles(other.text).filter((file) => mine.includes(file));
+    const files = changedFiles(other.text, repo).filter((file) => mine.includes(file));
     return files.length ? [{ path: other.path, files }] : [];
   });
 }
@@ -7199,9 +7272,11 @@ function areaOf(files, areas = []) {
  * The area plan `plan` may be grouped under, "" when it is built alone: it is
  * small (a fix with `land: pull-request`, else a short plan), ready, waits on no
  * plan, was neither put first nor taken out of a group, has no issue, and
- * changes no file on a `sensitive` path.
+ * changes no file on a `sensitive` path, by any name it gives, any file a name
+ * stands for and any it may stand for (`planFiles`, of `repo`, the repository's
+ * files). A plan that names no file of the repository has no area.
  */
-function groupArea(plan, { land, areas, sensitive = [] }) {
+export function groupArea(plan, { land, areas, sensitive = [], repo }) {
   if (!areas?.length || plan.state !== "ready" || plan.waitsOn) return "";
   if (plan.first || plan.issue || plan.takenOut) return "";
   const small =
@@ -7209,8 +7284,9 @@ function groupArea(plan, { land, areas, sensitive = [] }) {
       ? plan.lands?.kind === "fix" && !plan.lands.now
       : plan.kind === "Short plan";
   if (!small) return "";
-  const files = changedFiles(plan.text);
-  if (sensitive.some((glob) => files.some((file) => globToRegExp(glob).test(file)))) return "";
+  const { names, files, maybe } = planFiles(plan.text, repo);
+  const read = [...names, ...files, ...maybe];
+  if (sensitive.some((glob) => read.some((file) => globToRegExp(glob).test(file)))) return "";
   return areaOf(files, areas);
 }
 
@@ -7222,7 +7298,7 @@ function groupArea(plan, { land, areas, sensitive = [] }) {
  * handed over is resumed with every other whose hand-over names its worktree and
  * its branch, or, with the branch unread as in the middle of a rebase, that its
  * own names as of its group, whatever the project's areas say now. `project` gives `areas`,
- * `land` and `sensitive`.
+ * `land` and `sensitive`, and a test's `repo`, the repository's files.
  */
 export function groupFor(plan, plans, project) {
   const others = plans.filter((one) => one.path !== plan.path && !one.waitsOn);
@@ -12106,14 +12182,7 @@ function noteShared(input, sessionId) {
   if (!plan || !["ready", "planned"].includes(plan.state)) return;
   const state = readState(sessionId);
   const beside = state.beside || [];
-  // A name in backticks with no folder is a file only when the root holds it
-  // (`package.json`), never a property such as `input.tool_input`.
-  const fresh = sharedCode(plan, plans)
-    .map((one) => ({
-      ...one,
-      files: one.files.filter((file) => file.includes("/") || existsSync(join(root, file))),
-    }))
-    .filter((one) => one.files.length && !beside.includes(`${path} ${one.path}`));
+  const fresh = sharedCode(plan, plans).filter((one) => !beside.includes(`${path} ${one.path}`));
   if (!fresh.length) return;
   writeJson(files.state(sessionId), {
     ...state,

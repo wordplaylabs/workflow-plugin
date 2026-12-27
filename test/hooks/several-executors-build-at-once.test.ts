@@ -52,6 +52,7 @@ import {
   endedEdit,
   today,
   nextName,
+  pathsIn,
   tokensMessage,
 } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import { here, temp, g, stateFile, fakeClaude } from "./helpers";
@@ -74,6 +75,11 @@ describe("several executors build at once", () => {
       `---\nname: ${name}\nbranch: test\n${front}---\n`,
     );
     writeFileSync(join(dir, ".gitignore"), "plans/\n.claude/worktrees/\n");
+    // The files its plans name, the repository's.
+    for (const file of pathsIn(Object.values(plans).join("\n"))) {
+      mkdirSync(join(dir, dirname(file)), { recursive: true });
+      writeFileSync(join(dir, file), "");
+    }
     g(dir, "add", ".");
     g(dir, "commit", "-q", "-m", "one");
     g(dir, "update-ref", "refs/remotes/origin/test", "HEAD");
@@ -335,12 +341,13 @@ describe("several executors build at once", () => {
       expect(
         wrote(ids.planner, "planner", "plans/d.md", plan("D", "Change docs/labs.md.")),
       ).toBeNull();
-      // A name in backticks that is no file at the root is no shared code
+      // A name in backticks that is no file of the repository is no shared code
       // (/code-review); one that is, is.
-      const g = plan("G", "Change `input.tool_input` and `package.json`.");
-      expect(wrote(ids.planner, "planner", "plans/g.md", g)).toBeNull();
+      const named = plan("G", "Change `input.tool_input` and `package.json`.");
+      expect(wrote(ids.planner, "planner", "plans/g.md", named)).toBeNull();
       writeFileSync(join(one.dir, "package.json"), "{}\n");
-      expect(wrote(ids.planner, "planner", "plans/h.md", g.replace("# G", "# H"))).toEqual({
+      g(one.dir, "add", "package.json");
+      expect(wrote(ids.planner, "planner", "plans/h.md", named.replace("# G", "# H"))).toEqual({
         hookEventName: "PostToolUse",
         additionalContext: note("plans/h.md", "plans/g.md", "package.json"),
       });

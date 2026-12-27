@@ -2304,6 +2304,20 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   second plan is of a group only when the chat was told to build the
   plans together, by the queue's words: of 1,414 Building lines in one
   machine's logs, 50 followed a plan put down unpushed, none in a group.
+- `plan-files-are-real` **A plan's files are the names it gives that the
+  repository's index has, at that path or as the one file ending so, and
+  a new file named whole, its first folder one the repository has; any
+  other name is no file.** (per git's and VS Code's docs, 26 December) Of
+  361 small fixes of one project's December, 34 got an area while every
+  name with a dot counted as a file at the root, and 73 by this rule; 125
+  were held apart as sensitive against 67. git takes a short id only
+  while one object begins so (https://git-scm.com/docs/gitrevisions), and
+  VS Code's terminal links a path only once the file is checked
+  (https://code.visualstudio.com/docs/terminal/basics). A name several
+  files end with is left out, and each of them still counts for the
+  sensitive paths, unless the plan names one of them by its path. Known
+  limit: of the fixes given an area, about four in ten changed a file
+  outside it, one their sections never named.
 - `context-cost` **A session's context is worth keeping only while it is
   cheaper than a fresh one, by the wash worked out for each project and
   agent from its transcripts, raised by what the work shares with the

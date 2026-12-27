@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { groupTold } from "../../plugins/workflow/scripts/chat-logs.mjs";
-import { startPrompt } from "../../plugins/workflow/scripts/plan-queue.mjs";
+import { groupFor, pathsIn, startPrompt } from "../../plugins/workflow/scripts/plan-queue.mjs";
 import { here, temp, g, stateFile, fakeClaude } from "./helpers";
 
 // Small plans of one area, a glob of the project file's `areas`, are handed to
@@ -18,7 +18,7 @@ describe("small plans of one area are built together", () => {
   ) =>
     `# A fix\n\n${kind}, 26 December 2026, for Javi.\n${lands}\n\n${head}## The change\n\nChange ${files}.\n`;
 
-  /** A checkout with `front` in its project file and `plans`, oldest first, and a `claude` whose calls are logged. */
+  /** A checkout with `front` in its project file, the files its plans name and `plans`, oldest first, and a `claude` whose calls are logged. */
   const pool = (plans: Record<string, string>, front = FRONT, status = "busy") => {
     const dir = temp("group-");
     g(dir, "init", "-q");
@@ -28,6 +28,12 @@ describe("small plans of one area are built together", () => {
       `---\nname: Group\nbranch: test\n${front}---\n`,
     );
     writeFileSync(join(dir, ".gitignore"), "plans/\n.claude/worktrees/\n");
+    // The two a case names in a plan it writes later, too.
+    const named = pathsIn(Object.values(plans).join("\n"));
+    for (const file of ["apps/forum/a.ts", "apps/forum/b.ts", ...named]) {
+      mkdirSync(join(dir, dirname(file)), { recursive: true });
+      writeFileSync(join(dir, file), "");
+    }
     g(dir, "add", ".");
     g(dir, "commit", "-q", "-m", "one");
     g(dir, "update-ref", "refs/remotes/origin/test", "HEAD");
@@ -375,5 +381,88 @@ describe("small plans of one area are built together", () => {
     );
     expect(one.take("a.md", id)).toBe("");
     expect(one.take("b.md", id)).toBe("");
+  });
+
+  // What a plan's names stand for, by the repository's files (decisions.md#plan-files-are-real).
+  describe("a plan's files are the repository's", () => {
+    const small = (name: string, files: string) => ({
+      path: `plans/${name}.md`,
+      state: "ready",
+      kind: "Short plan",
+      text: fix(files, { lands: "" }),
+    });
+    const forum = small("forum", "apps/forum/other.ts");
+    const maker = small("maker", "apps/maker/other.ts");
+    /** The other plans a fix naming `files` is grouped with, `repo` the repository's files. */
+    const joined = (files: string, repo: string[]) =>
+      groupFor(small("z", files), [forum, maker], {
+        areas: ["apps/forum/**", "apps/maker/**"],
+        sensitive: ["**/auth/**"],
+        repo: ["apps/forum/other.ts", "apps/maker/other.ts", ...repo],
+      })
+        .slice(1)
+        .map((one) => one.path);
+
+    it("a name that is no file is left out of a plan's area", () => {
+      const names = "`apps/forum/Composer.tsx`, `Composer.tsx` and `page.route`";
+      expect(joined(names, ["apps/forum/Composer.tsx"])).toEqual([forum.path]);
+    });
+
+    it("a name one file ends with stands for that file", () => {
+      expect(joined("`Composer.tsx`", ["apps/forum/Composer.tsx"])).toEqual([forum.path]);
+      expect(joined("`Composer.tsx`", ["apps/forum/auth/Composer.tsx"])).toEqual([]);
+    });
+
+    it("a file a plan adds, named by its whole path, counts", () => {
+      expect(joined("apps/forum/new.ts", [])).toEqual([forum.path]);
+      // In a folder with files beneath it alone, in a new folder of another
+      // area, and under a folder the repository lacks (/code-review).
+      expect(joined("apps/new.ts and apps/forum/a.ts", ["apps/forum/a.ts"])).toEqual([]);
+      expect(joined("apps/maker/export/csv.ts and apps/forum/a.ts", ["apps/forum/a.ts"])).toEqual(
+        [],
+      );
+      expect(joined("lib/new.ts and apps/forum/a.ts", ["apps/forum/a.ts"])).toEqual([forum.path]);
+    });
+
+    it("a plan that names no file of the repository is built alone", () => {
+      expect(joined("`page.route` and `Missing.tsx`", [])).toEqual([]);
+    });
+
+    it("a name several files end with is left out, and holds the plan apart when one of them is sensitive", () => {
+      const names = "apps/forum/a.ts and `index.ts`";
+      const files = ["apps/forum/a.ts", "apps/forum/index.ts"];
+      expect(joined(names, [...files, "apps/maker/index.ts"])).toEqual([forum.path]);
+      expect(joined(names, [...files, "apps/forum/auth/index.ts"])).toEqual([]);
+      // Named by its path too, the name is said of that one.
+      expect(
+        joined(`${names} of apps/forum/index.ts`, [...files, "apps/forum/auth/index.ts"]),
+      ).toEqual([forum.path]);
+    });
+
+    it("a path in a folder whose name begins with a dot counts", () => {
+      const names = "apps/forum/a.ts and `.github/workflows/checks.yml`";
+      expect(joined(names, ["apps/forum/a.ts"])).toEqual([forum.path]);
+      expect(joined(names, ["apps/forum/a.ts", ".github/workflows/checks.yml"])).toEqual([]);
+    });
+
+    // Codex C2, C3, C4 and C6, and /code-review.
+    it.each([
+      ["with brackets", "`apps/auth/[id]/route.ts`", "apps/auth/[id]/route.ts"],
+      ["written from ./", "`./apps/auth/a.ts`", "apps/auth/a.ts"],
+      ["at the root with no ending", "`Makefile`", "Makefile"],
+      ["at the root that begins with a dot", "`.env.production`", ".env.production"],
+    ])("a file of the repository %s counts", (_, name, file) => {
+      const forumFile = "apps/forum/a.ts";
+      expect(joined(`${forumFile} and ${name}`, [forumFile, file])).toEqual([]);
+    });
+
+    it("a folder whose name has a dot is no new file", () => {
+      expect(joined("`apps/forum/v1.2`", ["apps/forum/v1.2/Makefile"])).toEqual([]);
+    });
+
+    it("a file a merge left unsettled, listed once a side, is one file", () => {
+      const file = "apps/forum/Composer.tsx";
+      expect(joined("`Composer.tsx`", [file, file, file])).toEqual([forum.path]);
+    });
   });
 });

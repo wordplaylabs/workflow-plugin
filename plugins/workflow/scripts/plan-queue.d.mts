@@ -385,8 +385,26 @@ export function startPrompt(paths: string[], plans: { state: string; path: strin
 export function groupFor<P extends { path: string; state: string; text?: string }>(
   plan: P,
   plans: P[],
-  project: { areas?: string[]; land?: string; sensitive?: string[] },
+  project: GroupProject,
 ): P[];
+/** What a group is formed by: the project file's keys, and `repo`, the repository's files, read from git when left out. */
+export type GroupProject = {
+  areas?: string[];
+  land?: string;
+  sensitive?: string[];
+  repo?: string[];
+};
+/** The area a plan may be grouped under, "" when it is built alone. */
+export function groupArea(
+  plan: { path: string; state: string; text?: string },
+  project: GroupProject,
+): string;
+/** Each other plan not built that changes a code file `plan` changes, with the files. */
+export function sharedCode<P extends { path: string; state: string; text?: string }>(
+  plan: P,
+  plans: P[],
+  options?: { repo?: string[] },
+): { path: string; files: string[] }[];
 /** A plan's `## Taken out of a group, <date>` section. */
 export function takenOutOf(text?: string): { day: string } | null;
 /** A plan's wait. */

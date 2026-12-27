@@ -218,6 +218,49 @@ which sees the other's work (decisions.md#twins):
    github.md's "A plan with an `Issue` line"; else by `plans start
    plans/<kept>.md`.
 
+## A refresh plan
+
+A refresh plan brings pull requests of the queue's own up to date with
+their base ("A merge refreshes the queue's other pull requests it left
+conflicting"). It is written for a `merged`, an `undrafted` or a twice
+`failed` note (`docs/github.md`, "What reaches you from GitHub"), and
+when <the owner> says he is about to look at a pull request of the
+queue's own: read `gh pr view <n> --json headRefName,baseRefName` and
+`gh api repos/{owner}/{repo}/compare/<base>...<head> --jq .behind_by`.
+Over 0, write the plan with it under `To be looked at:`, `plans first`
+it, hand it on and tell him it is being brought up to date; at 0, tell
+him it is up to date as it is. The `Built:` message of a refresh he
+asked for is told him at once, in a line: which he can look at now, which
+were left and why.
+
+```
+# The queue's open pull requests carry <base> after #<n>
+
+Short plan, <date>, by the assistant with <the owner>; the executor builds it.
+Read with the plugin's docs/landing.md ("A refresh").
+
+Lands: refresh.
+
+## What was asked
+
+#<n> merged into <base> on <d Month>. In conflict with it: #<a> (<head>),
+#<b> (<head>). Stacked on it: #<c> (<head>). Another person's, by the
+project file or owner: #<d> (<login>).
+Failed twice: #<e> (<head>), run <id>. Marked ready: #<f> (<head>).
+To be looked at: #<g> (<head>).
+
+## Done when
+
+- Each pull request named has origin/<base> merged in and pushed to
+  its own branch, or is in "Built" with why not.
+```
+
+Named `plans/refresh-after-<n>.md`. One that follows no
+merge (a failed run, a draft marked ready, one to be looked at) is
+`plans/refresh-<e>.md`, `<e>` the first pull request it names, titled
+`#<e> carries <base>`; a name `plans/` already holds takes `-2`, then
+`-3`.
+
 ## The daily prompt
 
 On `Daily: <the file>.`, the file `.claude/workflow.md` or

@@ -15483,8 +15483,10 @@ export function githubPrompt(path) {
  * "Built", and a close that fails, and links it could not read, are
  * `unclosed` notes for the assistant (decisions.md#closes-its-issues), tried
  * once since a merge is an event once, and then notes the merge only when a
- * trial merge finds one of its pull requests in conflict with the base, or
- * cannot be read (`conflictsOf`); every other kind but `issue` is appended to
+ * trial merge finds one of its pull requests marked ready in conflict with the
+ * base, or cannot be read (`conflictsOf`), a draft left untried; `undrafted`,
+ * a draft marked ready, is noted only when it is still open and ready, not
+ * another person's, and behind its base, or that cannot be read (`behindBy`); every other kind but `issue` is appended to
  * `plans/github/<n>.md` and the assistant started on the oldest note not
  * handled, under the queue's bounds; `issue` is kept for `plans` to list.
  */
@@ -15497,11 +15499,25 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
   // Read once a batch, at its first merge: the open pull requests do not
   // change between its events.
   let open;
-  // Whether the batch's one fetch worked: unset until a merge has a pull
+  // Whether the batch's one fetch worked: unset until an event has a pull
   // request to try. Its trials share one deadline, 30 seconds from the
-  // first, so a batch of merges holds the read no longer (Codex C8).
+  // first, so a batch of events holds the read no longer (Codex C8).
   let fetched;
   let trialsUntil = 0;
+  // `read`, `conflictsOf` or `behindBy`, with the batch's fetch and deadline:
+  // fetched at the first alone, one that failed leaving the later unread too.
+  // A dry read changes nothing in the checkout, a fetch's refs included
+  // (Codex C7): unread.
+  const tried = (read) => {
+    if (dry || fetched === false) return { unread: true };
+    trialsUntil ||= Date.now() + 30_000;
+    const answer = read({ fetch: fetched === undefined, deadline: trialsUntil });
+    if (fetched === undefined) fetched = answer.fetched !== false;
+    return answer;
+  };
+  // The token's own login, read once.
+  const whoami = () =>
+    (login ||= String(ghRead(["api", "user", "--jq", ".login"], 5000) || "").trim());
   // Each pull request a merge of the batch moved, read again once every
   // merge's own are moved (/code-review, Codex C2).
   const rereads = [];
@@ -15537,7 +15553,7 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
               "--limit",
               "100",
               "--json",
-              "number,headRefName,baseRefName,author,isCrossRepository",
+              "number,headRefName,baseRefName,author,isCrossRepository,isDraft",
             ],
             10_000,
           );
@@ -15550,7 +15566,7 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
           } catch {
             // Unread, as a failed call.
           }
-          if (!login) login = String(ghRead(["api", "user", "--jq", ".login"], 5000) || "").trim();
+          whoami();
         }
         // An unread login would leave every person's pull request as another's,
         // so it is unread as the list is. A merge from the project's own branch
@@ -15610,33 +15626,28 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
         said.push(done.said);
       }
       if (!stacks) continue;
-      // **Only a conflict reaches the assistant**
-      // (decisions.md#merge-refreshes-the-rest): each merge tried with git,
-      // fetched once a batch, at the first merge with a pull request to try;
-      // a fetch that failed leaves the batch's later merges unread too.
-      const trying =
-        !behind.unread && ["own", "stacked", "theirs"].some((side) => behind[side].length);
-      let conflicts = behind.unread ? { unread: true } : { own: [], stacked: [], theirs: [] };
-      // A dry read changes nothing in the checkout, a fetch's refs included
-      // (Codex C7): its merges are unread.
-      if (trying && dry) conflicts = { unread: true };
-      else if (trying) {
-        trialsUntil ||= Date.now() + 30_000;
-        conflicts =
-          fetched === false
-            ? { unread: true }
-            : conflictsOf(behind, event.base, {
-                fetch: fetched === undefined,
-                deadline: trialsUntil,
-              });
-        if (fetched === undefined) fetched = conflicts.fetched !== false;
+      // **Only a conflict of one marked ready reaches the assistant**
+      // (decisions.md#merge-refreshes-the-rest): each merge tried with git; a
+      // draft is not tried, whoever's, and waits until its owner looks.
+      const sides = ["own", "stacked", "theirs"];
+      let conflicts = { unread: true };
+      let drafts = 0;
+      if (!behind.unread) {
+        const ready = {};
+        for (const side of sides) {
+          ready[side] = behind[side].filter((pull) => !pull.draft);
+          drafts += behind[side].length - ready[side].length;
+        }
+        conflicts = sides.some((side) => ready[side].length)
+          ? tried((options) => conflictsOf(ready, event.base, options))
+          : ready;
       }
       const count = conflicts.unread
         ? 0
         : conflicts.own.length + conflicts.stacked.length + conflicts.theirs.length;
       if (!conflicts.unread && !count) {
         said.push(
-          `GitHub: #${event.number} merged into ${event.base}: none of the queue's own conflicts.`,
+          `GitHub: #${event.number} merged into ${event.base}: none of the queue's own marked ready conflicts${drafts ? `; ${drafts} draft${drafts === 1 ? "" : "s"} left` : ""}.`,
         );
         continue;
       }
@@ -15645,6 +15656,29 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
         conflicts.unread
           ? `GitHub: #${event.number} merged into ${event.base}, noted: conflicts not read.`
           : `GitHub: #${event.number} merged into ${event.base}, noted: ${count} conflicting.`,
+      );
+      continue;
+    }
+    if (event.kind === "undrafted") {
+      // **A draft marked ready is refreshed once, when it is behind its base**
+      // (decisions.md#merge-refreshes-the-rest), in conflict or not.
+      if (proj().land !== "pull-request") continue;
+      const pull = pullNow(event.number);
+      // Merged, closed or a draft again since: nothing waits on it.
+      if (pull && (pull.state !== "OPEN" || pull.isDraft)) continue;
+      // Another person's, though a plan names it, is left (`behindOf`).
+      const who = pull?.author?.login;
+      if (who && !pull.author.is_bot && whoami() && who !== login) continue;
+      // The base as it is now: a merge may have moved it since.
+      const base = pull?.baseRefName || event.base;
+      const { behind } = tried((options) => behindBy(event.head, base, options));
+      if (behind === 0) {
+        said.push(`GitHub: #${event.number} marked ready: not behind ${base}.`);
+        continue;
+      }
+      note({ ...event, base, behind });
+      said.push(
+        `GitHub: #${event.number} marked ready, noted: behind ${behind ? base : "not read"}.`,
       );
       continue;
     }
@@ -15692,6 +15726,20 @@ export async function handleEvents(events, seen, { dry = false } = {}) {
   }
   said.push(sent || refused);
   return { said: said.filter(Boolean), seen: { ...seen, fresh, ...(login ? { login } : {}) } };
+}
+
+/** A pull request as GitHub has it now, `{ state, isDraft, baseRefName, author }`; null unread. */
+function pullNow(number) {
+  const out = ghRead(
+    ["pr", "view", String(number), "--json", "state,isDraft,baseRefName,author"],
+    10_000,
+  );
+  try {
+    const pull = JSON.parse(out || "null");
+    return pull?.state ? pull : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -16032,9 +16080,9 @@ function closedStacks(event, own, login, failed, dry) {
 /**
  * **What a merge leaves behind** (decisions.md#merge-refreshes-the-rest),
  * pure: of the open pull requests (`number`, `headRefName`, `baseRefName`,
- * `author`), the queue's own by `own` (a number or a head) whose base is the
+ * `author`, `isDraft`), the queue's own by `own` (a number or a head) whose base is the
  * merged one's base or its head. `{ own, stacked, theirs }`, each `[{ number,
- * head, login }]`: `stacked` on the merged head, `theirs` by a person who is
+ * head, login, draft }]`: `stacked` on the merged head, `theirs` by a person who is
  * not `login`, the token's own (with `login` empty, every person's: unread,
  * the safe side is to leave it), `own` the rest.
  */
@@ -16052,11 +16100,83 @@ export function behindOf(event, pulls = [], own = [], login = "") {
           : "";
     if (!on) continue;
     const who = pull.author?.login || "";
-    const one = { number: pull.number, head: pull.headRefName, login: who };
+    const one = {
+      number: pull.number,
+      head: pull.headRefName,
+      login: who,
+      draft: Boolean(pull.isDraft),
+    };
     if (!pull.author?.is_bot && (!login || who !== login)) out.theirs.push(one);
     else out[on].push(one);
   }
   return out;
+}
+
+/**
+ * **Git's reads of origin's branches under one deadline**, for `conflictsOf`
+ * and `behindBy`: `fetch()` fetches, pruned, tried twice since another fetch
+ * can hold a ref's lock, and gives null, or the unread answer with `fetched:
+ * false` when it did not end; `sha(name)` gives a branch's commit on origin;
+ * `ask(args)` runs git; `unread(error)` is the answer of an error either threw.
+ * `run` is `git`'s shape: stdout, a throw on a non-zero exit. `deadline` is in
+ * ms, 30 seconds from the call by default.
+ */
+function originReads({ run = git, deadline } = {}) {
+  const until = deadline ?? Date.now() + 30_000;
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+  const left = () => until - Date.now();
+  const ask = (args) => {
+    if (left() <= 0) throw Object.assign(new Error("the deadline passed"), { late: true });
+    return run(args, { env, timeout: Math.max(1, Math.min(20_000, left())) });
+  };
+  return {
+    ask,
+    fetch() {
+      let said = "";
+      // A branch gone from origin leaves no ref behind to try (Codex C2).
+      for (let tries = 0; tries < 2; tries++)
+        try {
+          ask(["fetch", "--quiet", "--prune", "origin"]);
+          return null;
+        } catch (error) {
+          if (error.late) return { unread: true, why: "the deadline passed", fetched: false };
+          said = gitSaid(error);
+        }
+      return { unread: true, why: `the fetch failed${said ? `: ${said}` : ""}`, fetched: false };
+    },
+    sha(name) {
+      try {
+        return ask(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}^{commit}`]);
+      } catch (error) {
+        if (error.late) throw error;
+        throw Object.assign(new Error(`origin/${name} not found`), { said: true });
+      }
+    },
+    unread: (error) => ({
+      unread: true,
+      why: error.late || error.said ? error.message : gitSaid(error),
+    }),
+  };
+}
+
+/**
+ * **By how many commits a pull request is behind its base**
+ * (decisions.md#merge-refreshes-the-rest): `{ behind }`, the commits of
+ * `base` on origin that `head` there lacks, or `{ unread: true, why }`, with
+ * `fetched: false` too when the fetch did not end. Fetched and bounded as
+ * `conflictsOf` is; unread is never taken as not behind.
+ */
+export function behindBy(head, base, { run = git, fetch = true, deadline } = {}) {
+  const origin = originReads({ run, deadline });
+  const failed = fetch ? origin.fetch() : null;
+  if (failed) return failed;
+  try {
+    const said = origin.ask(["rev-list", "--count", `${origin.sha(head)}..${origin.sha(base)}`]);
+    if (!/^\d+$/.test(said)) return { unread: true, why: "git rev-list gave no count" };
+    return { behind: Number(said) };
+  } catch (error) {
+    return origin.unread(error);
+  }
 }
 
 /**
@@ -16073,45 +16193,17 @@ export function behindOf(event, pulls = [], own = [], login = "") {
  * never no conflict. `run` is `git`'s shape: stdout, a throw on a non-zero exit.
  */
 export function conflictsOf(behind, base, { run = git, fetch = true, deadline } = {}) {
-  const until = deadline ?? Date.now() + 30_000;
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
-  const left = () => until - Date.now();
-  const ask = (args) => {
-    if (left() <= 0) throw Object.assign(new Error("the deadline passed"), { late: true });
-    return run(args, { env, timeout: Math.max(1, Math.min(20_000, left())) });
-  };
-  const unread = (why) => ({ unread: true, why });
-  if (fetch) {
-    let fetched = false;
-    let said = "";
-    // A branch gone from origin leaves no ref behind to try (Codex C2).
-    for (let tries = 0; tries < 2 && !fetched; tries++)
-      try {
-        ask(["fetch", "--quiet", "--prune", "origin"]);
-        fetched = true;
-      } catch (error) {
-        if (error.late) return { ...unread("the deadline passed"), fetched: false };
-        said = gitSaid(error);
-      }
-    if (!fetched)
-      return { ...unread(`the fetch failed${said ? `: ${said}` : ""}`), fetched: false };
-  }
-  const sha = (name) => {
-    try {
-      return ask(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${name}^{commit}`]);
-    } catch (error) {
-      if (error.late) throw error;
-      throw Object.assign(new Error(`origin/${name} not found`), { said: true });
-    }
-  };
+  const origin = originReads({ run, deadline });
+  const failed = fetch ? origin.fetch() : null;
+  if (failed) return failed;
   const out = { own: [], stacked: [], theirs: [] };
   try {
-    const onto = sha(base);
+    const onto = origin.sha(base);
     for (const side of ["own", "stacked", "theirs"])
       for (const pull of behind[side] || []) {
-        const head = sha(pull.head);
+        const head = origin.sha(pull.head);
         try {
-          ask(["merge-tree", "--write-tree", onto, head]);
+          origin.ask(["merge-tree", "--write-tree", onto, head]);
         } catch (error) {
           if (error.late) throw error;
           // Exit 1 with a tree's id first is a conflict; anything else is unread.
@@ -16130,8 +16222,7 @@ export function conflictsOf(behind, base, { run = git, fetch = true, deadline } 
         }
       }
   } catch (error) {
-    if (error.late) return unread("the deadline passed");
-    return unread(error.said ? error.message : gitSaid(error));
+    return origin.unread(error);
   }
   return out;
 }
@@ -16154,11 +16245,12 @@ export function notesWaiting(dir = join(root, "plans", "github")) {
  * or the links it could not read, waits as any event
  * (decisions.md#closes-its-issues), and so do `unretargeted`, a pull request
  * stacked on a merged one that was not moved to its base
- * (decisions.md#stack-retargeted-on-merge), and `prompt`
- * (decisions.md#label-prompt).
+ * (decisions.md#stack-retargeted-on-merge), `undrafted`, a draft marked ready
+ * that is behind its base (decisions.md#merge-refreshes-the-rest), and
+ * `prompt` (decisions.md#label-prompt).
  */
 const NOTE_EVENT =
-  /^(?:plan|mention|comment|review|ready|failed|merged|unclosed|unretargeted|prompt), /;
+  /^(?:plan|mention|comment|review|ready|failed|merged|undrafted|unclosed|unretargeted|prompt), /;
 
 /**
  * "waiting" when a note's last event line comes after its last `## Handled`

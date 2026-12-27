@@ -237,18 +237,25 @@ that carries it or names it `Related`, then act once:
 - `ticked`, a person **People** names ticked the box of the offer
   ("Notes on an issue no plan carries", below): their yes;
 - `merged`, a pull request merged into a branch the queue's own are on,
-  and in conflict with some of them: its indented lines name only those, or say
-  `conflicts: not read`. For a
-  `merged` note, write one refresh plan ("A refresh plan") for those under
+  and in conflict with some of those marked ready: its indented lines name
+  only those, or say `conflicts: not read`. A draft is not tried and not
+  named: it waits ("A refresh plan" in `docs/handing-on.md`). For a
+  `merged` note, write one refresh plan (the same section) for those under
   `conflicting` and `stacked on it`, and for one under `another person's,
   left` only when the project file says so or the owner did;
   `plans first` it, on his standing word, and hand it on. Several `merged`
   notes not handled are one plan. A refresh plan that waits with no Building
   line gains the pull requests it lacks, and no second is written. With
-  `conflicts: not read`, ask `gh pr view <n> --json mergeable` of each of
-  the queue's own on that base, again once for an `UNKNOWN`, and plan only for
-  the `CONFLICTING`. The queue has already moved each under `stacked on it`
+  `conflicts: not read`, ask `gh pr view <n> --json mergeable,isDraft` of
+  each of the queue's own on that base, again once for an `UNKNOWN`, and
+  plan only for the `CONFLICTING` that is no draft. The queue has already moved each under `stacked on it`
   to the merged one's base; one it could not move is an `unretargeted` line;
+- `undrafted`, a draft of the queue's own marked ready for review and
+  behind its base: its indented line says by how many commits, or
+  `behind: not read`. Write a refresh plan naming it under `Marked
+  ready:`, `plans first` it and hand it on, one plan for several and a
+  waiting one gaining it, as for `merged`. With `behind: not read`, read
+  it first as "A refresh plan" says, and at 0 write none;
 - `unretargeted`, a pull request of the queue's own, #<n>, stacked on
   the merged one, #<m>, and not moved to #<m>'s base, `<base>`: its line
   names #<n> and its head branch, the line under it the cause; where it
@@ -280,7 +287,8 @@ that carries it or names it `Related`, then act once:
   `lands in #<n>` or `stacked on #<n>` becomes `lands in #<new>` or
   `stacked on #<new>`. Either way, the pull request, moved or new (#<new>),
   joins "Stacked on it" in the refresh plan for #<m>'s merge when GitHub
-  gives it as `CONFLICTING`, a plan written now when there is none. A move still refused after two tries is a failure
+  gives it as `CONFLICTING` and it is no draft, a plan written now when
+  there is none. A move still refused after two tries is a failure
   you tell him, `#<n> is still on #<m>'s branch: <the cause>.`; a
   closed one whose head branch is gone too, or whose create is refused,
   is one too, `#<n> was closed when #<m>'s branch was deleted and could
@@ -408,32 +416,6 @@ Then write `## Handled, <date>, session <id>` with a line of what you did,
 for `failed` which of the four, for
 `unclosed` closed or told, for `unretargeted` moved, opened again as
 #<new> or told.
-
-## A refresh plan
-
-```
-# The queue's open pull requests carry <base> after #<n>
-
-Short plan, <date>, by the assistant with <the owner>; the executor builds it.
-Read with the plugin's docs/landing.md ("A refresh").
-
-Lands: refresh.
-
-## What was asked
-
-#<n> merged into <base> on <d Month>. In conflict with it: #<a> (<head>),
-#<b> (<head>). Stacked on it: #<c> (<head>). Another person's, by the
-project file or owner: #<d> (<login>).
-Failed twice: #<e> (<head>), run <id>.
-
-## Done when
-
-- Each pull request named has origin/<base> merged in and pushed to
-  its own branch, or is in "Built" with why not.
-```
-
-Named `plans/refresh-after-<n>.md`. One for a failed run alone is
-`plans/refresh-<e>.md`, titled `#<e> carries <base>`.
 
 ## A plan with an `Issue` line
 

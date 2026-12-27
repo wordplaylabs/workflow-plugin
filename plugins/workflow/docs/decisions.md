@@ -663,9 +663,12 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   queue's own; another person's pull request is refreshed by their own
   executor, and the suites run in the pull request's CI on the push.
 - `merge-refreshes-the-rest` **A merge into a branch refreshes only
-  those of the queue's other open pull requests it left conflicting: the
-  queue tries each merge, and a conflict reaches the assistant, which
-  writes one refresh plan, put first.** (Javi, 16 December) In the
+  those of the queue's other open pull requests marked ready that it left
+  conflicting: the queue tries each merge, and a conflict reaches the
+  assistant, which writes one refresh plan, put first. A draft is left, in
+  conflict or not, until its owner says he is about to look at it or marks
+  it ready; then it is refreshed once, when it is behind its base.**
+  (Javi, 16 December, the drafts 27 December) In the
   project that asked, two merges in an hour wrote two refresh plans over
   seven or eight pull requests, none in conflict, and every one's checks
   ran again for nothing. Renovate's `rebaseWhen` has `conflicted` for
@@ -677,6 +680,18 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   request behind its base is refreshed. One plan for all; another
   person's is left (`refresh-only-your-own`). Workflow job is not read:
   its run's failure arrives when the run ends, and a rerun needs that.
+  A draft asks nobody's reading yet (`draft-until-reviewed`), so its
+  refresh after every merge bought nothing: in the project that asked, one
+  draft held 22 merges among its 35 commits. Mergify's `update` action is
+  kept off drafts by a `-draft` condition
+  (https://docs.mergify.com/workflow/actions/update). A draft marked ready
+  reaches the queue as GitHub's `ready_for_review` action; behind with no
+  conflict it is refreshed too, once, so its checks run on the base it
+  will merge into. A plan built on a draft merges the base in only when
+  the two conflict, its own push carrying the merge. A draft whose run
+  failed twice behind its base is still refreshed, since the failure comes
+  back at every push. GitHub's page shows a draft's conflict as any pull
+  request's, so nothing else tells him one is out of date.
 - `stack-retargeted-on-merge` **The queue moves its own pull requests
   stacked on a merged one to that one's base as soon as it reads the
   merge, opens again one closed as it was moved, and one it could not
@@ -2123,8 +2138,9 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   can name another process. A live listener has three seconds to answer,
   since a busy machine took longer than 300 milliseconds, and writes
   its record again within a minute when it is gone.
-  A failed run, whatever set it off, and a
-  merge are events too, issues on or off; a delivery nothing is taken
+  A failed run, whatever set it off, a
+  merge, and a draft of the queue's own marked ready (`undrafted`) are
+  events too, issues on or off; a delivery nothing is taken
   from is not kept, each being 8 to 28 KB in the project that asked.
   The listener reads what its app can send and, lacking failed runs,
   reads them itself. A list `plans github` could not read is said and

@@ -12,10 +12,7 @@ gh` (`gh pr create`, `gh pr edit`); the push stays on `GH_TOKEN`.
 `Lands: fix.`, `Lands: fix, now.`, `Lands: refresh.` and `Lands: topic
 <name>.`, a topic's ending `; lands in #<n>.` or `; stacked on #<n>.`
 when its author names the pull request, kept on a rewrite. A plan with
-none is `topic <the plan's file name without .md>`. A line written
-before 26 November 2026 may say `, waiting` or `, ready` after the name,
-and one before 28 November `as its fix` after `lands in #<n>`: they mean
-nothing now. Follow the line: its author judged whether the plan gets a
+none is `topic <the plan's file name without .md>`. Follow the line: its author judged whether the plan gets a
 topic of its own (the owner will want to look at the change alone or
 try it locally before it merges, or the plan has an `Issue` line), and
 a fix stays a fix whatever decisions its commit records
@@ -156,13 +153,14 @@ refresh it is left and named, `left: #<k>, executor-<n> is building on it`.
   first line of its body is `Builds on #<n>; merge that first.`
 - **A branch with no pull request yet** (`origin/<name>`, no open pull request): `git
   switch -C <name> origin/<name>`, then `origin/<base>` merged in, the
-  topic's base above: the head branch it is stacked on, or
-  `origin/<branch>` once that pull request is MERGED, is a fork's or its
-  head is gone from origin; the plan's push carrying the merge, a merged
+  topic's base above, the plan's push carrying the merge, a merged
   parent's work coming in once (above); an unsettled conflict
   leaves it as it is.
 - **An open pull request's branch**: `git switch -C <name>
-  origin/<name>`, no merge. In both, a local branch with commits the
+  origin/<name>`, no merge; but a draft that conflicts with its base,
+  read as "Then a conflicting pull request is refreshed" reads it, has
+  `origin/<base>` merged in as the item above does, the plan's push
+  carrying the merge. In both items, a local branch with commits the
   remote lacks is taken instead, and pushed first.
 - **The tip it starts from** is recorded before the first edit, `git
   rev-parse HEAD` once the branch is taken and merged; the plan's squash
@@ -172,9 +170,10 @@ refresh it is left and named, `left: #<k>, executor-<n> is building on it`.
 requests are the open ones a plan in this checkout's `plans/` names as
 its own, by its "Built" or its `Lands` topic; a `Related` line names
 another's (decisions.md#refresh-only-your-own). Each whose base's pull
-request has merged is retargeted, `gh pr edit <n> --base <branch>`, and
+request has merged is retargeted, `gh pr edit <n> --base <branch>`; one
+marked ready (`gh pr view <n> --json isDraft`) then has
 `origin/<branch>` merged into its head, a merged parent's work coming in
-once (above), and pushed.
+once (above), and is pushed; a draft is only retargeted.
 Delete a local branch only when `gh pr view <name> --json
 state,headRefOid` says MERGED at its own commit; others stay, named in
 the final message.
@@ -217,7 +216,7 @@ another executor opened it first is read again and written as found. The plan in
 `Built:` message name each.
 
 **Then a conflicting pull request is refreshed**: each of the queue's
-own that conflicts with its base (`git merge-tree --write-tree
+own marked ready that conflicts with its base (`git merge-tree --write-tree
 origin/<baseRefName> origin/<headRefName>` exits 1 and prints a tree's
 id; with no id, a branch is missing, and the pull request is named in
 "Built"), a
@@ -235,15 +234,14 @@ since its CI runs on the push; push it with `git push origin <head
 branch>`, never to the branch. Its plan's "Built" gets `Refreshed <date>: merged <base>, commit <sha>, <files>`. One that
 cannot be settled is left and named.
 
-**A refresh**, `Lands: refresh.`, is the assistant's plan after a merge
-or a run failed twice
+**A refresh**, `Lands: refresh.`, is the assistant's plan
 (decisions.md#merge-refreshes-the-rest): no branch, commit, review or
 pull request of its own. After "At a plan's start", whose refreshes count
 as this plan's, each pull request the plan names that is still open and
-conflicts with its base, read as above, or that the plan gives as failed
-twice and is behind it (`git rev-list --count
-origin/<head>..origin/<base>` over 0), is refreshed by "A pull request is
-refreshed"; any other is left, with `no conflict` as its why. "Built"
+conflicts with its base, read as above, or is behind it (`git rev-list
+--count origin/<head>..origin/<base>` over 0) when the plan gives it as
+failed twice, as marked ready or as to be looked at, is refreshed by "A pull request is
+refreshed"; any other is left, with `no conflict` or `not behind` as its why. "Built"
 opens with `Refreshed: #<n> at <sha>, #<m> at <sha>; left: #<k>, <why>.`,
 or `Refreshed: nothing conflicted.`, and says
 `Codex review: not run (a refresh).`

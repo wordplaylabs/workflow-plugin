@@ -20,6 +20,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   readBudget,
   READ_BUDGET,
+  behindBy,
   behindOf,
   conflictsOf,
   listenerOlder,
@@ -927,6 +928,27 @@ describe("github webhook", () => {
         expect(asked).toEqual(["fetch", "fetch"]);
       });
 
+      it("behindBy counts the base's commits a branch lacks, and is unread for a missing branch or a failed fetch", () => {
+        const { run, origin } = repo();
+        // Behind with no conflict, and in conflict: behind either way.
+        expect(behindBy("apart", "test", { run })).toEqual({ behind: 1 });
+        expect(behindBy("clash", "test", { run })).toEqual({ behind: 1 });
+        expect(behindBy("test", "test", { run })).toEqual({ behind: 0 });
+        expect(behindBy("gone", "test", { run })).toEqual({
+          unread: true,
+          why: "origin/gone not found",
+        });
+        expect(behindBy("apart", "test", { run, deadline: Date.now() - 1 })).toEqual({
+          unread: true,
+          why: "the deadline passed",
+          fetched: false,
+        });
+        rmSync(origin, { recursive: true, force: true });
+        expect(behindBy("apart", "test", { run })).toMatchObject({ unread: true, fetched: false });
+        // The batch's fetch done already: read as last fetched.
+        expect(behindBy("apart", "test", { run, fetch: false })).toEqual({ behind: 1 });
+      });
+
       it("when the deadline has passed, then nothing is tried and the merge is unread", () => {
         const { run } = repo();
         const asked: string[] = [];
@@ -944,6 +966,61 @@ describe("github webhook", () => {
       });
     });
 
+    describe("a draft marked ready", () => {
+      const undrafted = {
+        ...merged,
+        action: "ready_for_review",
+        pull_request: {
+          ...merged.pull_request,
+          state: "open",
+          draft: false,
+          merged: false,
+          merged_at: null,
+          closed_at: null,
+          updated_at: "2026-11-15T10:26:00Z",
+        },
+      };
+
+      it("itemsOfDelivery gives an item for a draft marked ready and none for one made a draft again", () => {
+        const [item, ...rest] = itemsOfDelivery("pull_request", undrafted, "u1");
+        expect(rest).toEqual([]);
+        expect(item).toMatchObject({
+          kind: "undrafted",
+          number: 41,
+          base: "test",
+          head: "series-order",
+          fork: false,
+          author: "javi",
+          at: "2026-11-15T10:26:00Z",
+        });
+        expect(item).not.toHaveProperty("merged");
+        expect(keeps("pull_request", JSON.stringify(undrafted))).toBe(true);
+        const back = { ...undrafted, action: "converted_to_draft" };
+        expect(itemsOfDelivery("pull_request", back, "u2")).toEqual([]);
+        expect(keeps("pull_request", JSON.stringify(back))).toBe(false);
+      });
+
+      it("githubEvents makes an undrafted event of the queue's own alone, told once, issues on or off", () => {
+        const items = itemsOfDelivery("pull_request", undrafted, "u1");
+        for (const context of [{ own: [41] }, { own: ["series-order"], issuesOff: true }]) {
+          const { events, seen, unjudged } = githubEvents(NOTHING_SEEN, items, context);
+          expect(events).toHaveLength(1);
+          expect(events[0]).toMatchObject({
+            kind: "undrafted",
+            number: 41,
+            base: "test",
+            head: "series-order",
+            by: "javi",
+          });
+          expect(unjudged).toEqual([]);
+          expect(githubEvents(seen, items, context).events).toEqual([]);
+        }
+        expect(githubEvents(NOTHING_SEEN, items, { own: [40] }).events).toEqual([]);
+        const fork = items.map((item) => ({ ...item, fork: true }));
+        expect(githubEvents(NOTHING_SEEN, fork, { own: ["series-order"] }).events).toEqual([]);
+      });
+    });
+
     it("behindOf sorts the queue's open pull requests into behind, stacked and another person's", () => {
       const event = { number: 41, base: "test", head: "series-order" };
       const pulls = [
@@ -957,24 +1034,24 @@ describe("github webhook", () => {
         { number: 44, headRefName: "c", baseRefName: "series-order", author: { login: "javi" } },
         { number: 38, headRefName: "d", baseRefName: "test", author: { login: "anton" } },
         { number: 50, headRefName: "e", baseRefName: "test", author: { login: "javi" } },
-      ];
+      ].map((pull) => ({ ...pull, isDraft: pull.number === 43 || pull.number === 38 }));
       const own = [40, "b", 44, 38];
       expect(behindOf(event, pulls, own, "javi")).toEqual({
         own: [
-          { number: 40, head: "a", login: "javi" },
-          { number: 43, head: "b", login: "app/docs-claude" },
+          { number: 40, head: "a", login: "javi", draft: false },
+          { number: 43, head: "b", login: "app/docs-claude", draft: true },
         ],
-        stacked: [{ number: 44, head: "c", login: "javi" }],
-        theirs: [{ number: 38, head: "d", login: "anton" }],
+        stacked: [{ number: 44, head: "c", login: "javi", draft: false }],
+        theirs: [{ number: 38, head: "d", login: "anton", draft: true }],
       });
       // The token's login unread: every person's is left.
       expect(behindOf(event, pulls, own, "")).toEqual({
-        own: [{ number: 43, head: "b", login: "app/docs-claude" }],
+        own: [{ number: 43, head: "b", login: "app/docs-claude", draft: true }],
         stacked: [],
         theirs: [
-          { number: 40, head: "a", login: "javi" },
-          { number: 44, head: "c", login: "javi" },
-          { number: 38, head: "d", login: "anton" },
+          { number: 40, head: "a", login: "javi", draft: false },
+          { number: 44, head: "c", login: "javi", draft: false },
+          { number: 38, head: "d", login: "anton", draft: true },
         ],
       });
     });
@@ -1407,7 +1484,11 @@ else if (args[0] === "pr" && args.includes("open"))
     { number: 43, headRefName: "search-shortcut", baseRefName: "test", author: { login: "javi" }, isCrossRepository: process.env.STUB_FORK === "43" },
     { number: 44, headRefName: "series-order-phone", baseRefName: "series-order", author: { login: "javi" } },
     { number: 38, headRefName: "block-commands", baseRefName: "test", author: { login: "anton" } },
-  ]);
+  ].map((pull) => ({ ...pull, isDraft: (process.env.STUB_DRAFTS || "").split(",").includes(String(pull.number)) })));
+else if (args[0] === "pr" && args[1] === "view" && args.includes("state,isDraft,baseRefName,author")) {
+  if (!process.env.STUB_NOW) process.exit(1);
+  say({ state: "OPEN", isDraft: false, baseRefName: "test", author: { login: "javi" }, ...JSON.parse(process.env.STUB_NOW) });
+}
 else if (args[0] === "pr" && args[1] === "view" && args.join(" ").includes("closingIssuesReferences")) {
   if (process.env.STUB_LINKED === "fail") {
     process.stderr.write("HTTP 502: Bad Gateway (https://api.github.com/graphql)\\n");
@@ -1472,7 +1553,7 @@ else say([]);
               },
             });
             expect(run(dir, ["github", "--inbox"]).trim()).toBe(
-              "GitHub: #45 merged into main: none of the queue's own conflicts.",
+              "GitHub: #45 merged into main: none of the queue's own marked ready conflicts.",
             );
             expect(existsSync(join(dir, "plans", "github", "45.md"))).toBe(false);
             // The project's branch merged into another (a release): nothing is stacked on it.
@@ -1486,7 +1567,7 @@ else say([]);
               },
             });
             expect(run(dir, ["github", "--inbox"]).trim()).toBe(
-              "GitHub: #47 merged into main: none of the queue's own conflicts.",
+              "GitHub: #47 merged into main: none of the queue's own marked ready conflicts.",
             );
           } finally {
             rmSync(dir, { recursive: true, force: true });
@@ -1536,7 +1617,7 @@ else say([]);
               deliver(dir, "m1", mergedFrom("other"));
               const starts = join(dir, "starts.log");
               expect(run(dir, ["github", "--inbox"], { WORKFLOW_STARTS_LOG: starts }).trim()).toBe(
-                "GitHub: #41 merged into test: none of the queue's own conflicts.",
+                "GitHub: #41 merged into test: none of the queue's own marked ready conflicts.",
               );
               expect(existsSync(note(dir))).toBe(false);
               expect(existsSync(starts)).toBe(false);
@@ -1587,6 +1668,97 @@ else say([]);
           });
 
         it(
+          "when only drafts of the queue's own conflict, then one line is said, no note written and no chat started",
+          { timeout: 30_000 },
+          () => {
+            const dir = project(false, ["search-shortcut"]);
+            try {
+              const starts = join(dir, "starts.log");
+              deliver(dir, "m1", mergedFrom("other"));
+              expect(
+                run(dir, ["github", "--inbox"], {
+                  WORKFLOW_STARTS_LOG: starts,
+                  STUB_DRAFTS: "43",
+                }).trim(),
+              ).toBe(
+                "GitHub: #41 merged into test: none of the queue's own marked ready conflicts; 1 draft left.",
+              );
+              expect(existsSync(note(dir))).toBe(false);
+              expect(existsSync(starts)).toBe(false);
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+            }
+          },
+        );
+
+        it(
+          "when one marked ready and a draft both conflict, then the note names the first alone",
+          { timeout: 30_000 },
+          () => {
+            const dir = project(false, ["search-shortcut", "series-order-phone", "block-commands"]);
+            try {
+              // The drafts conflict too: #44, stacked, and #38, another person's.
+              writeFileSync(
+                join(dir, "plans", "block-commands.md"),
+                "# block-commands\n\nPlan only, 14 November 2026, for Javi.\n\n## Built, 14 November 2026\n\nPull request #38 (https://github.com/o/r/pull/38) to test from branch block-commands, commit 4f1c2b9a; draft.\n",
+              );
+              deliver(dir, "m1", mergedFrom("series-order"));
+              expect(run(dir, ["github", "--inbox"], { STUB_DRAFTS: "44,38" })).toMatch(
+                /^GitHub: #41 merged into test, noted: 1 conflicting[.;]/m,
+              );
+              const text = readFileSync(note(dir), "utf8");
+              expect(text.slice(text.search(at)).split("\n").slice(1)).toEqual([
+                "    conflicting: #43 search-shortcut",
+                "",
+                "",
+              ]);
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+            }
+          },
+        );
+
+        it(
+          "when a draft stacked on the merged one conflicts, then it is moved and not in the note",
+          { timeout: 30_000 },
+          () => {
+            const dir = project(false, ["series-order-phone"]);
+            try {
+              deliver(dir, "m1", mergedFrom("series-order"));
+              // The app's token, as the move's write needs it, and an origin on
+              // disk whose path names the repository.
+              const origin = join(temp("merged-app-"), "github.com", "o", "r.git");
+              g(dir, "clone", "-q", "--bare", g(dir, "remote", "get-url", "origin"), origin);
+              g(dir, "remote", "set-url", "origin", origin);
+              writeFileSync(
+                join(dir, ".claude", "app-token.json"),
+                JSON.stringify({
+                  token: "app-tok",
+                  expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+                  repo: "o/r",
+                  app: "12",
+                }),
+              );
+              const said = run(dir, ["github", "--inbox"], {
+                STUB_DRAFTS: "44",
+                WORKFLOW_APP_ID: "12",
+                WORKFLOW_APP_KEY: "key",
+              });
+              expect(said).toMatch(/^GitHub: #44 retargeted to test, #41 merged\.$/m);
+              expect(readFileSync(join(dir, "asked.log"), "utf8")).toContain(
+                "pr edit 44 --base test",
+              );
+              expect(said).toMatch(
+                /^GitHub: #41 merged into test: none of the queue's own marked ready conflicts; 1 draft left\.$/m,
+              );
+              expect(existsSync(note(dir))).toBe(false);
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+            }
+          },
+        );
+
+        it(
           "when the open pull request is a fork's, then its head's namesake on origin is not tried",
           { timeout: 30_000 },
           () => {
@@ -1594,7 +1766,7 @@ else say([]);
             try {
               deliver(dir, "m1", mergedFrom("other"));
               expect(run(dir, ["github", "--inbox"], { STUB_FORK: "43" }).trim()).toBe(
-                "GitHub: #41 merged into test: none of the queue's own conflicts.",
+                "GitHub: #41 merged into test: none of the queue's own marked ready conflicts.",
               );
               expect(existsSync(note(dir))).toBe(false);
             } finally {
@@ -1649,6 +1821,135 @@ else say([]);
           });
       });
 
+      describe("a draft marked ready is noted when it is behind its base", () => {
+        /** #`number`, marked ready for review, from `head`. */
+        const undrafted = (number: number, head: string) => ({
+          ...merged,
+          action: "ready_for_review",
+          number,
+          pull_request: {
+            ...merged.pull_request,
+            number,
+            state: "open",
+            merged: false,
+            merged_at: null,
+            closed_at: null,
+            updated_at: "2026-11-15T10:26:00Z",
+            html_url: `https://github.com/o/r/pull/${number}`,
+            head: { ...merged.pull_request.head, ref: head },
+          },
+        });
+        const note = (dir: string, number = 43) => join(dir, "plans", "github", `${number}.md`);
+        const at =
+          /\n\nundrafted, 15 November 2026 \d\d:26, by javi: https:\/\/github\.com\/o\/r\/pull\/43\n/;
+
+        it(
+          "when it is behind, then it is noted and the assistant started",
+          { timeout: 30_000 },
+          () => {
+            // Behind with no conflict: noted all the same.
+            const dir = project(false, []);
+            try {
+              const starts = join(dir, "starts.log");
+              deliver(dir, "u1", undrafted(43, "search-shortcut"));
+              expect(run(dir, ["github", "--inbox"], { WORKFLOW_STARTS_LOG: starts })).toMatch(
+                /^GitHub: #43 marked ready, noted: behind test; assistant started\. /,
+              );
+              const text = readFileSync(note(dir), "utf8");
+              expect(text).toMatch(at);
+              expect(text).toMatch(/\n {4}behind test: 1\n\n$/);
+              expect(existsSync(starts)).toBe(true);
+              expect(notesWaiting(join(dir, "plans", "github"))).toEqual(["plans/github/43.md"]);
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+            }
+          },
+        );
+
+        it(
+          "when it is not behind, then one line is said, no note written and no chat started",
+          { timeout: 30_000 },
+          () => {
+            const dir = project(false, []);
+            try {
+              g(dir, "switch", "-q", "search-shortcut");
+              g(dir, "merge", "-q", "--no-edit", "origin/test");
+              g(dir, "push", "-q", "origin", "search-shortcut");
+              const starts = join(dir, "starts.log");
+              deliver(dir, "u1", undrafted(43, "search-shortcut"));
+              expect(run(dir, ["github", "--inbox"], { WORKFLOW_STARTS_LOG: starts }).trim()).toBe(
+                "GitHub: #43 marked ready: not behind test.",
+              );
+              expect(existsSync(note(dir))).toBe(false);
+              expect(existsSync(starts)).toBe(false);
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+            }
+          },
+        );
+
+        it(
+          "when it is another person's, then nothing is said or noted",
+          { timeout: 30_000 },
+          () => {
+            const dir = project(false, []);
+            try {
+              deliver(dir, "u1", undrafted(38, "block-commands"));
+              expect(run(dir, ["github", "--inbox"]).trim()).toBe("GitHub: nothing new.");
+              expect(existsSync(note(dir, 38))).toBe(false);
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+            }
+          },
+        );
+
+        it(
+          "when it is another person's that a plan names, merged since or a draft again, then nothing is noted",
+          { timeout: 30_000 },
+          () => {
+            const dir = project(false, []);
+            try {
+              for (const [id, now] of [
+                ["u1", { author: { login: "anton" } }],
+                ["u2", { state: "MERGED" }],
+                ["u3", { isDraft: true }],
+              ] as const) {
+                deliver(dir, id, undrafted(43, "search-shortcut"));
+                expect(
+                  run(dir, ["github", "--inbox"], { STUB_NOW: JSON.stringify(now) }).trim(),
+                ).toBe("GitHub: nothing new.");
+              }
+              expect(existsSync(note(dir))).toBe(false);
+              // Its base moved since it was marked: read against the base it has now.
+              const moved = { ...undrafted(43, "search-shortcut") };
+              moved.pull_request = { ...moved.pull_request, base: { ref: "gone" } };
+              deliver(dir, "u4", moved);
+              expect(run(dir, ["github", "--inbox"], { STUB_NOW: "{}" })).toMatch(
+                /^GitHub: #43 marked ready, noted: behind test[.;]/,
+              );
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+            }
+          },
+        );
+
+        it("when the fetch fails, then the note says behind not read", { timeout: 30_000 }, () => {
+          const dir = project(false, []);
+          try {
+            rmSync(g(dir, "remote", "get-url", "origin"), { recursive: true, force: true });
+            deliver(dir, "u1", undrafted(43, "search-shortcut"));
+            expect(run(dir, ["github", "--inbox"])).toMatch(
+              /^GitHub: #43 marked ready, noted: behind not read[.;]/,
+            );
+            const text = readFileSync(note(dir), "utf8");
+            expect(text).toMatch(at);
+            expect(text).toMatch(/\n {4}behind: not read\n\n$/);
+          } finally {
+            rmSync(dir, { recursive: true, force: true });
+          }
+        });
+      });
+
       it(
         "plans github reads the merges since its last read, none on a first read",
         { timeout: 30_000 },
@@ -1675,7 +1976,7 @@ else say([]);
               JSON.stringify({ ...seen, readAt: new Date(Date.now() - 3_600_000).toISOString() }),
             );
             expect(run(dir, ["github"], { STUB_MERGED })).toContain(
-              "GitHub: #46 merged into main: none of the queue's own conflicts.",
+              "GitHub: #46 merged into main: none of the queue's own marked ready conflicts.",
             );
           } finally {
             rmSync(dir, { recursive: true, force: true });
@@ -1997,7 +2298,7 @@ else say([]);
           );
           expect(said).toContain(`GitHub: #13 was not closed, merged as #41, noted: ${why}.`);
           expect(said).toContain(
-            "GitHub: #41 merged into main: none of the queue's own conflicts.",
+            "GitHub: #41 merged into main: none of the queue's own marked ready conflicts.",
           );
           const note = readFileSync(join(dir, "plans", "github", "41.md"), "utf8");
           expect(note).not.toContain("\nmerged, ");

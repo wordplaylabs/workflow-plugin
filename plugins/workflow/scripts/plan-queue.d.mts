@@ -640,7 +640,17 @@ export function writtenAt(plans: { state: string; mtime?: number }[], log?: stri
 export function unreadPlans(dir?: string): { headless: string[]; failed: string[] };
 export function resetTime(usage: Partial<Usage> | null, transcriptText?: string): number;
 /** A pull request as `behindOf` sorts it. */
-export type Sorted = { number: number; head: string; login: string };
+export type Sorted = { number: number; head: string; login: string; draft?: boolean };
+/** By how many commits `head` is behind `base` on origin, or unread. */
+export function behindBy(
+  head: string,
+  base: string,
+  options?: {
+    run?: (args: string[], options?: { env?: NodeJS.ProcessEnv; timeout?: number }) => string;
+    fetch?: boolean;
+    deadline?: number;
+  },
+): { behind: number } | { unread: true; why?: string; fetched?: false };
 /** Of `behindOf`'s answer, those a trial merge into `base` finds in conflict, or unread. */
 export function conflictsOf(
   behind: { own: Sorted[]; stacked: Sorted[]; theirs: Sorted[] },

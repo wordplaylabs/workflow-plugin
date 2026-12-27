@@ -87,9 +87,11 @@ export function offerBox(text = "") {
  * `node_id` of a comment, a review or an inline comment, `kind` one of `opened`
  * (an issue), `labeled`, `comment`, `ticked` (the offer's box ticked in an
  * issue's comment, `author` who ticked and `of` who wrote the comment, `text`
- * the ticked line), `review`, `closed` (a pull request) and
+ * the ticked line), `review`, `closed` (a pull request), `undrafted` (a
+ * draft pull request marked ready for review, `author` who marked it) and
  * `failed` (a run that failed on a pull request, with `workflow`, `run` and
- * `sha`), `pull` true on a pull request; a `closed` one has `base` too. An event the queue takes nothing
+ * `sha`), `pull` true on a pull request; a `closed` and an `undrafted` one
+ * have `base` and `fork` too. An event the queue takes nothing
  * from is no item, and no edit of a comment but that tick is one.
  */
 export function itemsOfDelivery(event, payload = {}, deliveryId = "") {
@@ -218,7 +220,10 @@ export function itemsOfDelivery(event, payload = {}, deliveryId = "") {
       },
     ];
   }
-  if (event === "pull_request" && payload.action === "closed" && pr)
+  // Closed, or a draft marked ready for review: the two actions read of a
+  // pull request (decisions.md#merge-refreshes-the-rest).
+  const undrafted = payload.action === "ready_for_review";
+  if (event === "pull_request" && (payload.action === "closed" || undrafted) && pr)
     return [
       {
         ...base(pr, true),
@@ -233,10 +238,14 @@ export function itemsOfDelivery(event, payload = {}, deliveryId = "") {
             pr.base?.repo?.full_name &&
             pr.head.repo.full_name !== pr.base.repo.full_name,
           ),
-        kind: "closed",
-        merged: Boolean(pr.merged),
+        ...(undrafted
+          ? { kind: "undrafted", at: pr.updated_at || "" }
+          : {
+              kind: "closed",
+              merged: Boolean(pr.merged),
+              at: pr.merged_at || pr.closed_at || "",
+            }),
         author: payload.sender?.login || "",
-        at: pr.merged_at || pr.closed_at || "",
         text: pr.body || "",
       },
     ];
@@ -541,7 +550,7 @@ const ITEMS_KEPT = 5000;
  * `slug` (the app's), `people` (the logins the project file's **People**
  * gives, lower-cased), `labels` (the labels the project file's `labels` key
  * names, lower-cased) and `issuesOff` (every delivery is marked seen, and only
- * failed runs and merges are events). A comment from a person `people` names
+ * failed runs, merges and drafts marked ready are events). A comment from a person `people` names
  * is an event on any issue and any pull request, a review or an inline
  * comment of theirs when it has words; another writer's only where it
  * mentions the app, on an issue a plan carries or names `Related`
@@ -555,6 +564,9 @@ const ITEMS_KEPT = 5000;
  * pull request merged, told once by its number, `issues` the ones its
  * description closes, by `closesOf`, whoever wrote it, or `[]` with issues
  * off, with `base` and `head`; nobody is gated, since only a person with write access merges),
+ * `undrafted` (a draft of the queue's own, not from a fork, marked ready for
+ * review, with `base` and `head`; nobody is gated, since only a person with
+ * write access marks one),
  * `failed` (a run that failed on the queue's
  * own pull request, `by` its workflow, with `run` and `sha`), `prompt` (the
  * repository's own workflow, `ACTIONS_BOT`, opened an issue or commented on an
@@ -601,9 +613,10 @@ export function githubEvents(seen = NOTHING_SEEN, items = [], context = {}) {
     }
     const merge = item.kind === "closed" && item.merged;
     // With issues off, a delivery is still marked seen, so turning issues on
-    // later replays none of it; a failed run and a merge are events either
-    // way (decisions.md#merge-refreshes-the-rest).
-    if (context.issuesOff && item.kind !== "failed" && !merge) continue;
+    // later replays none of it; a failed run, a merge and a draft marked ready
+    // are events either way (decisions.md#merge-refreshes-the-rest).
+    const undrafted = item.kind === "undrafted";
+    if (context.issuesOff && item.kind !== "failed" && !merge && !undrafted) continue;
     if (item.kind === "failed") {
       // **A run is told once, by its id and attempt**, whether a delivery or
       // a read brought it. The app's own pull request is set off by the app:
@@ -637,6 +650,23 @@ export function githubEvents(seen = NOTHING_SEEN, items = [], context = {}) {
         base: item.base || "",
         head: item.head || "",
         fork: Boolean(item.fork),
+        by: item.author || "",
+        at: item.at || "",
+        url: item.url || "",
+        title: item.title || "",
+        text: "",
+      });
+      continue;
+    }
+    if (undrafted) {
+      // **A draft of the queue's own marked ready**, and no other's; a
+      // redelivery is told by its delivery id, and no author gate is passed.
+      if (item.fork || !(own.has(item.number) || (item.head && own.has(item.head)))) continue;
+      events.push({
+        kind: "undrafted",
+        number: item.number,
+        base: item.base || "",
+        head: item.head || "",
         by: item.author || "",
         at: item.at || "",
         url: item.url || "",
@@ -836,6 +866,11 @@ export function noteFor(event, { first = false } = {}) {
         ].filter(Boolean);
     return `${head}merged, ${noteTime(event.at)}, into ${event.base} by ${event.by}: ${event.url}\n${lines.map((line) => `${line}\n`).join("")}\n`;
   }
+  // A draft marked ready: who marked it and, under it, by how many commits it
+  // is behind its base, or that it was not read
+  // (decisions.md#merge-refreshes-the-rest).
+  if (event.kind === "undrafted")
+    return `${head}undrafted, ${noteTime(event.at)}, by ${event.by}: ${event.url}\n    ${event.behind ? `behind ${event.base}: ${event.behind}` : "behind: not read"}\n\n`;
   return `${head}${event.kind}, ${noteTime(event.at)}, by ${event.by} (${event.permission}): ${event.url}\n${text ? `${text}\n` : ""}\n`;
 }
 

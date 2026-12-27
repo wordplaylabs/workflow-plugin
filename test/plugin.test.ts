@@ -1334,7 +1334,7 @@ describe("a line two files hold alike", () => {
     ["Follows: plans/<x>.md, <", [handing], "plan-queue.mjs", "Follows: ${path},"],
     ["Lands: fix.", [planner, handing, landing], "plan-queue.mjs", "^Lands:\\s+(?:fix("],
     ["Lands: fix, now.", [handing, landing], "plan-queue.mjs", "(,\\s+now)?"],
-    ["Lands: refresh.", [handing, landing, github], "plan-queue.mjs", "|(refresh)|"],
+    ["Lands: refresh.", [handing, landing], "plan-queue.mjs", "|(refresh)|"],
     ["; lands in #<n>.", [handing, github], "plan-queue.mjs", "(lands\\s+in|stacked\\s+on)"],
     ["The words", [planner, handing], "reviews.mjs", "/^## The words"],
     ["## Dropped, <date>", [planner, handing], "plan-queue.mjs", "/^## Dropped"],

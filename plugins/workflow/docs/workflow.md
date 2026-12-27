@@ -451,8 +451,8 @@ nothing. Its steps are in `docs/landing.md`, "The `Lands` line".
 - **A fix wanted now** (`Lands: fix, now.`, on the owner's word only):
   pushed straight to the branch, its `run` read, and listed in the day's
   fixes. (decisions.md#fix-now-landing)
-- **A refresh** (`Lands: refresh.`): the assistant's, after a merge; no
-  commit of its own. (decisions.md#merge-refreshes-the-rest)
+- **A refresh** (`Lands: refresh.`): the assistant's, after a merge or on the
+  owner's word; no commit of its own. (decisions.md#merge-refreshes-the-rest)
 
 **The description is a short list of what changed**: the main changes,
 five bullets as a rule, each a bold lead and one plain sentence of what
@@ -496,12 +496,18 @@ one a `Related` line names. (decisions.md#refresh-only-your-own)
 **A merge refreshes the queue's other pull requests it left
 conflicting.** When a pull request merges into a branch, the queue checks
 with git, changing no branch, whether that branch would merge cleanly into
-each of its own open pull requests on it, or stacked on the merged one.
-Only a conflict reaches the assistant, by the webhook, and the assistant
+each of its own open pull requests marked ready on it, or stacked on the
+merged one. Only a conflict reaches the assistant, by the webhook, and the assistant
 writes one refresh plan for those in conflict, `Lands: refresh.`, put
 first on the owner's standing word; the executor merges the base into each
 and pushes it to its own branch. One merely behind its base is left as it
-is; another person's is left until the owner says so. The owner is told
+is; another person's is left until the owner says so. A draft is
+left too, in conflict or not, by a merge and by a plan's start, until the
+owner says he is about to look at it or marks it ready on GitHub, which
+reaches the assistant by the webhook; then it is refreshed once, when it
+is behind its base. A plan built on a draft merges the draft's base in
+only when the draft conflicts with it. The steps are in
+`docs/handing-on.md`, "A refresh plan". The owner is told
 which were refreshed when he next writes in his own assistant chat.
 (decisions.md#merge-refreshes-the-rest) The queue's own stacked on the
 merged one are moved to the merged one's base by the queue, before the

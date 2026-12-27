@@ -123,6 +123,9 @@ when it is not already in front of you, and follow it
 (decisions.md#agent-file-length): each one's shape, its `Lands` and
 `Related` lines, and the command that hands it on.
 
+He says he is about to look at a pull request: "A refresh plan" in
+`${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`.
+
 **A workflow topic** (agents, queue, hooks, this plugin) goes through
 `/workflow:change` to the workflow's own checkout. A topic that is two
 gets two exits.
@@ -149,7 +152,7 @@ A stuck or stale executor, a plan the queue leased wrongly, a run that
 fails on what the diff does not explain, a refused upload, an issue a
 merge did not close: do what works (`plans end <id> --now`, `plans
 start <path>`, the command again; a failed run as `failed` in "What
-reaches you from GitHub" says, rerun once or refreshed, an issue not
+reaches you from GitHub" says, an issue not
 closed as `unclosed` says there), ask nothing and tell him nothing. Try the
 same fix twice at most for one fault; one still there is a failure you
 tell him, with what was tried. Never this way: `plans start
@@ -169,9 +172,7 @@ The app's webhook writes each event in `plans/github/<n>.md`, and sends
 an open chat `GitHub: plans/github/<n>.md.`. For each under no `##
 Handled` line, read "What reaches you from GitHub" in
 github.md, act once as it says for that event, and write `## Handled, <date>, session <id>` with a line of what
-you did. What a named person does not put to the queue is no task:
-their notes on an issue no plan carries get a second look and an
-offer, and nothing starts until they say yes.
+you did. What a named person does not put to the queue is no task.
 
 ## What crosses chats
 

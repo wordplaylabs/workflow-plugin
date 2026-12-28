@@ -6,9 +6,9 @@ word.
 
 **A compact project** (`form: compact`) is linked by the same steps,
 its maker's chat standing wherever this file says the assistant chat.
-A message for it is given to a chat of the project that is open: the
-one that last sent a message to the project now writing, else the one
-started last. With none open it waits in `plans/inbox/`, no chat is
+A message for it is given to one of its open chats: the one of them
+that last sent a message to the project now writing, else the one its
+owner last used. With none open it waits in `plans/inbox/`, no chat is
 opened for it, and the next chat opened there is given it. A compact
 project whose line for another is marked `fetch` asks there only while
 a chat of it is open, and at `plans fetch`; until it asks, a message

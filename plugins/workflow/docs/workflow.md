@@ -295,10 +295,10 @@ decisions.md#machine-fetches)
 
 **A compact project takes other projects' messages.** It sends by
 `plans send` and is linked as any project, its maker's chat standing
-where the assistant's does. A message for it is kept and given to a
-chat of the project that is open, the one that last sent a message to
-the project now writing, else the one started last; with none open it
-waits for the next chat opened, and no chat is opened for it. With a
+where the assistant's does. A message for it is kept and given to one
+of its open chats, the one of them that last sent a message to the
+project now writing, else the one its owner last used; with none open
+it waits for the next chat opened, and no chat is opened for it. With a
 project marked `fetch`, it fetches only while a chat of it is open. Its steps are in
 `agents/maker.md`, "A message from another project", and
 `docs/linking.md`. (decisions.md#compact-takes-messages)

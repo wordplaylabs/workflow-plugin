@@ -775,7 +775,7 @@ describe("the daily prompt", () => {
       "Daily: .claude/workflow.md.",
       "Tokens: plans tokens.",
       "Twins: plans/a.md and plans/b.md are both written.",
-      "Message: plans/messages/1.md.\nSent by the assistant chat of the project Lab.",
+      "Message: plans/messages/1.md.\nSent by a chat of the project Lab.",
       "Report: runs/a/report.md.",
     ])
       expect(ownPrompt(not), not).toBe(false);

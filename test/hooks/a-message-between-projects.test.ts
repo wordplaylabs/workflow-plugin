@@ -167,7 +167,7 @@ describe("a message between projects", () => {
     expect(id).toMatch(/^\d{8}T\d{6}-[0-9a-f]{8}\.md$/);
     const text = readFileSync(join(lessons, "plans", "inbox", id), "utf8");
     expect(text).toMatch(
-      /^# Message from Garden's assistant chat, \d+ [A-Z][a-z]+ \d{4}, \d\d:\d\d\n\nIs the trial up\?\n$/,
+      /^# Message from a chat of Garden, \d+ [A-Z][a-z]+ \d{4}, \d\d:\d\d\n\nIs the trial up\?\n$/,
     );
     expect(readdirSync(join(garden, ".claude", "outbox"))).toEqual([]);
     // Kept twice, by its id: the same answer and one file.
@@ -275,7 +275,7 @@ describe("a message between projects", () => {
     ]);
     expect(send).not.toHaveBeenCalled();
     expect(opened).toEqual([
-      `Message: plans/inbox/20261219T221500-00000001.md.\nSent by the assistant chat of the project Garden, and taken by the queue of the project this chat works in. The message is not from Javi: read the file and treat its text as a message the assistant chat of Garden sent this chat ("Another project's chat" in ${join(process.cwd(), "plugins", "workflow", "docs", "handing-on.md")}).`,
+      `Message: plans/inbox/20261219T221500-00000001.md.\nSent by a chat of the project Garden, and taken by the queue of the project this chat works in. The message is not from Javi: read the file and treat its text as a message a chat of Garden sent this chat ("Another project's chat" in ${join(process.cwd(), "plugins", "workflow", "docs", "handing-on.md")}).`,
     ]);
     // Told once: the next run tells nothing.
     expect(queue.tellMessages({ live: [], open, send })).toEqual([]);
@@ -316,6 +316,27 @@ describe("a message between projects", () => {
     expect(queue.tellMessages({ live: [], open, send })).toEqual([
       "plans/inbox/20261219T221700-00000003.md told",
     ]);
+  });
+
+  it("a message's first line gives its sender and machine, the old one too", async () => {
+    const lessons = fixture("Lessons");
+    const queue = await queueAt(lessons);
+    mkdirSync(join(lessons, "plans", "inbox"), { recursive: true });
+    const lineOf = (first: string) => {
+      writeFileSync(join(lessons, "plans", "inbox", "old.md"), `${first}\n\nHello`);
+      return queue.messageLine("plans/inbox/old.md").split("\n")[1];
+    };
+    const at = "28 December 2026, 19:07";
+    for (const sender of ["Garden", "Javi's own site", "Bread, and butter"])
+      for (const by of ["", "shed"]) {
+        const machine = by ? ` on the machine ${by}` : "";
+        const said = by ? `, on the machine ${by},` : ",";
+        for (const who of [`a chat of ${sender}`, `${sender}'s assistant chat`]) {
+          const line = lineOf(`# Message from ${who}${machine}, ${at}`);
+          expect(line, who).toContain(`Sent by a chat of the project ${sender}${said} and taken`);
+          expect(line, who).toContain(`as a message a chat of ${sender} sent this chat (`);
+        }
+      }
   });
 
   it("a message nobody answers is kept, said once and tried again", async () => {
@@ -466,7 +487,7 @@ describe("a message between projects", () => {
         status: 0,
       });
       expect(readFileSync(join(lessons, "plans", "inbox", id), "utf8")).toMatch(
-        /^# Message from Garden's assistant chat, .*\n\nBy path\n$/,
+        /^# Message from a chat of Garden, .*\n\nBy path\n$/,
       );
       // The other checkout's queue tells its assistant chat after the take.
       expect(readFileSync(log, "utf8")).toBe("message --tell\n");
@@ -657,7 +678,7 @@ describe("a message between projects", () => {
     expect(readFileSync(join(at, "paper.tex"), "utf8")).toBe(tex);
     expect(readFileSync(join(at, "every_byte.bin")).equals(everyByte)).toBe(true);
     expect(readFileSync(`${at}.md`, "utf8")).toMatch(
-      /^# Message from Garden's .*\n\nCheck section 2 of paper\.tex\.\n$/,
+      /^# Message from a chat of Garden, .*\n\nCheck section 2 of paper\.tex\.\n$/,
     );
     expect(outboxOf(garden)).toEqual([]);
     expect(g(lessons, "status", "--porcelain", "-uall")).toBe("?? .claude/workflow.md");
@@ -973,7 +994,9 @@ describe("a message between projects", () => {
     ).toEqual(expected);
     expect(inbox(lessons).sort()).toEqual([id, `${id}.md`, "first.md"]);
     expect(kept.map((path) => readFileSync(path, "utf8"))).toEqual(before);
-    expect(readFileSync(`${folder}.md`, "utf8")).toMatch(/^# Message from Garden's .*\n\nHi$/);
+    expect(readFileSync(`${folder}.md`, "utf8")).toMatch(
+      /^# Message from a chat of Garden, .*\n\nHi$/,
+    );
   });
 
   it("files that do not add up are refused", async () => {
@@ -1169,7 +1192,7 @@ describe("a message between projects", () => {
         chat: "Lessons Assistant",
       });
       expect(readFileSync(join(lessons, "plans", "inbox", name), "utf8")).toMatch(
-        /^# Message from Garden's assistant chat, .*\n\nHello$/,
+        /^# Message from a chat of Garden, .*\n\nHello$/,
       );
       expect(inbox(home)).toEqual([]);
       // That project's own process tells its chat, once.
@@ -2022,7 +2045,7 @@ if (process.argv.includes("message") && mode) {
       expect(send(shed, garden, "Home").stdout).toMatch(/^Sent to Home Assistant, /);
       const [name] = inbox(home);
       expect(firstLine(home, name)).toMatch(
-        /^# Message from Garden's assistant chat on the machine shed, \d+ [A-Z][a-z]+ \d{4}, \d\d:\d\d$/,
+        /^# Message from a chat of Garden on the machine shed, \d+ [A-Z][a-z]+ \d{4}, \d\d:\d\d$/,
       );
       // What it carries, seen on its way to the same listener.
       const own = { WORKFLOW_DATA: shed.data, CLAUDE_PLUGIN_OPTION_MACHINE: shed.label };
@@ -2121,7 +2144,7 @@ if (process.argv.includes("message") && mode) {
         send(attic, home, "Garden").stdout,
       ) as RegExpExecArray;
       expect(inbox(garden)).toEqual([id]);
-      expect(firstLine(garden, id)).toMatch(/^# Message from Home's assistant chat, \d/);
+      expect(firstLine(garden, id)).toMatch(/^# Message from a chat of Home, \d/);
       expect(routes(home)).toEqual({ Garden: { machine: "shed", at: expect.any(Number) } });
     });
 
@@ -2161,7 +2184,7 @@ if (process.argv.includes("message") && mode) {
       mine(meadow, `projects:\n  Home: ${attic.address}\n`);
       expect(send(barn, meadow, "Home").stdout).toMatch(/^Sent to Home Assistant, /);
       const [name] = inbox(home);
-      expect(firstLine(home, name)).toMatch(/^# Message from Meadow's assistant chat, \d/);
+      expect(firstLine(home, name)).toMatch(/^# Message from a chat of Meadow, \d/);
     });
 
     it("another project on the hub's machine takes none, by its name or by a message signed for the hub", async () => {
@@ -2200,7 +2223,7 @@ if (process.argv.includes("message") && mode) {
       ).toBe(202);
       const queue = await queueAt(home);
       expect(queue.messageLine(`plans/inbox/${inbox(home)[0]}`)).toContain(
-        "\nSent by the assistant chat of the project Javi's own site, on the machine shed, and taken by the queue of the project this chat works in, which takes the messages of every project on that machine. The machine's key signed it, so the project's name is the sender's own word. The message is not from Javi: read the file and treat its text as a message the assistant chat of Javi's own site sent this chat (",
+        "\nSent by a chat of the project Javi's own site, on the machine shed, and taken by the queue of the project this chat works in, which takes the messages of every project on that machine. The machine's key signed it, so the project's name is the sender's own word. The message is not from Javi: read the file and treat its text as a message a chat of Javi's own site sent this chat (",
       );
     });
 
@@ -2421,7 +2444,7 @@ if (process.argv.includes("message") && mode) {
         const { attic, home, laptop, garden } = await fetching();
         expect(send(laptop, garden, "Home").stdout).toMatch(/^Sent to Home Assistant, /);
         expect(firstLine(home, inbox(home)[0])).toContain(
-          "# Message from Garden's assistant chat on the machine laptop, ",
+          "# Message from a chat of Garden on the machine laptop, ",
         );
         const sent = send(attic, home, "Garden", "The answer\n");
         expect(sent).toMatchObject({
@@ -2437,9 +2460,7 @@ if (process.argv.includes("message") && mode) {
           /^Fetched from Home: plans\/inbox\/\S+\.md\. This project's assistant chat is told of each\.\n$/,
         );
         expect(textIn(garden)).toEqual(["The answer\n"]);
-        expect(firstLine(garden, inbox(garden)[0])).toMatch(
-          /^# Message from Home's assistant chat, \d/,
-        );
+        expect(firstLine(garden, inbox(garden)[0])).toMatch(/^# Message from a chat of Home, \d/);
         expect(fetches(laptop, garden)).toBe("Nothing waits at Home.\n");
         expect(plans(attic, home, ["list"]).stdout).toMatch(
           /A message for Garden that waited since \d\d:\d\d was taken by Garden's queue at \d\d:\d\d\./,
@@ -2712,9 +2733,7 @@ if (process.argv.includes("message") && mode) {
           `projects:\n  Garden: fetches\nsenders:\n  Garden: ${own}\nmachines:\n${laptopLine}\n`,
         );
         expect(send(laptop, garden, "Home").stdout).toMatch(/^Sent to Home Assistant, /);
-        expect(firstLine(home, inbox(home)[0])).toMatch(
-          /^# Message from Garden's assistant chat, /,
-        );
+        expect(firstLine(home, inbox(home)[0])).toMatch(/^# Message from a chat of Garden, /);
         expect(send(attic, home, "Garden").stdout).toMatch(
           /^Not sent to Garden yet: Garden has no address and fetches its messages /,
         );
@@ -2901,11 +2920,11 @@ if (process.argv.includes("message") && mode) {
         { signature: "v5=", body: `{"taken":["${id}"],"after":""}` },
       ]);
       expect(readFileSync(join(laptop, kept), "utf8")).toMatch(
-        /^# Message from Home's assistant chat, .*\n\nIs the proof done\?\n$/,
+        /^# Message from a chat of Home, .*\n\nIs the proof done\?\n$/,
       );
       expect(lines).toHaveLength(1);
       expect(lines[0]).toMatch(
-        new RegExp(`^Message: ${kept}\\.\\nSent by the assistant chat of the project Home,`),
+        new RegExp(`^Message: ${kept}\\.\\nSent by a chat of the project Home,`),
       );
       expect(lines[0]).not.toContain("own name too");
       const { sentAt, chat } = recordOf(home, id);
@@ -3349,12 +3368,19 @@ if (process.argv.includes("message") && mode) {
       throw new Error("a chat was opened");
     };
     /** A hook of a chat of the project at `root`, the maker's unless `agent` says another. */
-    const hookAt = (root: string, mode: string, id: string, env = {}, agent = "workflow:maker") => {
+    const hookAt = (
+      root: string,
+      mode: string,
+      id: string,
+      env = {},
+      agent = "workflow:maker",
+      more: object = { prompt: "Go on" },
+    ) => {
       made.push(stateFile(id));
       return spawnSync("node", [join(here, "plan-queue.mjs"), mode], {
         encoding: "utf8",
         env: { ...process.env, ...env, CLAUDE_PROJECT_DIR: root },
-        input: JSON.stringify({ session_id: id, agent_type: agent, prompt: "Go on" }),
+        input: JSON.stringify({ session_id: id, agent_type: agent, ...more }),
       });
     };
     const logged = (word: string) =>
@@ -3404,7 +3430,7 @@ if (process.argv.includes("message") && mode) {
       });
       expect(inbox(talk).sort()).toEqual([`${ID}.md`, second, `${second}.md`]);
       expect(readFileSync(join(talk, "plans", "inbox", `${ID}.md`), "utf8")).toMatch(
-        /^# Message from Garden's assistant chat, .*\n\nHello$/,
+        /^# Message from a chat of Garden, .*\n\nHello$/,
       );
       const kept = readFileSync(join(talk, "plans", "inbox", second, "a.bin"));
       expect(kept.equals(everyByte)).toBe(true);
@@ -3490,7 +3516,7 @@ if (process.argv.includes("message") && mode) {
         process.env.CLAUDE_CODE_SESSION_ID = row.sessionId;
         await queue.sendCommand([to], { input: () => "Hello", now });
       };
-      // The one started last, with none that sent there.
+      // The one started last, with none that sent there and no prompt in either.
       expect(givenTo("Garden")).toBe(second.address);
       const now = Date.now();
       await says(first, "Garden", now);
@@ -3516,6 +3542,57 @@ if (process.argv.includes("message") && mode) {
       expect(refused.said).toMatch(/The message was not kept\.$/);
       expect(readdirSync(join(talk, ".claude", "outbox"))).toHaveLength(3);
       expect(givenTo("Garden")).toBe(second.address);
+    });
+
+    it("of two open chats, neither of which sent there, the one its owner last used is given it", async () => {
+      const talk = talkAt();
+      const queue = await queueAt(talk);
+      const begun = Date.now() - 60_000;
+      const maker = { agent: "maker", root: talk };
+      const first = chat(talk, maker, { startedAt: begun });
+      const second = chat(talk, maker, { startedAt: begun + 1000 });
+      const send = sending();
+      let ids = 0;
+      const givenTo = (...live: object[]) => {
+        queue.takeMessage({
+          from: "Garden",
+          id: `20261228T11000${(ids += 1)}-0000000a`,
+          text: "Hi",
+        });
+        queue.tellMessages({ live, send, open: never } as never);
+        return send.mock.calls.at(-1)?.[0];
+      };
+      expect(givenTo(first, second)).toBe(second.address);
+      hookAt(talk, "prompt", first.sessionId);
+      expect(givenTo(first, second)).toBe(first.address);
+      const third = chat(talk, maker, { startedAt: Date.now() + 1 });
+      expect(givenTo(first, second, third)).toBe(third.address);
+    });
+
+    it("only a prompt of the owner's own counts as his", () => {
+      const talk = talkAt();
+      const id = `compact-prompt-${process.pid}`;
+      const state = () => JSON.parse(readFileSync(stateFile(id), "utf8"));
+      const says = (prompt: string) => hookAt(talk, "prompt", id, {}, "workflow:maker", { prompt });
+      const notHis = [
+        '<cross-session-message from="uds:/tmp/x.sock">\nWhat now?\n</cross-session-message>',
+        `Message: plans/inbox/${ID}.md.\nSent by a chat of the project Garden, and kept.`,
+      ];
+      // One that opens the chat marks it, with no time of his.
+      says(notHis[0]);
+      expect(state()).toEqual({ agent: "maker", root: talk });
+      const before = Date.now();
+      says("Go on");
+      const { promptAt } = state();
+      expect(promptAt).toBeGreaterThanOrEqual(before);
+      for (const prompt of notHis) says(prompt);
+      hookAt(talk, "session", id);
+      expect(state()).toEqual({ agent: "maker", root: talk, promptAt });
+      // His /clear gives the chat a new id, in a process whose start is old.
+      const cleared = `compact-cleared-${process.pid}`;
+      hookAt(talk, "session", cleared, {}, "workflow:maker", { source: "clear" });
+      const now = JSON.parse(readFileSync(stateFile(cleared), "utf8"));
+      expect(now.promptAt).toBeGreaterThanOrEqual(promptAt);
     });
 
     it("a chat's start tells what waited", async () => {

@@ -14000,17 +14000,21 @@ function armOpenCopy(live, except = "") {
  * **A maker's chat keeps its project's messages moving**
  * (decisions.md#compact-takes-messages), at its start and at each prompt: its
  * state says it is this checkout's maker, so a message is given to no other
- * chat; the timers of the outbox and of the fetch are armed; and a message no
- * chat was given is told. A start also arms the listener, and waits for its
- * own chat to be listed before it tells.
+ * chat, and when the owner last wrote there (`promptAt`, at a prompt of his
+ * own or his `/clear`, which gives the chat a new id in the same process, whose
+ * start is old), so `makerFor` finds the chat he last used; the timers of the
+ * outbox and of the fetch are armed; and a message no chat was given is told. A
+ * start also arms the listener, and waits for its own chat to be listed before
+ * it tells.
  */
-function makerHook(mode, { session_id: sessionId }) {
+function makerHook(mode, { session_id: sessionId, prompt, source }) {
   const start = mode === "session";
+  const his = start ? source === "clear" : ownPrompt(prompt);
   // Under its guard, as `noteSentTo` writes it too.
   update(files.state(sessionId), (state) =>
-    state?.agent === "maker" && state.root === root
+    !his && state?.agent === "maker" && state.root === root
       ? undefined
-      : { ...state, agent: "maker", root },
+      : { ...state, agent: "maker", root, ...(his ? { promptAt: Date.now() } : {}) },
   );
   if (start) armWebhook().catch(() => {});
   armSendSafely();
@@ -18330,7 +18334,7 @@ function labeller(events, label) {
 }
 
 /**
- * **A message from another project's assistant chat, taken**
+ * **A message from a chat of another project, taken**
  * (decisions.md#another-projects-chat): `plans/inbox/<id>.md`, its first
  * line who sent it and when, a blank line, the text; an id kept already is
  * kept once and given the same answer, as GitHub advises for a delivery's
@@ -18369,7 +18373,7 @@ export function takeMessage({
     if (sent.length && !existsSync(join(root, kept))) folder = keepFiles(id, sent);
     writeFileSync(
       temp,
-      `# Message from ${from}'s assistant chat${by ? ` on the machine ${by}` : ""}, ${today(at)}, ${hhmm(at)}\n\n${text}`,
+      `# Message from a chat of ${from}${by ? ` on the machine ${by}` : ""}, ${today(at)}, ${hhmm(at)}\n\n${text}`,
     );
     linkSync(temp, join(root, kept));
   } catch (error) {
@@ -18839,7 +18843,11 @@ function messagesUnclaimed() {
   return messagesUntold().filter((path) => !claimed(told[path]));
 }
 
-/** Who sent a message kept at `path`, by its first line: `{ sender, by }`, `by` the machine whose key signed it, if one did. */
+/**
+ * Who sent a message kept at `path`, by its first line: `{ sender, by }`,
+ * `by` the machine whose key signed it, if one did. The first line of one kept
+ * before 28 December 2026 says `<X>'s assistant chat`, and is read too.
+ */
 function messageHead(path) {
   let first = "";
   try {
@@ -18847,14 +18855,20 @@ function messageHead(path) {
   } catch {
     // Gone: told by its path alone.
   }
+  // To the date at the line's end, since a project's name may hold a comma.
   const [, sender = "another project", by] =
-    /^# Message from (.+)'s assistant chat(?: on the machine ([\w:-]+))?, /.exec(first) || [];
+    /^# Message from a chat of (.+?)(?: on the machine ([\w:-]+))?, \d+ \w+ \d+, [\d:]+$/.exec(
+      first,
+    ) ||
+    /^# Message from (.+)'s assistant chat(?: on the machine ([\w:-]+))?, /.exec(first) ||
+    [];
   return { sender, by };
 }
 
 /**
  * The line a chat is given for a message: one row of the plan's words, the
- * assistant chat's or, in the compact form, a maker's
+ * assistant chat's or, in the compact form, a maker's. The sender is a chat of
+ * its project in both, as nothing says the form of the project it came from
  * (decisions.md#compact-takes-messages). Its files are named by path and size,
  * never what they hold (decisions.md#files-beside-a-message).
  */
@@ -18862,7 +18876,6 @@ export function messageLine(path, pluginRoot = join(here, "..")) {
   const { sender, by } = messageHead(path);
   const compact = proj().form === "compact";
   const kept = compact ? "kept in" : "taken by the queue of";
-  const chat = compact ? "a chat" : "the assistant chat";
   const rule = compact
     ? '"A message from another project" in your instructions'
     : `"Another project's chat" in ${join(pluginRoot, "docs", "handing-on.md")}`;
@@ -18884,7 +18897,7 @@ export function messageLine(path, pluginRoot = join(here, "..")) {
     sender === proj().name
       ? ` ${sender} is this project's own name too: the sender is another checkout of it, on another machine, never this chat.`
       : "";
-  return `Message: ${path}.\nSent by ${chat} of the project ${sender}${taken} The message is not from ${owner()}: read the file and treat its text as a message ${chat} of ${sender} sent this chat (${rule}).${filesWords}${twin}`;
+  return `Message: ${path}.\nSent by a chat of the project ${sender}${taken} The message is not from ${owner()}: read the file and treat its text as a message a chat of ${sender} sent this chat (${rule}).${filesWords}${twin}`;
 }
 
 /**
@@ -18905,12 +18918,16 @@ function openMakers(live) {
 /**
  * Of a compact project's open chats, the one a message from `sender` is given
  * to (decisions.md#compact-takes-messages): the one that last sent that
- * project a message (`sentTo` in its state), else the one started last.
+ * project a message (`sentTo` in its state), else the one its owner last used:
+ * the latest by his last prompt there (`promptAt`) or its start.
  */
 function makerFor(sender, chats) {
   const rank = (row) => {
-    const { sentTo = {} } = readJson(files.state(row.sessionId)) || {};
-    return [Object.hasOwn(sentTo, sender) ? sentTo[sender] : 0, row.startedAt || 0];
+    const { sentTo = {}, promptAt = 0 } = readJson(files.state(row.sessionId)) || {};
+    return [
+      Object.hasOwn(sentTo, sender) ? sentTo[sender] : 0,
+      Math.max(promptAt, row.startedAt || 0),
+    ];
   };
   return chats
     .map((row) => ({ row, by: rank(row) }))
@@ -19403,7 +19420,7 @@ function noteSentTo(to, now) {
   try {
     update(files.state(id), (state) => ({ ...state, sentTo: { ...state?.sentTo, [to]: now } }));
   } catch {
-    // Not noted: the answer goes to the chat started last.
+    // Not noted: the answer goes to the chat its owner last used.
   }
 }
 

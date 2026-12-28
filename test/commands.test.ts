@@ -99,7 +99,7 @@ describe("the commands of plans", () => {
         "chat",
         "gh",
       ],
-      ...["send", "machine", "webhook", "github", "daily", "reports"],
+      ...["send", "fetch", "machine", "webhook", "github", "daily", "reports"],
     ]);
     expect(stdout).toMatch(/^plans {2,}the queue/);
     expect(stdout).toContain("\nplans pause | resume ");

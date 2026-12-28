@@ -1028,17 +1028,23 @@ function mapValues(value) {
  * The `projects` key as `[{ name, at, kind }]`, in the file's order
  * (decisions.md#sibling-projects): `kind` "path" for a value that begins
  * with `/`, a checkout on this machine, and "address" for one that begins
- * with `http://` or `https://`, its queue's listener. Any other value is
- * left out, and `plans check` says it.
+ * with `http://` or `https://`, its queue's listener. **Two values are for a
+ * project with no address** (decisions.md#messages-fetched): an address
+ * followed by the word `fetch` has `fetch: true`, where this project fetches
+ * its own messages, and the word `fetches` alone is `kind` "fetch", a project
+ * that fetches its messages here. Any other value is left out, and `plans
+ * check` says it.
  */
 export function projectsOf(value) {
-  return mapValues(value).flatMap(([name, at]) =>
-    at.startsWith("/")
-      ? [{ name, at, kind: "path" }]
-      : /^https?:\/\//.test(at)
-        ? [{ name, at, kind: "address" }]
-        : [],
-  );
+  return mapValues(value).flatMap(([name, at]) => {
+    if (at.startsWith("/")) return [{ name, at, kind: "path" }];
+    if (at === "fetches") return [{ name, at: "", kind: "fetch" }];
+    if (isAddress(at)) return [{ name, at, kind: "address" }];
+    const [address, word, ...more] = at.split(/\s+/);
+    return isAddress(address) && word === "fetch" && !more.length
+      ? [{ name, at: address, kind: "address", fetch: true }]
+      : [];
+  });
 }
 
 /**
@@ -1077,7 +1083,7 @@ export function siblingFaults(projects, senders, machines) {
       .filter(([name]) => !kept.has(name))
       .map(
         ([name]) =>
-          `projects: ${name}'s value is neither a path that begins with / nor an address that begins with http:// or https://.`,
+          `projects: ${name}'s value is none of a path that begins with /, an address that begins with http:// or https://, such an address followed by the word fetch, and the word fetches.`,
       ),
     ...mapValues(senders)
       .filter(([name]) => !Object.hasOwn(keys, name))
@@ -1233,6 +1239,9 @@ export const QUEUE_IGNORES = [
   ".claude/message-key.pem",
   ".claude/inbox-told.json",
   ".claude/message-routes.*",
+  // The messages fetched (decisions.md#messages-fetched): how the last fetch
+  // at each project went, its timer, and when each project last asked here.
+  ".claude/message-fetch.*",
   "plans/inbox/",
 ];
 

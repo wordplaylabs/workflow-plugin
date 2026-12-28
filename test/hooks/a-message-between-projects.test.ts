@@ -17,6 +17,7 @@ import type { Server } from "node:http";
 import {
   fileName,
   keyPair,
+  messageHeaders,
   packMessage,
   postMessage,
   signMessage,
@@ -516,7 +517,7 @@ describe("a message between projects", () => {
   it("with no private file a send names none, and says what the project file still has", async () => {
     const garden = fixture("Garden");
     const file = join(garden, ".claude", "workflow.local.md");
-    const none = `Lessons is not under projects in .claude/workflow.local.md. The projects named there: none. The message was not kept. To send to it, add Lessons under projects in that file, with its checkout's path on this machine or the address of a webhook on its machine. The file is ${file}: it is this checkout's own and git ignores it, so nothing is committed.`;
+    const none = `Lessons is not under projects in .claude/workflow.local.md. The projects named there: none. The message was not kept. To send to it, add Lessons under projects in that file, with its checkout's path on this machine, the address of a webhook on its machine, that address followed by the word fetch when this project has no address and fetches its messages there, or the word fetches when the other project has none and fetches them here. The file is ${file}: it is this checkout's own and git ignores it, so nothing is committed.`;
     const send = async () =>
       (await queueAt(garden)).sendCommand(["Lessons"], { input: () => "Hello" });
     expect(await send()).toEqual({ said: none, status: 1 });
@@ -535,7 +536,7 @@ describe("a message between projects", () => {
     const { garden } = await pair((dir) => dir);
     const sender = await queueAt(garden);
     expect(await sender.sendCommand(["Third"], { input: () => "Hello" })).toEqual({
-      said: `Third is not under projects in .claude/workflow.local.md. The projects named there: Lessons. The message was not kept. To send to it, add Third under projects in that file, with its checkout's path on this machine or the address of a webhook on its machine. The file is ${join(garden, ".claude", "workflow.local.md")}: it is this checkout's own and git ignores it, so nothing is committed.`,
+      said: `Third is not under projects in .claude/workflow.local.md. The projects named there: Lessons. The message was not kept. To send to it, add Third under projects in that file, with its checkout's path on this machine, the address of a webhook on its machine, that address followed by the word fetch when this project has no address and fetches its messages there, or the word fetches when the other project has none and fetches them here. The file is ${join(garden, ".claude", "workflow.local.md")}: it is this checkout's own and git ignores it, so nothing is committed.`,
       status: 1,
     });
     expect(await sender.sendCommand(["Lessons"], { input: () => " \n" })).toEqual({
@@ -2357,6 +2358,494 @@ if (process.argv.includes("message") && mode) {
       expect(stdout.split("\n").at(-2)).toMatch(
         /^This machine is named by its hostname, \S+, and its key and the projects named for it are kept under that name: under another name it has a new key and names no project, and is approved again\. The plugin's "machine" option names the machine; set it before the machine is approved\.$/,
       );
+    });
+  });
+
+  describe("a project with no address", { timeout: 60_000 }, () => {
+    type Queue = Awaited<ReturnType<typeof queueAt>>;
+    const clock = (at: number) => /\d\d:\d\d/.exec(new Date(at).toTimeString())?.[0];
+    const keyOf = (root: string) => keyPair(join(root, ".claude", "message-key.pem"));
+    const waits = (name: string, asked = "has not asked yet") =>
+      `${name} has no address and fetches its messages from this machine's webhook, and it ${asked}`;
+    const notSent = (name: string, asked?: string) =>
+      `Not sent to ${name} yet: ${waits(name, asked)}. The message is kept here until that project's queue fetches it. The chat that ran this command tells Javi now, and only this once, that the message waits and why.`;
+    /** Home, whose listener `at` is, or `beside` it on its machine, and Laptop, which has none and fetches there; both linked. */
+    const linked = async ({ names = ["Home", "Laptop"], beside = "" } = {}) => {
+      const [home, laptop] = names.map((name) => fixture(name));
+      const listener = beside ? fixture(beside) : home;
+      if (beside) for (const root of [listener, home]) expect(startsAt(root).status).toBe(0);
+      const at = await queueAt(listener);
+      const requests: { signature: string; body: string }[] = [];
+      const address = await listening({
+        answerMessage: (headers: Record<string, string>, raw: Buffer) => {
+          const signature = headers["x-workflow-signature"];
+          requests.push({ signature: signature.slice(0, 3), body: raw.toString() });
+          return at.answerMessage(headers, raw);
+        },
+      } as never);
+      mine(
+        home,
+        `projects:\n  ${names[1]}: fetches\nsenders:\n  ${names[1]}: ${keyOf(laptop).publicKey}\n`,
+      );
+      mine(
+        laptop,
+        `projects:\n  ${names[0]}: ${address} fetch\nsenders:\n  ${names[0]}: ${keyOf(home).publicKey}\n`,
+      );
+      const queue = beside ? await queueAt(home) : at;
+      return { home, laptop, address, requests, at: queue, away: await queueAt(laptop) };
+    };
+    const send = (queue: Queue, to: string, text = "Hello", options = {}) =>
+      queue.sendCommand([to], { input: () => text, ...options });
+    /** What the chat of the project at `queue` is told, by a fetch given `tell`. */
+    const told = (queue: Queue) => {
+      const lines: string[] = [];
+      const open = (_paths: string[], options: { message: string }) => {
+        lines.push(options.message);
+        return "The assistant was opened for the message.";
+      };
+      const tell = () => queue.tellMessages({ live: [], open });
+      return { lines, tell };
+    };
+    const idsIn = (root: string) =>
+      outboxOf(root)
+        .filter((name) => name.endsWith(".json"))
+        .map((name) => name.slice(0, -5))
+        .sort();
+    const recordOf = (root: string, id: string) =>
+      JSON.parse(readFileSync(join(root, ".claude", "outbox", `${id}.json`), "utf8"));
+
+    it("fetches what waits for it", async () => {
+      const { home, laptop, at, away, requests } = await linked();
+      const pause = vi.fn();
+      expect(await send(at, "Laptop", "Is the proof done?\n", { pause })).toEqual({
+        said: notSent("Laptop"),
+        status: 0,
+      });
+      expect(pause).not.toHaveBeenCalled();
+      const [id] = idsIn(home);
+      const began = clock(recordOf(home, id).at);
+      expect(at.messagesLines()).toEqual([
+        `A message for Laptop waits since ${began}: ${waits("Laptop")}.`,
+      ]);
+      // The outbox's timer neither tries it nor is armed for it.
+      expect(await at.retryMessages({ fetch: pause })).toEqual([]);
+      expect(pause).not.toHaveBeenCalled();
+      expect(existsSync(log)).toBe(false);
+
+      const { lines, tell } = told(away);
+      const kept = `plans/inbox/${id}.md`;
+      expect(await away.fetchMessages({ tell })).toEqual([{ name: "Home", took: [kept], why: "" }]);
+      expect(requests).toEqual([
+        { signature: "v5=", body: '{"taken":[],"after":""}' },
+        { signature: "v5=", body: `{"taken":["${id}"],"after":""}` },
+      ]);
+      expect(readFileSync(join(laptop, kept), "utf8")).toMatch(
+        /^# Message from Home's assistant chat, .*\n\nIs the proof done\?\n$/,
+      );
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(
+        new RegExp(`^Message: ${kept}\\.\\nSent by the assistant chat of the project Home,`),
+      );
+      expect(lines[0]).not.toContain("own name too");
+      const { sentAt, chat } = recordOf(home, id);
+      expect(Math.abs(Date.now() - sentAt)).toBeLessThan(60_000);
+      expect(chat).toBe("Laptop Assistant");
+      const listed = spawnSync("node", [join(here, "plan-queue.mjs"), "list"], {
+        encoding: "utf8",
+        env: { ...process.env, WORKFLOW_ROOT: home, CLAUDE_PROJECT_DIR: home },
+      }).stdout;
+      expect(listed).toContain(
+        `A message for Laptop that waited since ${began} was taken by Laptop's queue at ${clock(sentAt)}.\n`,
+      );
+      // A second fetch keeps nothing new.
+      expect(await away.fetchMessages({ tell })).toEqual([{ name: "Home", took: [], why: "" }]);
+      expect(inbox(laptop)).toEqual([`${id}.md`]);
+      expect(lines).toHaveLength(1);
+      // The other way is a message posted, as before.
+      expect((await send(away, "Home", "It is")).said).toMatch(/^Sent to Home Assistant, /);
+      expect(inbox(home)).toHaveLength(1);
+      for (const root of [home, laptop])
+        expect(g(root, "status", "--porcelain", "-uall")).toBe("?? .claude/workflow.md");
+    });
+
+    it("a send waits for a project that asked lately", async () => {
+      const { home, laptop, at, away } = await linked();
+      const { tell } = told(away);
+      await away.fetchMessages({ tell });
+      let looks = 0;
+      const pause = async (ms: number) => {
+        expect(ms).toBe(1000);
+        if ((looks += 1) === 3) await away.fetchMessages({ tell });
+      };
+      const sent = await send(at, "Laptop", "Hello", { pause });
+      const [name] = inbox(laptop);
+      expect(looks).toBe(3);
+      expect(sent.status).toBe(0);
+      expect(sent.said).toMatch(
+        /^Sent to Laptop Assistant, that project's assistant chat: its queue fetched the message at \d\d:\d\d and kept it as /,
+      );
+      expect(sent.said).toContain(
+        ` and kept it as plans/inbox/${name}. That project's queue starts that chat with the message as its first prompt, or sends the message to the chat when it is already open.`,
+      );
+      expect(outboxOf(home)).toEqual([]);
+      // One that does not ask meanwhile: 75 looks, a second apart.
+      const slept = vi.fn(async () => {});
+      const now = Date.now();
+      const asked = JSON.parse(
+        readFileSync(join(home, ".claude", "message-fetch.asked.json"), "utf8"),
+      ).Laptop;
+      const late = await send(at, "Laptop", "Again", { pause: slept, now });
+      expect(slept).toHaveBeenCalledTimes(75);
+      expect(late.said).toBe(notSent("Laptop", `last asked ${clock(asked)}`));
+      expect(outboxOf(home)).toHaveLength(1);
+      // One that asked three minutes ago is not waited for.
+      slept.mockClear();
+      await send(at, "Laptop", "Third", { pause: slept, now: asked + 180_000 });
+      expect(slept).not.toHaveBeenCalled();
+    });
+
+    it("a fetch cut short neither loses a message nor keeps it twice", async () => {
+      const { home, laptop, address, at, away } = await linked();
+      await send(at, "Laptop");
+      const [id] = idsIn(home);
+      const { lines, tell } = told(away);
+      // The headers come, and the body ends before its bytes do.
+      const cut = async (url: string, request: RequestInit) => {
+        const answer = await fetch(url, request);
+        if (answer.status !== 200) return answer;
+        const body = new ReadableStream({
+          pull: (stream) => stream.error(Object.assign(new Error("cut"), { code: "ECONNRESET" })),
+        });
+        return new Response(body, { status: 200, headers: answer.headers });
+      };
+      const [gone] = await away.fetchMessages({ tell, fetch: cut });
+      expect(gone).toEqual({
+        name: "Home",
+        took: [],
+        why: "a message from there did not arrive whole (ECONNRESET)",
+      });
+      expect(inbox(laptop)).toEqual([]);
+      expect(recordOf(home, id).sentAt).toBeUndefined();
+      // Kept, and the request that would say so never arrives.
+      let asks = 0;
+      const once = async (url: string, request: RequestInit) => {
+        if ((asks += 1) > 1) throw Object.assign(new Error("gone"), { code: "ECONNREFUSED" });
+        return fetch(url, request);
+      };
+      const now = Date.now();
+      const kept = `plans/inbox/${id}.md`;
+      const why = `its queue did not answer at ${address} (ECONNREFUSED)`;
+      expect(await away.fetchMessages({ tell, fetch: once, now })).toEqual([
+        { name: "Home", took: [kept], why },
+      ]);
+      expect(recordOf(home, id).sentAt).toBeUndefined();
+      const line = `Messages waiting at Home are not fetched since ${clock(now)}: ${why}. It is tried again every minute.`;
+      expect(away.fetchLines(now)).toEqual([line]);
+      // A later failure is said since the first.
+      await away.fetchMessages({ tell, fetch: once, now: now + 120_000 });
+      expect(away.fetchLines(now)).toEqual([line]);
+      // Given again: kept once, told once, and marked as taken.
+      expect((await away.fetchMessages({ tell }))[0].took).toEqual([kept]);
+      expect(inbox(laptop)).toEqual([`${id}.md`]);
+      expect(lines).toHaveLength(1);
+      expect(recordOf(home, id).sentAt).toBeGreaterThan(0);
+      expect(away.fetchLines()).toEqual([]);
+    });
+
+    it("a fetch gives a stranger nothing", async () => {
+      const { home, laptop, address, at } = await linked();
+      await send(at, "Laptop");
+      const body = '{"taken":[],"after":""}';
+      const ask = async (
+        privateKey: KeyObject,
+        { from = "Laptop", text = body, ...headers }: Record<string, string> = {},
+      ) => {
+        const id = "20261228T120000-0a1b2c3d";
+        const signed = messageHeaders({
+          ...{ from, to: "Home", id, body: text, privateKey, asks: true },
+        });
+        const answer = await fetch(address, {
+          method: "POST",
+          headers: { ...signed, ...headers },
+          body: text,
+        });
+        return { status: answer.status, text: await answer.text() };
+      };
+      const nothing = { status: 401, text: "" };
+      const { privateKey } = keyOf(laptop);
+      const { privateKey: stranger, publicKey } = keyPair(join(temp("message-key-"), "k.pem"));
+      expect(await ask(stranger)).toEqual(nothing);
+      expect(await ask(stranger, { from: "Stranger" })).toEqual(nothing);
+      expect(await ask(privateKey, { from: "Stranger" })).toEqual(nothing);
+      expect(refusals(home)).toBe(2);
+      expect(await ask(privateKey, { "x-workflow-machine": publicKey })).toEqual(nothing);
+      // Its form is under the signature: a message is no request, nor a request a message.
+      const signature = messageHeaders({
+        ...{ from: "Laptop", to: "Home", id: "20261228T120000-0a1b2c3d", body, privateKey },
+      })["x-workflow-signature"].replace("v2=", "v5=");
+      expect(await ask(privateKey, { "x-workflow-signature": signature })).toEqual(nothing);
+      for (const text of ["", "null", '{"taken":"all","after":""}', '{"taken":[1],"after":""}'])
+        expect(await ask(privateKey, { text })).toEqual({ status: 400, text: "" });
+      expect(existsSync(join(home, ".claude", "message-fetch.asked.json"))).toBe(false);
+      expect((await ask(privateKey)).status).toBe(200);
+      // A sender that is posted to, not marked, is given nothing.
+      const front = readFileSync(join(home, ".claude", "workflow.local.md"), "utf8");
+      writeFileSync(
+        join(home, ".claude", "workflow.local.md"),
+        front.replace("Laptop: fetches", `Laptop: ${address}`),
+      );
+      expect(await ask(privateKey)).toEqual({ status: 204, text: "" });
+    });
+
+    it("files are fetched with their message", async () => {
+      const { home, laptop, at, away } = await linked();
+      const folder = temp("message-files-");
+      writeFileSync(join(folder, "a.bin"), everyByte);
+      writeFileSync(join(folder, "Clock.lean"), "theorem clock\n");
+      await at.sendCommand(
+        ["Laptop", "--file", join(folder, "a.bin"), "--file", join(folder, "Clock.lean")],
+        { input: () => "See both" },
+      );
+      const [id] = idsIn(home);
+      expect(outboxOf(home).sort()).toEqual([`${id}.json`, `${id}.pack`]);
+      const { lines, tell } = told(away);
+      await away.fetchMessages({ tell });
+      const beside = join(laptop, "plans", "inbox", id);
+      expect(readFileSync(join(beside, "a.bin")).equals(everyByte)).toBe(true);
+      expect(readFileSync(join(beside, "Clock.lean"), "utf8")).toBe("theorem clock\n");
+      expect(readFileSync(`${beside}.md`, "utf8")).toMatch(/\n\nSee both$/);
+      expect(lines[0]).toContain(`plans/inbox/${id}/a.bin (256 bytes)`);
+      // Taken: its pack is gone, its record stays a day for the listing.
+      expect(outboxOf(home)).toEqual([`${id}.json`]);
+    });
+
+    it("a message refused where it is fetched stays with its sender", async () => {
+      const { home, laptop, at, away } = await linked();
+      const now = Date.now();
+      await send(at, "Laptop", "First", { now: now - 2000 });
+      await send(at, "Laptop", "Second", { now: now - 1000 });
+      const [first, second] = idsIn(home);
+      const { tell, lines } = told(away);
+      // The first alone does not verify: its text is changed on the way.
+      const changed = async (url: string, request: RequestInit) => {
+        const answer = await fetch(url, request);
+        if (answer.headers.get("x-workflow-id") !== first) return answer;
+        return new Response("Other", { status: 200, headers: answer.headers });
+      };
+      const [{ took, why }] = await away.fetchMessages({ tell, fetch: changed });
+      expect(took).toEqual([`plans/inbox/${second}.md`]);
+      expect(why).toMatch(
+        /^this project's queue refused a message from there \(HTTP 401\): Home's/,
+      );
+      expect(lines).toHaveLength(1);
+      expect(recordOf(home, first).sentAt).toBeUndefined();
+      expect(recordOf(home, second).sentAt).toBeGreaterThan(0);
+      // With no line for Home under senders: refused, counted and left there.
+      const local = join(laptop, ".claude", "workflow.local.md");
+      const front = readFileSync(local, "utf8");
+      writeFileSync(local, front.replace("  Home: " + keyOf(home).publicKey, "  Other: x"));
+      expect(await away.fetchCommand({ tell })).toBe(
+        "Not fetched from Home: this project's queue refused a message from there (HTTP 401): Home's public key is not under senders in .claude/workflow.local.md here, or the two machines' clocks are over five minutes apart.",
+      );
+      expect(refusals(laptop)).toBe(1);
+      // `plans` says it too, until a fetch passes none over.
+      expect(away.fetchLines()[0]).toMatch(
+        /^Messages waiting at Home are not fetched since \d\d:\d\d: this project's queue refused a message from there \(HTTP 401\): .* apart\. It is tried again every minute\.$/,
+      );
+      expect(inbox(laptop)).toEqual([`${second}.md`]);
+      expect(recordOf(home, first).sentAt).toBeUndefined();
+      writeFileSync(local, front);
+      expect(await away.fetchCommand({ tell })).toBe(
+        `Fetched from Home: plans/inbox/${first}.md. This project's assistant chat is told of each.`,
+      );
+      expect(away.fetchLines()).toEqual([]);
+      expect(await away.fetchCommand({ tell })).toBe("Nothing waits at Home.");
+    });
+
+    it("messages that are never kept hold back none behind them", async () => {
+      const { home, laptop, at, away } = await linked();
+      const now = Date.now();
+      for (let n = 0; n < 21; n += 1)
+        await send(at, "Laptop", `Message ${n}`, { now: now - (30 - n) * 1000 });
+      const last = idsIn(home).at(-1);
+      const { tell } = told(away);
+      const changed = async (url: string, request: RequestInit) => {
+        const answer = await fetch(url, request);
+        if ([null, last].includes(answer.headers.get("x-workflow-id"))) return answer;
+        return new Response("Other", { status: 200, headers: answer.headers });
+      };
+      expect((await away.fetchMessages({ tell, fetch: changed }))[0].took).toEqual([]);
+      expect((await away.fetchMessages({ tell, fetch: changed }))[0].took).toEqual([
+        `plans/inbox/${last}.md`,
+      ]);
+      // Then from the oldest again: with nothing changed on the way, all of them.
+      for (let n = 0; n < 2; n += 1) await away.fetchMessages({ tell });
+      expect(inbox(laptop)).toHaveLength(21);
+    });
+
+    it("a message its chat was not told of is told at the next fetch", async () => {
+      const { at, away } = await linked();
+      await send(at, "Laptop");
+      await away.fetchMessages({ tell: () => [] });
+      const { lines, tell } = told(away);
+      expect((await away.fetchMessages({ tell }))[0].took).toEqual([]);
+      expect(lines).toHaveLength(1);
+    });
+
+    it("a fetched message is kept by the checkout that fetched it alone", async () => {
+      const { home, laptop, at, away } = await linked();
+      // Another clone of the laptop's project, first on the machine's list.
+      const clone = fixture("Laptop");
+      expect(startsAt(clone).status).toBe(0);
+      const { tell } = told(away);
+      await send(at, "Laptop");
+      expect((await away.fetchMessages({ tell }))[0].took).toHaveLength(1);
+      expect(inbox(laptop)).toHaveLength(1);
+      expect(inbox(clone)).toEqual([]);
+      // One Home gives in another project's name is refused, whoever signed it.
+      await send(at, "Laptop", "Again", { pause: async () => {} });
+      const other = async (url: string, request: RequestInit) => {
+        const answer = await fetch(url, request);
+        const id = answer.headers.get("x-workflow-id");
+        if (!id) return answer;
+        const { privateKey } = keyOf(home);
+        const body = "As Garden";
+        const headers = messageHeaders({ from: "Garden", to: "Laptop", id, body, privateKey });
+        return new Response(body, { status: 200, headers });
+      };
+      const local = join(laptop, ".claude", "workflow.local.md");
+      const front = readFileSync(local, "utf8");
+      writeFileSync(
+        local,
+        front.replace("senders:\n", `senders:\n  Garden: ${keyOf(home).publicKey}\n`),
+      );
+      const [{ took, why }] = await away.fetchMessages({ tell, fetch: other });
+      expect(took).toEqual([]);
+      expect(why).toContain("(HTTP 401)");
+      expect(inbox(laptop)).toHaveLength(1);
+    });
+
+    it("another project on the listener's machine gives its own", async () => {
+      const { home, laptop, at, away } = await linked({ beside: "Listener" });
+      const path = join(temp("message-files-"), "a.bin");
+      writeFileSync(path, everyByte);
+      await at.sendCommand(["Laptop", "--file", path], { input: () => "With a file" });
+      const [id] = idsIn(home);
+      const { tell } = told(away);
+      expect(await away.fetchMessages({ tell })).toEqual([
+        { name: "Home", took: [`plans/inbox/${id}.md`], why: "" },
+      ]);
+      expect(readFileSync(join(laptop, "plans", "inbox", id, "a.bin")).equals(everyByte)).toBe(
+        true,
+      );
+      expect(recordOf(home, id)).toMatchObject({ chat: "Laptop Assistant" });
+      expect(recordOf(home, id).sentAt).toBeGreaterThan(0);
+      // A checkout that cannot answer is 503, and the message waits there.
+      await send(at, "Laptop", "Next", { pause: async () => {} });
+      writeFileSync(join(home, ".claude", "message-key.pem"), "no key");
+      expect(await away.fetchCommand({ tell })).toBe(
+        "Not fetched from Home: its queue answered HTTP 503.",
+      );
+    });
+
+    it("two checkouts of one name on two machines", async () => {
+      const { home, laptop, at, away } = await linked({ names: ["Lessons", "Lessons"] });
+      const own =
+        " Lessons is this project's own name too: the sender is another checkout of it, on another machine, never this chat.";
+      await send(at, "Lessons", "From home");
+      const there = told(away);
+      await away.fetchMessages({ tell: there.tell });
+      expect((await send(away, "Lessons", "From away")).said).toMatch(/^Sent to Lessons Assistant/);
+      const here_ = told(at);
+      here_.tell();
+      for (const [root, text] of [
+        [laptop, "From home"],
+        [home, "From away"],
+      ]) {
+        const [name] = inbox(root);
+        expect(readFileSync(join(root, "plans", "inbox", name), "utf8")).toMatch(
+          new RegExp(`\\n\\n${text}$`),
+        );
+      }
+      for (const { lines } of [there, here_]) {
+        expect(lines).toHaveLength(1);
+        expect(lines[0].endsWith(own)).toBe(true);
+      }
+    });
+
+    it("the fetch timer runs only where a project is marked", async () => {
+      const { home, laptop, away } = await linked();
+      const timers = () =>
+        existsSync(log)
+          ? readFileSync(log, "utf8")
+              .split("\n")
+              .filter((line) => line.startsWith("fetch "))
+          : [];
+      startsAt(home);
+      expect(timers()).toEqual([]);
+      const before = Date.now();
+      startsAt(laptop);
+      const [armed, ...more] = timers();
+      expect(more).toEqual([]);
+      const at = Number(/^fetch at (\d+)$/.exec(armed)?.[1]);
+      expect(at).toBeGreaterThanOrEqual(before + 60_000);
+      expect(at).toBeLessThanOrEqual(Date.now() + 60_000);
+      // Nothing is opened on its machine: its only sender's messages are fetched.
+      expect(existsSync(join(laptop, ".claude", "webhook.json"))).toBe(false);
+      expect((await away.webhookCommand(["--serve"], {})).status).toBe(1);
+      // The timer's run, at a time past: fetches, says nothing and arms the next.
+      rmSync(join(laptop, ".claude", "message-fetch.timer.json"));
+      const run = await new Promise<string>((done) =>
+        execFile(
+          "node",
+          [join(here, "plan-queue.mjs"), "fetch", "--timer", "1"],
+          { env: { ...process.env, WORKFLOW_ROOT: laptop } },
+          (_error, stdout, stderr) => done(stdout + stderr),
+        ),
+      );
+      expect(run).toBe("");
+      expect(timers()).toHaveLength(2);
+      const fetched = readFileSync(join(laptop, ".claude", "message-fetch.json"), "utf8");
+      expect(JSON.parse(fetched)).toEqual({ Home: { okAt: expect.any(Number) } });
+      // A project that fetches nowhere says so, and the command takes no argument.
+      const plans = (root: string, ...args: string[]) =>
+        spawnSync("node", [join(here, "plan-queue.mjs"), "fetch", ...args], {
+          encoding: "utf8",
+          env: { ...process.env, WORKFLOW_ROOT: root },
+        });
+      expect(plans(home).stdout).toBe(
+        "No project under projects in .claude/workflow.local.md is marked fetch, so this project fetches nowhere.\n",
+      );
+      const wrong = plans(home, "Laptop");
+      expect(wrong.status).toBe(2);
+      expect(wrong.stderr).toMatch(/^plans: plans fetch takes no argument\.\n/);
+    });
+
+    it("an older listener's refusal is said as the fetch's own", async () => {
+      const { home, address, away } = await linked();
+      mine(home, "projects:\n  Laptop: fetches\n");
+      const why =
+        "its queue refused the request (HTTP 401): this project's public key is not under senders in that project's .claude/workflow.local.md, no project named Home has run its queue on that machine, the two machines' clocks are over five minutes apart, or the webhook there runs a copy of the plugin from before messages could be fetched";
+      expect(await away.fetchCommand()).toBe(`Not fetched from Home: ${why}.`);
+      expect(away.fetchLines()[0]).toContain(`: ${why}. It is tried again every minute.`);
+      expect(address).toMatch(/^http:/);
+    });
+
+    it("a value that is none of the four is a fault of plans check", () => {
+      const root = fixture("Laptop");
+      const faults = (value: string) => {
+        mine(root, `projects:\n  Home: ${value}\n`);
+        return spawnSync("node", [join(here, "plan-queue.mjs"), "check"], {
+          encoding: "utf8",
+          env: { ...process.env, WORKFLOW_ROOT: root },
+        }).stdout;
+      };
+      const fault =
+        "projects: Home's value is none of a path that begins with /, an address that begins with http:// or https://, such an address followed by the word fetch, and the word fetches.";
+      for (const value of ["fetch", "https://h.example/q fetches", "/srv/home", "h.example/q"])
+        expect(faults(value).includes(fault), value).toBe(value !== "/srv/home");
+      for (const value of ["fetches", "https://h.example/q", "https://h.example/q fetch"])
+        expect(faults(value), value).not.toContain("projects: Home's");
     });
   });
 });

@@ -865,8 +865,9 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   request, as sshd logs a refused key and tells the client only that it
   was refused.
 - `sibling-projects` **The private file names the projects this one
-  sends messages to (`projects`: a checkout's path on this machine, or
-  the address of a listener on its machine) and the ones its listener takes
+  sends messages to (`projects`: a checkout's path on this machine,
+  the address of a listener on its machine, or how a project with no
+  address is reached, `messages-fetched`) and the ones its listener takes
   them from (`senders`: each one's public key).** (Javi, 19 December,
   and the private file, 20 December) How a sibling is reached is one
   person's setup, never the plugin's nor the repository's. It replaced
@@ -1898,6 +1899,29 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   (https://systemd.io/TEMPORARY_DIRECTORIES/). `--file` is repeated as
   `docker compose -f` is
   (https://docs.docker.com/reference/cli/docker/compose/).
+- `messages-fetched` **A project on a machine with no address fetches
+  the messages waiting for it: every minute, and at `plans fetch`, it
+  asks the webhook it already sends to, by a request signed with its own
+  key; the other project gives only what is for it, keeps each message
+  until the fetcher says it kept it, and tells its own chat a message
+  was sent only then.** (Javi, 28 December) A laptop that changes
+  networks has no address, so a project there could send and nobody
+  could send to it, and he wanted no more addresses. A mail program
+  fetches the same way: POP3 leaves a message on the server until the
+  client deletes it and tells two copies apart by a unique id
+  (https://www.rfc-editor.org/rfc/rfc1939), so a connection that breaks
+  neither loses a message nor doubles it. What is given is the request
+  the sender would have posted, signed, so the fetcher's `senders`
+  decides as for any message (`another-projects-chat`). Every minute as
+  Apple Mail's shortest schedule, and on a command as its key for new
+  mail (https://support.apple.com/guide/mail/cpmlprefgen/mac). The
+  private file marks both ends, `fetches` and `fetch`, since a project
+  that asked every project it knows would mostly ask for nothing. A
+  sender whose messages are fetched starts no listener
+  (`one-listener-a-machine`), so nothing is opened on that machine. A send
+  waits for a fetcher that asked in the last three minutes, 75 seconds
+  at most, which is one round of the fetcher's timer and a margin, so
+  the sender's chat is told `Sent` in the turn it sent.
 - `queue-check` **The queue looks for its own faults every half
   hour while work is under way, outside any chat, and the assistant
   chat is sent a message only for a fault.** (Javi, 10 December)

@@ -36,6 +36,31 @@ project there.
 4. The first message each way proves that way: `plans send` prints
    `Sent to …`, or `Not sent to … yet` with the cause.
 
+**Linking a project on a machine with no address**: a project `<L>` on
+a laptop that changes networks, with a project `<P>` whose webhook it
+can reach. `<L>` sends as any project does, and fetches what `<P>` has for
+it every minute: nothing is opened on its machine.
+
+1. Each of the two runs `plans send --key`, and `<the owner>` takes each
+   line to the other's assistant chat, as in step 3 of "Linking two
+   projects".
+2. `<P>`'s chat writes `<L>`'s line under `senders` and `<L>: fetches`,
+   that word as it is, under `projects`, then runs `plans check` and
+   `plans webhook`.
+3. `<L>`'s chat writes `<P>`'s line under `senders` and `<P>: <the
+   address of P's webhook> fetch` under `projects`, then runs `plans
+   check`.
+4. `plans send <P>` in `<L>` proves one way when it prints `Sent to …`.
+   `plans send <L>` in `<P>`, then `plans fetch` in `<L>`, proves the
+   other when the fetch prints `Fetched from …`, the send `Sent to …`,
+   or `plans` in `<P>` says the message was taken.
+
+Two checkouts of one repository have one name: each writes that name
+for the other, under `senders` and `projects` alike, and the prompt a
+chat is given for a message says the sender is another checkout. Only a
+machine with an address can be approved under `machines`: on a machine
+with none, each project is linked by these steps.
+
 **Approving a machine**, so that one project, `<Hub>` here, and each
 project on the machine, one added later included, message each other,
 not the projects there among themselves. Do it only when `<the owner>`

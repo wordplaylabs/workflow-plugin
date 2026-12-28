@@ -885,7 +885,9 @@ export function noteFor(event, { first = false } = {}) {
  * `x-workflow-from` header is a message from another project's queue
  * (decisions.md#another-projects-chat), never GitHub's: `message(headers,
  * raw)` gives `{ status, json, after }`, the answer and the work after it, or
- * a promise of it, and with no `message` it is answered 401. Every answer
+ * `{ status, headers, body }`, a message given to the project that asked for it
+ * (decisions.md#messages-fetched), or a promise of either, and with no
+ * `message` it is answered 401. Every answer
  * `message` gives says `x-workflow-takes: files`, so a sender tells a refusal
  * from a listener from before files (decisions.md#files-beside-a-message). The server, listening on `port`
  * (of `host`, when given).
@@ -914,7 +916,16 @@ export function listen({ port, host, secret, keep, heard = () => {}, after = () 
         } catch {
           answer = { status: 500 };
         }
-        if (answer.json)
+        // A message given to the project that asked for it (decisions.md#messages-fetched).
+        if (answer.body)
+          response
+            .writeHead(answer.status, {
+              ...takes,
+              ...answer.headers,
+              "content-type": "application/octet-stream",
+            })
+            .end(answer.body);
+        else if (answer.json)
           response
             .writeHead(answer.status, { ...takes, "content-type": "application/json" })
             .end(JSON.stringify(answer.json));

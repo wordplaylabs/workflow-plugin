@@ -8,7 +8,9 @@
 // over five minutes off is refused, as Slack signs a request. A project on a
 // machine another project approved signs with the machine's key in place of its
 // own (decisions.md#machine-approved-once). Its files travel beside its text in
-// the same signed request (decisions.md#files-beside-a-message).
+// the same signed request (decisions.md#files-beside-a-message). A project with
+// no address asks, by a signed request of its own, for the messages waiting for
+// it (decisions.md#messages-fetched).
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -33,10 +35,14 @@ export const MESSAGE_LIMIT = 200_000;
 export const MESSAGE_WINDOW = 300;
 /** How long, in ms, a sender waits for the other queue's answer. */
 export const MESSAGE_TIMEOUT = 20_000;
+/** How long, in ms, a request to fetch waits for its whole answer: under the 30 seconds a proxy may give a request. */
+export const FETCH_TIMEOUT = 25_000;
 /** The most bytes a message's files may hold together. */
 export const FILES_LIMIT = 25_000_000;
 /** The most files a message may carry. */
 export const FILES_MOST = 10;
+/** The most bytes read of a fetched message, as many as a listener takes of a posted one. */
+const ANSWER_LIMIT = 26_000_000;
 /** The bytes of a body that a sender waits one second more for. */
 const BYTES_A_SECOND = 250_000;
 /** The most bytes a pack's first line may hold. */
@@ -156,34 +162,66 @@ export function keyPair(file) {
  * `v3:<timestamp>:<id>:<from>:<to>:<machine>:` and the body. **One with
  * files** (decisions.md#files-beside-a-message), `packed`, its body the pack,
  * is `v4:<timestamp>:<id>:<from>:<to>:<machine>:`, the machine empty when none
- * signs, which a copy of the plugin from before files refuses.
+ * signs, which a copy of the plugin from before files refuses. **A request to
+ * fetch** (decisions.md#messages-fetched), `asks`, is
+ * `v5:<timestamp>:<id>:<from>:<to>::`, never a machine's and never a pack, so
+ * no message is taken for one and no older copy answers it.
  */
-function signed({ from, to, machine, packed, id, timestamp, body }) {
+function signed({ from, to, machine, packed, asks, id, timestamp, body }) {
   const names = [from, to].map((name) => encodeURIComponent(name ?? "")).join(":");
-  const head = packed
-    ? `v4:${timestamp}:${id}:${names}:${machine ?? ""}:`
-    : to === undefined
-      ? `v1:${timestamp}:${id}:${from}:`
-      : machine === undefined
-        ? `v2:${timestamp}:${id}:${names}:`
-        : `v3:${timestamp}:${id}:${names}:${machine}:`;
+  const head = asks
+    ? `v5:${timestamp}:${id}:${names}::`
+    : packed
+      ? `v4:${timestamp}:${id}:${names}:${machine ?? ""}:`
+      : to === undefined
+        ? `v1:${timestamp}:${id}:${from}:`
+        : machine === undefined
+          ? `v2:${timestamp}:${id}:${names}:`
+          : `v3:${timestamp}:${id}:${names}:${machine}:`;
   return Buffer.concat([Buffer.from(head), Buffer.from(body)]);
 }
 
 /** The form a message is signed in, as its signature begins. */
-const formOf = ({ to, machine, packed }) =>
-  packed ? "v4" : to === undefined ? "v1" : machine === undefined ? "v2" : "v3";
+const formOf = ({ to, machine, packed, asks }) =>
+  asks ? "v5" : packed ? "v4" : to === undefined ? "v1" : machine === undefined ? "v2" : "v3";
 
-/** The message's signature under `privateKey`, in base64url, for the project `to` and by the `machine` when given, the body a pack with `packed`. */
-export function signMessage({ privateKey, from, to, machine, packed, id, timestamp, body }) {
-  const covered = signed({ from, to, machine, packed, id, timestamp, body });
+/** The message's signature under `privateKey`, in base64url, for the project `to` and by the `machine` when given, the body a pack with `packed`, a request to fetch with `asks`. */
+export function signMessage({ privateKey, from, to, machine, packed, asks, id, timestamp, body }) {
+  const covered = signed({ from, to, machine, packed, asks, id, timestamp, body });
   return sign(null, covered, privateKey).toString("base64url");
 }
 
+/** The headers a message, or with `asks` a request to fetch, is posted with, signed at `now`, in ms; both names cross encoded, so a header holds any name. */
+export function messageHeaders({
+  from,
+  to,
+  machine,
+  id,
+  body,
+  privateKey,
+  packed = false,
+  asks = false,
+  now = Date.now(),
+}) {
+  const timestamp = String(Math.floor(now / 1000));
+  const covered = { from, to, machine, packed, asks, id, timestamp, body };
+  const signature = signMessage({ privateKey, ...covered });
+  return {
+    "content-type": packed ? "application/octet-stream" : "text/plain; charset=utf-8",
+    "x-workflow-from": encodeURIComponent(from),
+    ...(to === undefined ? {} : { "x-workflow-to": encodeURIComponent(to) }),
+    ...(machine === undefined ? {} : { "x-workflow-machine": machine }),
+    "x-workflow-id": id,
+    "x-workflow-timestamp": timestamp,
+    "x-workflow-signature": `${formOf({ to, machine, packed, asks })}=${signature}`,
+  };
+}
+
 /**
- * Whether `signature` (with or without its form's `v1=` to `v4=`)
+ * Whether `signature` (with or without its form's `v1=` to `v5=`)
  * verifies under `key` (a word or a key) and `timestamp`, in seconds, is
- * within five minutes of `now`, in ms. A `machine` or `packed` with no `to` is no form.
+ * within five minutes of `now`, in ms. A `machine`, `packed` or `asks` with no
+ * `to` is no form, nor is `asks` with either of the others.
  */
 export function verifyMessage({
   key,
@@ -191,25 +229,27 @@ export function verifyMessage({
   to,
   machine,
   packed,
+  asks,
   id,
   timestamp,
   body,
   signature,
   now = Date.now(),
 }) {
-  if ((machine !== undefined || packed) && to === undefined) return false;
+  if ((machine !== undefined || packed || asks) && to === undefined) return false;
+  if (asks && (machine !== undefined || packed)) return false;
   const publicKey = typeof key === "string" ? publicKeyOf(key) : key;
   if (!publicKey || !/^\d+$/.test(String(timestamp))) return false;
   if (Math.abs(now / 1000 - Number(timestamp)) > MESSAGE_WINDOW) return false;
   const word = String(signature || "").replace(
-    new RegExp(`^${formOf({ to, machine, packed })}=`),
+    new RegExp(`^${formOf({ to, machine, packed, asks })}=`),
     "",
   );
   if (!/^[\w-]+$/.test(word)) return false;
   try {
     return verify(
       null,
-      signed({ from, to, machine, packed, id, timestamp, body }),
+      signed({ from, to, machine, packed, asks, id, timestamp, body }),
       publicKey,
       Buffer.from(word, "base64url"),
     );
@@ -218,12 +258,19 @@ export function verifyMessage({
   }
 }
 
+/** Why a request got no answer: the error's own code, its words when it has none, or that `wait` ms passed. */
+function noAnswerWhy(error, wait) {
+  const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
+  return timedOut
+    ? `no answer in ${wait / 1000} seconds`
+    : codeOf(error) || error?.cause?.message || "no answer";
+}
+
 /**
  * One signed POST of `body` to `address`, for the project `to`, by the
  * `machine` whose key `privateKey` then is, when given: `{ ok: true, kept, chat }` on a
  * 2xx whose JSON holds `kept`; else `{ ok: false, status, takes, cause }`, `status`
- * 0 with no answer and `cause` the error's own code (its words when it has none), or `no answer in 20
- * seconds`. Both names cross encoded, so a header holds any name.
+ * 0 with no answer and `cause` `noAnswerWhy`'s.
  *
  * With `packed` the body is a pack, and the wait grows with it, a line slower
  * than 250,000 bytes a second given up. `takes`, on a result that is not `ok`,
@@ -242,34 +289,17 @@ export async function postMessage({
   fetch = globalThis.fetch,
   now = Date.now(),
 }) {
-  const timestamp = String(Math.floor(now / 1000));
   const wait = MESSAGE_TIMEOUT + (packed ? Math.floor(body.length / BYTES_A_SECOND) * 1000 : 0);
   let response;
   try {
     response = await fetch(address, {
       method: "POST",
-      headers: {
-        "content-type": packed ? "application/octet-stream" : "text/plain; charset=utf-8",
-        "x-workflow-from": encodeURIComponent(from),
-        ...(to === undefined ? {} : { "x-workflow-to": encodeURIComponent(to) }),
-        ...(machine === undefined ? {} : { "x-workflow-machine": machine }),
-        "x-workflow-id": id,
-        "x-workflow-timestamp": timestamp,
-        "x-workflow-signature": `${formOf({ to, machine, packed })}=${signMessage({ privateKey, from, to, machine, packed, id, timestamp, body })}`,
-      },
+      headers: messageHeaders({ from, to, machine, id, body, privateKey, packed, now }),
       body,
       signal: AbortSignal.timeout(wait),
     });
   } catch (error) {
-    const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
-    return {
-      ok: false,
-      status: 0,
-      takes: false,
-      cause: timedOut
-        ? `no answer in ${wait / 1000} seconds`
-        : codeOf(error) || error?.cause?.message || "no answer",
-    };
+    return { ok: false, status: 0, takes: false, cause: noAnswerWhy(error, wait) };
   }
   let answer = null;
   try {
@@ -280,4 +310,61 @@ export async function postMessage({
   if (response.ok && answer?.kept) return { ok: true, kept: answer.kept, chat: answer.chat || "" };
   const takes = response.headers?.get("x-workflow-takes") === "files";
   return { ok: false, status: response.status, takes, cause: "" };
+}
+
+/** An answer's body, read whole; one over the limit throws. */
+async function bodyOf(response) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    size += chunk.length;
+    if (size > ANSWER_LIMIT)
+      throw new Error("too large", {
+        cause: new Error(`over ${ANSWER_LIMIT.toLocaleString("en-US")} bytes`),
+      });
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+/**
+ * **One request for the messages waiting** (decisions.md#messages-fetched), a
+ * signed POST to `address` for the project `to`, `id` its own: `taken`, the
+ * ids kept so far, and `after`, the id the next message comes after, "" for
+ * the oldest. `{ status, headers, body }`, the headers by their lower-case
+ * names and `body` a Buffer read whole, of a 200 alone; `{ status: 0, cause }`
+ * with no answer; and with `id` too, the message's, when its headers came and its body
+ * was cut.
+ */
+export async function fetchWaiting({
+  address,
+  from,
+  to,
+  id,
+  taken = [],
+  after = "",
+  privateKey,
+  fetch = globalThis.fetch,
+  now = Date.now(),
+}) {
+  const body = JSON.stringify({ taken, after });
+  let given = "";
+  try {
+    const response = await fetch(address, {
+      method: "POST",
+      headers: messageHeaders({ from, to, id, body, privateKey, asks: true, now }),
+      body,
+      signal: AbortSignal.timeout(FETCH_TIMEOUT),
+    });
+    const headers = Object.fromEntries(response.headers);
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      return { status: response.status, headers, body: Buffer.alloc(0) };
+    }
+    given = headers["x-workflow-id"] || "";
+    return { status: 200, headers, body: await bodyOf(response) };
+  } catch (error) {
+    const cause = noAnswerWhy(error, FETCH_TIMEOUT);
+    return { status: 0, cause, ...(given ? { id: given } : {}) };
+  }
 }

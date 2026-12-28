@@ -42,6 +42,7 @@ const TIMERS: { word: string; rest: string[]; id?: string; older: RegExp }[] = [
   { word: "daily", rest: [], older: /plan-queue\.mjs daily --timer / },
   { word: "reports", rest: [], older: /plan-queue\.mjs reports --timer / },
   { word: "send", rest: [], older: /plan-queue\.mjs send --timer / },
+  { word: "fetch", rest: [], older: /plan-queue\.mjs fetch --timer / },
   {
     word: "start",
     rest: ["--agent", "planner", "--deferral", "handed", "plans/a.md"],

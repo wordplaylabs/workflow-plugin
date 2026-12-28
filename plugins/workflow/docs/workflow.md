@@ -290,7 +290,7 @@ by `plans send <Project>`: its steps are in `docs/handing-on.md`,
 `docs/linking.md`. (decisions.md#handed-to-the-assistant,
 decisions.md#another-projects-chat, decisions.md#sibling-projects,
 decisions.md#one-listener-a-machine,
-decisions.md#machine-approved-once)
+decisions.md#machine-approved-once, decisions.md#messages-fetched)
 
 **Asked only when it is costly to undo.** The assistant, for itself or
 after a build, and a planner in its own plan take an open decision by
@@ -416,7 +416,7 @@ file. (decisions.md#private-project-file)
 
 ```
 ---
-projects:                 # where this project sends a message for another project's queue (plans send): that project's checkout's path on this machine, or the address of a webhook on its machine
+projects:                 # where this project sends a message for another project's queue (plans send): that project's checkout's path on this machine, the address of a webhook on its machine, that address followed by the word fetch when this project has no address and fetches its own messages there, or the word fetches when the other project has no address and fetches its messages here
   Other: /home/me/other
 senders:                  # the public key of each project whose messages this one takes, in the form that project's plans send --key prints
   Other: <key>

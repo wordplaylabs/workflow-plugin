@@ -1947,6 +1947,24 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   in the checkout nor the chat of a project kept in a folder inside it
   is sent a message. A listener's minute leaves such a project alone,
   since a message may wait there for days.
+- `machine-fetches` **A machine with no address is approved by a line
+  that ends in the word `fetches`, and names the approving project
+  with the word `fetch`: its projects send as any approved machine's
+  do and fetch by a request the machine's key signs; the approving
+  project gives a project only the messages kept for its name on that
+  machine, and knows a project there from its first message or its
+  first request.** (Javi, 28 December) A laptop has no address, so
+  each of its projects was linked by hand on both sides, and he
+  wanted one approval for all of them, later ones too. He was told
+  what it costs and chose it: the machine's key is one for all its
+  projects and a project names itself (`machine-approved-once`), so
+  whoever holds the laptop can write under any project's name and
+  fetch another's messages; a message is never his word, and one line
+  removed ends it. The two words are those of one project linked by
+  hand (`messages-fetched`), so there is one way to say that a side
+  fetches. A request to fetch moves no name from another machine
+  still approved, since it comes every minute and would take the name
+  from a project that writes.
 - `queue-check` **The queue looks for its own faults every half
   hour while work is under way, outside any chat, and the assistant
   chat is sent a message only for a fault.** (Javi, 10 December)

@@ -10,7 +10,8 @@
 // own (decisions.md#machine-approved-once). Its files travel beside its text in
 // the same signed request (decisions.md#files-beside-a-message). A project with
 // no address asks, by a signed request of its own, for the messages waiting for
-// it (decisions.md#messages-fetched).
+// it (decisions.md#messages-fetched), signed with the machine's key where the
+// other project approved the machine (decisions.md#machine-fetches).
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -164,13 +165,16 @@ export function keyPair(file) {
  * is `v4:<timestamp>:<id>:<from>:<to>:<machine>:`, the machine empty when none
  * signs, which a copy of the plugin from before files refuses. **A request to
  * fetch** (decisions.md#messages-fetched), `asks`, is
- * `v5:<timestamp>:<id>:<from>:<to>::`, never a machine's and never a pack, so
- * no message is taken for one and no older copy answers it.
+ * `v5:<timestamp>:<id>:<from>:<to>::`, never a pack, so no message is taken
+ * for one and no older copy answers it. **One a machine signs**
+ * (decisions.md#machine-fetches) is `v6:<timestamp>:<id>:<from>:<to>:<machine>:`.
  */
 function signed({ from, to, machine, packed, asks, id, timestamp, body }) {
   const names = [from, to].map((name) => encodeURIComponent(name ?? "")).join(":");
   const head = asks
-    ? `v5:${timestamp}:${id}:${names}::`
+    ? machine === undefined
+      ? `v5:${timestamp}:${id}:${names}::`
+      : `v6:${timestamp}:${id}:${names}:${machine}:`
     : packed
       ? `v4:${timestamp}:${id}:${names}:${machine ?? ""}:`
       : to === undefined
@@ -183,7 +187,17 @@ function signed({ from, to, machine, packed, asks, id, timestamp, body }) {
 
 /** The form a message is signed in, as its signature begins. */
 const formOf = ({ to, machine, packed, asks }) =>
-  asks ? "v5" : packed ? "v4" : to === undefined ? "v1" : machine === undefined ? "v2" : "v3";
+  asks
+    ? machine === undefined
+      ? "v5"
+      : "v6"
+    : packed
+      ? "v4"
+      : to === undefined
+        ? "v1"
+        : machine === undefined
+          ? "v2"
+          : "v3";
 
 /** The message's signature under `privateKey`, in base64url, for the project `to` and by the `machine` when given, the body a pack with `packed`, a request to fetch with `asks`. */
 export function signMessage({ privateKey, from, to, machine, packed, asks, id, timestamp, body }) {
@@ -218,10 +232,10 @@ export function messageHeaders({
 }
 
 /**
- * Whether `signature` (with or without its form's `v1=` to `v5=`)
+ * Whether `signature` (with or without its form's `v1=` to `v6=`)
  * verifies under `key` (a word or a key) and `timestamp`, in seconds, is
  * within five minutes of `now`, in ms. A `machine`, `packed` or `asks` with no
- * `to` is no form, nor is `asks` with either of the others.
+ * `to` is no form, nor is `asks` with `packed`.
  */
 export function verifyMessage({
   key,
@@ -237,7 +251,7 @@ export function verifyMessage({
   now = Date.now(),
 }) {
   if ((machine !== undefined || packed || asks) && to === undefined) return false;
-  if (asks && (machine !== undefined || packed)) return false;
+  if (asks && packed) return false;
   const publicKey = typeof key === "string" ? publicKeyOf(key) : key;
   if (!publicKey || !/^\d+$/.test(String(timestamp))) return false;
   if (Math.abs(now / 1000 - Number(timestamp)) > MESSAGE_WINDOW) return false;
@@ -334,7 +348,8 @@ async function bodyOf(response) {
 
 /**
  * **One request for the messages waiting** (decisions.md#messages-fetched), a
- * signed POST to `address` for the project `to`, `id` its own: `taken`, the
+ * signed POST to `address` for the project `to`, by the `machine` whose key
+ * `privateKey` then is, when given, `id` its own: `taken`, the
  * ids kept so far, and `after`, the id the next message comes after, "" for
  * the oldest; `compact`, that the project asking is in the compact form
  * (decisions.md#compact-takes-messages). `{ status, headers, body }`, the headers by their lower-case
@@ -346,6 +361,7 @@ export async function fetchWaiting({
   address,
   from,
   to,
+  machine,
   id,
   taken = [],
   after = "",
@@ -359,7 +375,7 @@ export async function fetchWaiting({
   try {
     const response = await fetch(address, {
       method: "POST",
-      headers: messageHeaders({ from, to, id, body, privateKey, asks: true, now }),
+      headers: messageHeaders({ from, to, machine, id, body, privateKey, asks: true, now }),
       body,
       signal: AbortSignal.timeout(FETCH_TIMEOUT),
     });

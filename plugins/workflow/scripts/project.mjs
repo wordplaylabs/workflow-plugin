@@ -186,7 +186,9 @@ const optionsFile = (env, settings) =>
  * **The machine's own key and the projects it names**
  * (decisions.md#machine-approved-once), in the data folder by the machine's
  * label, as `plans option`'s numbers are: `machine.<label>.pem`, the private
- * key, and `machine.<label>.json`, `{ "<name>": { key, address } }`.
+ * key, and `machine.<label>.json`, `{ "<name>": { key, address } }`, with
+ * `fetch: true` where this machine has no address and its projects fetch that
+ * project's messages there (decisions.md#machine-fetches).
  */
 const machineFile = (kind, env, settings) =>
   join(data(env), `machine.${machine(env, settings).name}.${kind}`);
@@ -204,12 +206,16 @@ export const machineLinkFits = (name, { key, address } = {}) =>
 
 /**
  * The projects every project on this machine sends to and takes messages
- * from, `[{ name, key, address }]`, an entry that does not fit left out.
+ * from, `[{ name, key, address }]`, with `fetch: true` where they fetch, an
+ * entry that does not fit left out.
  */
 export function machineLinks(env = process.env, settings = USER_SETTINGS) {
   return Object.entries(readJson(machineFile("json", env, settings)) || {})
     .filter(([name, link]) => machineLinkFits(name, link ?? {}))
-    .map(([name, { key, address }]) => ({ name, key, address }));
+    .map(([name, { key, address, fetch }]) => ({
+      ...{ name, key, address },
+      ...(fetch === true ? { fetch } : {}),
+    }));
 }
 
 /** Names a project for the machine, or with `link` null no longer names it. */
@@ -647,6 +653,18 @@ export function project(root) {
     const byHand = new Set(mapValues(written).map(([one]) => one));
     return links.filter((one) => !byHand.has(one.name));
   };
+  const siblings = [
+    ...projectsOf(mine.projects),
+    ...linksBeside(mine.projects).map((one) => ({
+      ...{ name: one.name, at: one.address, kind: "address", machine: true },
+      ...(one.fetch ? { fetch: true } : {}),
+    })),
+  ];
+  // One the machine names to fetch at, and a line by hand here only posts to,
+  // sends this project nothing: it would open a listener on a machine with no
+  // address (decisions.md#machine-fetches).
+  const sends = (one) =>
+    !one.fetch || siblings.some(({ name, fetch }) => name === one.name && fetch);
   // A map where a list belongs is no list.
   const list = (value) =>
     Array.isArray(value) ? value : typeof value === "string" && value ? [value] : [];
@@ -752,18 +770,14 @@ export function project(root) {
     assistant: mine.assistant === "paseo" ? "paseo" : "",
     // Where each sibling project's queue takes a message, and whose messages
     // this project's listener takes (decisions.md#sibling-projects).
-    projects: [
-      ...projectsOf(mine.projects),
-      ...linksBeside(mine.projects).map((one) => ({
-        name: one.name,
-        at: one.address,
-        kind: "address",
-        machine: true,
-      })),
-    ],
+    projects: siblings,
     senders: Object.assign(
       sendersOf(mine.senders),
-      Object.fromEntries(linksBeside(mine.senders).map((one) => [one.name, one.key])),
+      Object.fromEntries(
+        linksBeside(mine.senders)
+          .filter(sends)
+          .map((one) => [one.name, one.key]),
+      ),
     ),
     // The machines whose every project this one takes messages from and sends
     // to (decisions.md#machine-approved-once).
@@ -1061,15 +1075,18 @@ export function sendersOf(value) {
 /**
  * The `machines` key as `[{ name, key, address }]`, in the file's order
  * (decisions.md#machine-approved-once): a machine's public key and the
- * address of its webhook, as `plans machine` prints the line there. Any other
- * value is left out, and `plans check` says it.
+ * address of its webhook, as `plans machine` prints the line there. **The word
+ * `fetches` in the address's place** is a machine with no address, whose
+ * projects fetch their messages here (decisions.md#machine-fetches): `address`
+ * is "" and `fetches` true. Any other value is left out, and `plans check`
+ * says it.
  */
 export function machinesOf(value) {
   return mapValues(value).flatMap(([name, line]) => {
     const [key, address, ...more] = line.split(/\s+/);
-    return !more.length && publicKeyOf(key) && isAddress(address ?? "")
-      ? [{ name, key, address }]
-      : [];
+    if (more.length || !publicKeyOf(key)) return [];
+    if (address === "fetches") return [{ name, key, address: "", fetches: true }];
+    return isAddress(address ?? "") ? [{ name, key, address }] : [];
   });
 }
 
@@ -1095,7 +1112,7 @@ export function siblingFaults(projects, senders, machines) {
       .filter(([name]) => !listed.has(name))
       .map(
         ([name]) =>
-          `machines: ${name}'s value is not a machine's public key followed by the address of its webhook, as plans machine prints the line.`,
+          `machines: ${name}'s value is not a machine's public key followed by the address of its webhook, or by the word fetches for a machine with no address, as plans machine prints the line.`,
       ),
   ];
 }

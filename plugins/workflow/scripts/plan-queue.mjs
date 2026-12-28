@@ -18484,8 +18484,30 @@ function noteRoute(name, by, at) {
 
 /** The machine recorded for a project, or "". */
 function routeOf(name) {
-  const all = readJson(files.routes()) || {};
-  return (Object.hasOwn(all, name) && all[name]?.machine) || "";
+  return routeIn(readJson(files.routes()), name);
+}
+const routeIn = (all, name) => (Object.hasOwn(all || {}, name) && all[name]?.machine) || "";
+
+/**
+ * Records a project on the machine `by` whose request to fetch came, unless
+ * one of `machines` is recorded for it (decisions.md#machine-fetches), judged
+ * under the file's guard: of two that ask at once the first has it. The
+ * machine then recorded, `by` too where it could not be written.
+ */
+function claimRoute(name, by, machines, at) {
+  let known = by;
+  try {
+    const read = update(files.routes(), (all) => {
+      const was = routeIn(all, name);
+      if (!machines.some((one) => one.name === was)) return { ...all, [name]: { machine: by, at } };
+      known = was;
+      return undefined;
+    });
+    if (!read) known = routeOf(name) || by;
+  } catch {
+    // Not recorded: the next request records it.
+  }
+  return known;
 }
 
 /** A message's id: its time to the second and eight hex digits. */
@@ -18558,9 +18580,10 @@ function countRefused(now, file) {
  * limit is its text's. Another checkout is handed the pack as it came.
  *
  * **A request to fetch** (decisions.md#messages-fetched), its signature `v5=`,
- * is judged by `senders` as a message is, a machine's refused, and answered by
- * `giveMessages` in the checkout of the project it names: 400 for a body that
- * is no such request. A message this checkout `fetched` is judged and kept in it
+ * or `v6=` when a machine signed it (decisions.md#machine-fetches), is judged
+ * by `senders` or `machines` as a message is, and answered by `giveMessages`
+ * in the checkout of the project it names: 400 for a body that is no such
+ * request. A message this checkout `fetched` is judged and kept in it
  * alone, never in another of the machine's list.
  */
 export function answerMessage(headers, raw, { now = Date.now(), fetched = false } = {}) {
@@ -18582,9 +18605,9 @@ export function answerMessage(headers, raw, { now = Date.now(), fetched = false 
   const id = String(headers["x-workflow-id"] || "");
   const machineWord = headers["x-workflow-machine"];
   const form = String(headers["x-workflow-signature"] || "").slice(0, 3);
-  const asks = form === "v5=";
+  const asks = form === "v5=" || form === "v6=";
   // A message a machine signed names its receiver, or another that lists the machine could be given it.
-  if (machineWord !== undefined && (to === undefined || asks)) return { status: 401 };
+  if (machineWord !== undefined && to === undefined) return { status: 401 };
   const by = receiver.machines.find((one) => one.key === machineWord);
   const key = machineWord === undefined ? receiver.senders[from] : by?.key;
   if (!key) {
@@ -18609,14 +18632,14 @@ export function answerMessage(headers, raw, { now = Date.now(), fetched = false 
     })
   )
     return { status: 401 };
+  if (by && !SENDER_NAME.test(from)) return { status: 400 };
   if (asks) {
     const request = fetchRequest(raw);
     if (!request) return { status: 400 };
     return at === root
-      ? giveMessages({ from, ...request, now })
-      : giveThere(at, { from, ...request });
+      ? giveMessages({ from, machine: by?.name, ...request, now })
+      : giveThere(at, { from, machine: by?.name, ...request });
   }
-  if (by && !SENDER_NAME.test(from)) return { status: 400 };
   const pack = packed ? unpackMessage(raw) : null;
   if (packed && !pack) return { status: 400 };
   if ((pack ? Buffer.byteLength(pack.text) : raw.length) > MESSAGE_LIMIT) return { status: 413 };
@@ -18716,23 +18739,36 @@ function fetchRequest(raw) {
  * message. A message is given again until it is said to be kept. One taken by
  * a project that says it is `compact` is marked so, with no assistant chat's
  * name (decisions.md#compact-takes-messages).
+ *
+ * **With `machine`, the machine whose key signed the request**
+ * (decisions.md#machine-fetches), it is given the messages kept for `from` on
+ * that machine alone, while the machine's line says it `fetches` and `from`
+ * has no line by hand under `projects`; with none, those kept for no machine.
+ * A project no listed machine is recorded for is recorded on this one; one
+ * recorded on another is given nothing, and stays there: the request comes
+ * every minute, and would take the name from a project that writes.
  */
-function giveMessages({ from, taken, after, compact = false, now = Date.now() }) {
+function giveMessages({ from, machine: by = "", taken, after, compact = false, now = Date.now() }) {
   const here_ = project(root);
-  if (!here_.projects.some((one) => one.name === from && one.kind === "fetch"))
+  if (by) {
+    const machines = machinesFor(here_, from);
+    if (!machines.some((one) => one.name === by && one.fetches)) return { status: 204 };
+    if (claimRoute(from, by, machines, now) !== by) return { status: 204 };
+  } else if (!here_.projects.some((one) => one.name === from && one.kind === "fetch"))
     return { status: 204 };
   try {
-    update(files.fetchAsked(), (all) => ({ ...all, [from]: now }));
+    update(files.fetchAsked(), (all) => ({ ...all, [askedKey(from, by)]: now }));
   } catch {
     // Not noted: a send to it does not wait, and the message is given all the same.
   }
-  const waiting = () => outboxMessages().filter((one) => one.to === from && !one.sentAt);
-  const by = compact
+  const waiting = () =>
+    outboxMessages().filter((one) => one.to === from && (one.machine || "") === by && !one.sentAt);
+  const takenBy = compact
     ? { chat: "", compact }
     : { chat: sessionName("assistant", 0, { project: from }) };
   for (const { id, file } of waiting().filter((one) => taken.includes(one.id))) {
     const marked = update(file, (record) =>
-      !record || record.sentAt ? undefined : { ...record, sentAt: now, ...by },
+      !record || record.sentAt ? undefined : { ...record, sentAt: now, ...takenBy },
     );
     // Not marked, it is given again, and its pack is still needed.
     if (marked) rmSync(packOf(id), { force: true });
@@ -18759,8 +18795,12 @@ function giveMessages({ from, taken, after, compact = false, now = Date.now() })
  * there: a line of JSON, `{ status, headers }`, then the body's bytes; 503 when
  * it gave no whole answer.
  */
-async function giveThere(at, { from, ...request }) {
-  const { out, ok } = await messageThere(at, ["--give", "--from", from], JSON.stringify(request));
+async function giveThere(at, { from, machine: by = "", ...request }) {
+  const { out, ok } = await messageThere(
+    at,
+    ["--give", ...(by ? ["--machine", by] : []), "--from", from],
+    JSON.stringify(request),
+  );
   if (!ok) return { status: 503 };
   const end = out.indexOf("\n");
   try {
@@ -19031,6 +19071,8 @@ const SENT_KEPT = DAY_MS;
  */
 function notSentWhy(result, target, packed = false) {
   const older = (one) => packed && one.status === 401 && !one.takes;
+  if (target.kind === "machines" && !result.tried.length)
+    return `no machine under machines in ${LOCAL_FILE} kept it`;
   if (target.kind === "machines")
     return `no machine under machines in ${LOCAL_FILE} kept it: ${result.tried
       .map(
@@ -19064,7 +19106,9 @@ function notSentWhy(result, target, packed = false) {
  *
  * **Without a line of its own** (decisions.md#machine-approved-once), a
  * project this machine names is posted to by the machine's key, and any other,
- * where this project has `machines`, is looked for on them (`toMachines`).
+ * where this project has `machines`, is looked for on them (`toMachines`). One
+ * kept for a machine that fetches, its `machine`, is never posted
+ * (decisions.md#machine-fetches).
  */
 async function handOver(message, options = {}) {
   try {
@@ -19079,6 +19123,7 @@ async function handOver(message, options = {}) {
 
 async function handOverOnce(message, { fetch = globalThis.fetch, now = Date.now() } = {}) {
   const here_ = project(root);
+  if (message.machine) return { ok: false, why: notFetchedThereWhy(message, now, here_) };
   const target = here_.projects.find((one) => one.name === message.to);
   if (target?.kind === "fetch") return { ok: false, why: notFetchedWhy(message.to, now) };
   // As it was at the first send, whatever its files are by now.
@@ -19121,9 +19166,21 @@ async function handOverOnce(message, { fetch = globalThis.fetch, now = Date.now(
 /** `{ compact: true }` from an answer or a record that says its project is in the compact form (decisions.md#compact-takes-messages), else {}. */
 const compactOf = (one) => (one.compact ? { compact: true } : {});
 
-/** The machines a project may be looked for on: none when the private file has a line for it by hand, even a wrong one. */
-const machinesFor = ({ written, machines }, name) =>
-  Object.hasOwn(written.projects ?? {}, name) ? [] : machines;
+/** The machines a project may be looked for on: none when the private file has a line for it by hand, even a wrong one, or this machine names it. */
+const machinesFor = ({ projects, written, machines }, name) =>
+  Object.hasOwn(written.projects ?? {}, name) || projects.some((one) => one.name === name)
+    ? []
+    : machines;
+
+/**
+ * The machine whose fetch a project's messages wait for
+ * (decisions.md#machine-fetches): the one the project was last heard from,
+ * when its line says it `fetches`; else "".
+ */
+function fetchedOn(name, here_ = project(root)) {
+  const known = routeOf(name);
+  return machinesFor(here_, name).some((one) => one.name === known && one.fetches) ? known : "";
+}
 
 /**
  * **A project looked for on the machines** (decisions.md#machine-approved-once),
@@ -19133,15 +19190,22 @@ const machinesFor = ({ written, machines }, name) =>
  * one that is asleep, or slow to say it kept the message, has the project
  * still, and another machine's of the same name would get what is not its own.
  * `machine`, the name of the one that kept it; `refused` when all answered 401.
+ * One with no address is posted nothing (decisions.md#machine-fetches); with
+ * no other listed, `untried` says that none was asked. Recorded for the
+ * project meanwhile, it has the message at the timer's next run, and no other
+ * machine is asked.
  * The 401 of a copy from before files, to a message with files, says nothing
  * of the project (decisions.md#files-beside-a-message): it passes over no
  * recorded machine and counts as no refusal, so the message waits.
  */
 async function toMachines(machines, message) {
   const known = routeOf(message.to);
+  if (machines.some((one) => one.name === known && one.fetches))
+    return { ok: false, why: notFetchedWhy(message.to, message.now, known) };
+  const posted = machines.filter((one) => !one.fetches);
   const order = [
-    ...machines.filter((one) => one.name === known),
-    ...machines.filter((one) => one.name !== known),
+    ...posted.filter((one) => one.name === known),
+    ...posted.filter((one) => one.name !== known),
   ];
   const { privateKey } = keyPair(files.messageKey());
   const saysNotHere = (one) => one.status === 401 && (!message.packed || one.takes);
@@ -19162,6 +19226,7 @@ async function toMachines(machines, message) {
     ok: false,
     why: notSentWhy({ tried }, { kind: "machines", name: message.to }, message.packed),
     refused: tried.every(saysNotHere),
+    untried: !tried.length,
   };
 }
 
@@ -19210,8 +19275,12 @@ export async function sendCommand(
       ? ` Named for every project on this machine: ${linked.join(", ")}.`
       : "";
     const left = proj().local.left.includes("projects") ? ` ${leftWords("projects")}` : "";
+    const ownName =
+      to === proj().name && machineLinks().some((one) => one.name === to)
+        ? ` ${to} is this project's own name: what this machine names for every project is not for a checkout of ${to} itself. Link this checkout by hand, as docs/linking.md says of two checkouts of one repository.`
+        : "";
     return {
-      said: `${to} is not under projects in ${LOCAL_FILE}. The projects named there: ${andList(byHand) || "none"}.${links} The message was not kept. To send to it, add ${to} under projects in that file, with its checkout's path on this machine, the address of a webhook on its machine, that address followed by the word fetch when this project has no address and fetches its messages there, or the word fetches when the other project has none and fetches them here. The file is ${join(root, LOCAL_FILE)}: it is this checkout's own and git ignores it, so nothing is committed.${left}`,
+      said: `${to} is not under projects in ${LOCAL_FILE}. The projects named there: ${andList(byHand) || "none"}.${links} The message was not kept. To send to it, add ${to} under projects in that file, with its checkout's path on this machine, the address of a webhook on its machine, that address followed by the word fetch when this project has no address and fetches its messages there, or the word fetches when the other project has none and fetches them here. The file is ${join(root, LOCAL_FILE)}: it is this checkout's own and git ignores it, so nothing is committed.${left}${ownName}`,
       status: 1,
     };
   }
@@ -19234,9 +19303,11 @@ export async function sendCommand(
   const { fault, sent } = filesToSend(paths);
   if (fault) return { said: `Nothing sent: ${fault}.`, status: 1 };
   const text = bytes.toString("utf8");
+  const on = target ? "" : fetchedOn(to);
   const message = {
     id: messageId(now),
     to,
+    ...(on ? { machine: on } : {}),
     at: now,
     ...(sent.length
       ? { files: sent.map((one) => ({ name: one.name, bytes: one.bytes.length })) }
@@ -19254,8 +19325,8 @@ export async function sendCommand(
     dropMessage(file, message.id);
     throw error;
   }
-  if (target) noteSentTo(to, now);
-  if (target?.kind === "fetch") return waitForFetch(message, { file, now, pause });
+  if (target || on) noteSentTo(to, now);
+  if (target?.kind === "fetch" || on) return waitForFetch(message, { file, now, pause });
   // Its first try may take two minutes, and the command be ended before it
   // is over: the timer is there already.
   if (sent.length) armSendSafely({ now });
@@ -19268,10 +19339,11 @@ export async function sendCommand(
           ...{ ok: true, kept: `plans/inbox/${message.id}.md`, chat: record.chat },
           ...compactOf(record),
         };
-      else return { ...message, tries: 1, why: result.why };
+      // Kept as it now is: the timer's run may have found the machine it waits for.
+      else return { ...message, ...record, tries: 1, why: result.why };
     });
-  // Every machine refused a name none was ever heard under: no message to it is kept.
-  const unknown = Boolean(result.refused) && !routeOf(to);
+  // Every machine refused a name none was ever heard under, or none could be asked: no message to it is kept.
+  const unknown = Boolean(result.refused) && (result.untried || !routeOf(to));
   if (!target && !unknown) noteSentTo(to, now);
   if (result.ok) {
     dropMessage(file, message.id);
@@ -19295,8 +19367,14 @@ export async function sendCommand(
   // Said at once, as a misspelt one is.
   if (unknown) {
     dropMessage(file, message.id);
+    const fetching = proj()
+      .machines.filter((one) => one.fetches)
+      .map((one) => one.name);
+    const unheard = fetching.length
+      ? ` No project of that name was heard from on ${andList(fetching, "or")}, which ${fetching.length === 1 ? "fetches" : "fetch"}: a project there is known once it has sent this project a message or a chat of it has opened.`
+      : "";
     return {
-      said: `${to} is not under projects in ${LOCAL_FILE}, and ${result.why}. The message was not kept.`,
+      said: `${to} is not under projects in ${LOCAL_FILE}, and ${result.why}.${unheard} The message was not kept.`,
       status: 1,
     };
   }
@@ -19334,16 +19412,42 @@ const FETCH_SEEN = 3 * MINUTE;
 /** How long, in ms, a send waits for that project's next fetch: a round of its timer and a margin. */
 const FETCH_WAIT = 75_000;
 
-/** When a project last asked here for its messages, in ms, or 0. */
-function askedAt(name) {
+/** The key a project's last request is noted under: its name, after its machine's when that signed it; a machine's name holds no space. */
+const askedKey = (name, by) => (by ? `${by} ${name}` : name);
+
+/** When a project, on the machine `by` when given, last asked here for its messages, in ms, or 0. */
+function askedAt(name, by = "") {
   const all = readJson(files.fetchAsked()) || {};
-  return (Object.hasOwn(all, name) && all[name]) || 0;
+  const key = askedKey(name, by);
+  return (Object.hasOwn(all, key) && all[key]) || 0;
 }
 
-/** Why a message waits for a project that fetches its own (decisions.md#messages-fetched). */
-function notFetchedWhy(name, now) {
-  const asked = askedAt(name);
-  return `${name} has no address and fetches its messages from this machine's webhook, and it ${asked ? `last asked ${whenWords(asked, now)}` : "has not asked yet"}`;
+/** Why a message waits for a project that fetches its own (decisions.md#messages-fetched), on a machine approved as a whole when `by` names it (decisions.md#machine-fetches). */
+function notFetchedWhy(name, now, by = "") {
+  const asked = askedAt(name, by);
+  const when = asked ? `last asked ${whenWords(asked, now)}` : "has not asked yet";
+  return by
+    ? `${name} is on the machine ${by}, which has no address and fetches its messages from this machine's webhook, and ${name} ${when}`
+    : `${name} has no address and fetches its messages from this machine's webhook, and it ${when}`;
+}
+
+/**
+ * Why a message kept for a machine that fetches waits: for that fetch; for
+ * what keeps that fetch from being given it, a line by hand or another machine
+ * the project was heard from on since (`giveMessages`); or because the
+ * machine's line no longer says it fetches.
+ */
+function notFetchedThereWhy({ to, machine: by }, now, here_ = project(root)) {
+  if (!here_.machines.some((one) => one.name === by && one.fetches))
+    return `the machine ${by}, where ${to} fetches its messages, is no longer a machine that fetches under machines in ${LOCAL_FILE}`;
+  const machines = machinesFor(here_, to);
+  const kept = `it is kept for ${to} on the machine ${by}, and ${to}`;
+  if (!machines.length)
+    return `${kept} has a line of its own now under projects in ${LOCAL_FILE}: it is fetched once that line is taken out`;
+  const known = routeOf(to);
+  return known !== by && machines.some((one) => one.name === known)
+    ? `${kept} was last heard from on ${known}: it is fetched once ${to} on ${by} has sent this project a message again`
+    : notFetchedWhy(to, now, by);
 }
 
 /**
@@ -19351,10 +19455,10 @@ function notFetchedWhy(name, now) {
  * once that project's queue says it kept the message, waited for when it asked
  * lately; else the message waits here. `pause` sleeps between two looks.
  */
-async function waitForFetch({ id, to }, { file, now, pause }) {
+async function waitForFetch({ id, to, machine: by }, { file, now, pause }) {
   let at = now;
   let record = null;
-  if (now - askedAt(to) < FETCH_SEEN)
+  if (now - askedAt(to, by) < FETCH_SEEN)
     while (!record?.sentAt && at - now < FETCH_WAIT) {
       await pause(1000);
       at += 1000;
@@ -19370,16 +19474,23 @@ async function waitForFetch({ id, to }, { file, now, pause }) {
     };
   }
   return {
-    said: `Not sent to ${to} yet: ${notFetchedWhy(to, at)}. The message is kept here until that project's queue fetches it. The chat that ran this command tells ${owner()} now, and only this once, that the message waits and why.`,
+    said: `Not sent to ${to} yet: ${notFetchedWhy(to, at, by)}. The message is kept here until that project's queue fetches it. The chat that ran this command tells ${owner()} now, and only this once, that the message waits and why.`,
     status: 0,
   };
 }
 
-/** The names of the projects that fetch their messages here (decisions.md#messages-fetched). */
-const fetchers = () =>
-  project(root)
-    .projects.filter((one) => one.kind === "fetch")
-    .map((one) => one.name);
+/**
+ * Whether a waiting message is left to a fetch: its project fetches here
+ * (decisions.md#messages-fetched), or the machine it is kept for does
+ * (decisions.md#machine-fetches).
+ */
+function leftToFetch() {
+  const { projects, machines } = project(root);
+  return ({ to, machine: by }) =>
+    by
+      ? machines.some((one) => one.name === by && one.fetches)
+      : projects.some((one) => one.name === to && one.kind === "fetch");
+}
 
 /** A message gone from the outbox: its record and its pack. */
 function dropMessage(file, id) {
@@ -19450,12 +19561,14 @@ function filesToSend(paths) {
  * waiting, oldest first, tried again; one taken keeps its file a day with
  * `sentAt` and `chat`, for the listing, and one taken over a day ago is
  * removed. A taken one's pack goes at once. One for a project that fetches its
- * own is left for it (decisions.md#messages-fetched). Prints nothing. The ids
- * taken, for the tests.
+ * own is left for it (decisions.md#messages-fetched); one kept for no machine
+ * whose project was heard from since on a machine that fetches is kept for
+ * that machine (decisions.md#machine-fetches). Prints nothing. The ids taken,
+ * for the tests.
  */
 export async function retryMessages({ fetch, now } = {}) {
   const taken = [];
-  const left = fetchers();
+  const left = leftToFetch();
   for (const message of outboxMessages()) {
     // Each try signs with its own time, so a slow batch never sends one late.
     const at = now ?? Date.now();
@@ -19463,8 +19576,13 @@ export async function retryMessages({ fetch, now } = {}) {
       if (at - message.sentAt > SENT_KEPT) rmSync(message.file, { force: true });
       continue;
     }
-    if (left.includes(message.to)) continue;
+    if (left(message)) continue;
     const { file, ...kept } = message;
+    const on = message.machine ? "" : fetchedOn(message.to);
+    if (on) {
+      update(file, (record) => (!record || record.sentAt ? undefined : { ...record, machine: on }));
+      continue;
+    }
     const result = await handOver(kept, { fetch, now: at });
     let ours = false;
     update(file, (record) => {
@@ -19473,7 +19591,7 @@ export async function retryMessages({ fetch, now } = {}) {
       ours = result.ok;
       return result.ok
         ? { ...kept, sentAt: at, chat: result.chat || "", ...compactOf(result) }
-        : { ...kept, tries: (kept.tries || 0) + 1, why: result.why };
+        : { ...record, tries: (record.tries || 0) + 1, why: result.why };
     });
     if (!ours) continue;
     rmSync(packOf(message.id), { force: true });
@@ -19490,8 +19608,8 @@ export async function retryMessages({ fetch, now } = {}) {
  * timer with no pid stands for a live one.
  */
 function armSend({ now = Date.now() } = {}) {
-  const left = fetchers();
-  if (!outboxMessages().some((one) => !one.sentAt && !left.includes(one.to))) return;
+  const left = leftToFetch();
+  if (!outboxMessages().some((one) => !one.sentAt && !left(one))) return;
   if (timerRuns("send", readJson(files.outboxTimer()))) return;
   const at = now + SEND_EVERY;
   writeJson(files.outboxTimer(), { pid: startTimer("send", at), at });
@@ -19513,6 +19631,8 @@ const FETCH_EVERY = MINUTE;
 /** Why a request to fetch brought neither a message nor word that none waits. */
 function fetchFailedWhy(result, target) {
   if (result.status === 0) return notSentWhy(result, target);
+  if (result.status === 401 && target.machine)
+    return `its queue refused the request (HTTP 401): this machine's line is not under machines in that project's ${LOCAL_FILE} (plans machine prints it), the two machines' clocks are over five minutes apart, or the webhook there runs a copy of the plugin from before a machine could fetch`;
   if (result.status === 401)
     return `its queue refused the request (HTTP 401): this project's public key is not under senders in that project's ${LOCAL_FILE}, no project named ${target.name} has run its queue on that machine, the two machines' clocks are over five minutes apart, or the webhook there runs a copy of the plugin from before messages could be fetched`;
   return `its queue answered HTTP ${result.status}`;
@@ -19525,7 +19645,8 @@ function fetchFailedWhy(result, target) {
  * off, is passed over and stays there. `{ took, why, after }`: the paths kept,
  * why a message was passed over or the fetch ended early, "" when neither, and,
  * when the requests ran out before the messages, the id the next fetch begins
- * after, so messages that are never kept hold back none behind them.
+ * after, so messages that are never kept hold back none behind them. At a
+ * project the machine names, the machine's key signs (decisions.md#machine-fetches).
  */
 async function fetchFrom(target, { from, compact, after = "", fetch, now }) {
   const took = new Set();
@@ -19533,11 +19654,12 @@ async function fetchFrom(target, { from, compact, after = "", fetch, now }) {
   let why = "";
   const ended = (reason) => ({ took: [...took], why: reason, after: "" });
   try {
-    const { privateKey } = keyPair(files.messageKey());
+    const { privateKey, publicKey } = target.machine ? machineKey() : keyPair(files.messageKey());
+    const machine = target.machine ? publicKey : undefined;
     for (let asked = 0; asked < FETCH_MOST; asked += 1) {
       const at = now ?? Date.now();
       const result = await fetchWaiting({
-        ...{ address: target.at, from, to: target.name, id: messageId(at) },
+        ...{ address: target.at, from, to: target.name, machine, id: messageId(at) },
         ...{ taken, after, compact, privateKey, fetch, now: at },
       });
       if (result.status === 204) return ended(why);
@@ -19554,9 +19676,11 @@ async function fetchFrom(target, { from, compact, after = "", fetch, now }) {
         took.add(json.kept);
         continue;
       }
+      const byMachine =
+        target.machine && !Object.hasOwn(project(root).written.senders ?? {}, target.name);
       const refused =
         status === 401
-          ? `: ${target.name}'s public key is not under senders in ${LOCAL_FILE} here, or the two machines' clocks are over five minutes apart`
+          ? `: ${byMachine ? `the public key plans machine was given here for ${target.name} is not the one it signs with` : `${target.name}'s public key is not under senders in ${LOCAL_FILE} here`}, or the two machines' clocks are over five minutes apart`
           : "";
       why = `this project's queue refused a message from there (HTTP ${status})${refused}`;
       after = id;
@@ -19599,7 +19723,9 @@ function fetchedAt(name) {
  * `[{ name, took, why }]`.
  */
 export async function fetchMessages({ fetch, now, tell = tellMessagesSafely } = {}) {
-  const { name: from, form, projects } = project(root);
+  const { found, name: from, form, projects } = project(root);
+  // A folder with no project file has the projects its machine names too, and is none of theirs.
+  if (!found) return [];
   const compact = form === "compact";
   return Promise.all(
     projects
@@ -19670,7 +19796,8 @@ export async function fetchCommand(options) {
  * fetch, it finds this one armed and arms none.
  */
 function armFetch({ now = Date.now(), anew = false } = {}) {
-  if (!project(root).projects.some((one) => one.fetch)) return;
+  const { found, projects } = project(root);
+  if (!found || !projects.some((one) => one.fetch)) return;
   if (!anew && timerRuns("fetch", readJson(files.fetchTimer()))) return;
   const at = now + FETCH_EVERY;
   writeJson(files.fetchTimer(), { pid: startTimer("fetch", at), at });
@@ -19749,16 +19876,16 @@ export function refusedLine(now = Date.now()) {
 
 /** The listing's lines for the outbox: one waiting, or taken within the day. */
 export function messagesLines(now = Date.now()) {
-  const left = fetchers();
+  const left = leftToFetch();
   return outboxMessages().flatMap((one) => {
     const beside = one.files ? ` with ${filesCount(one.files)}` : "";
-    if (!one.sentAt && left.includes(one.to))
+    if (!one.sentAt && left(one))
       return [
-        `A message for ${one.to}${beside} waits since ${whenWords(one.at, now)}: ${notFetchedWhy(one.to, now)}.`,
+        `A message for ${one.to}${beside} waits since ${whenWords(one.at, now)}: ${one.machine ? notFetchedThereWhy(one, now) : notFetchedWhy(one.to, now)}.`,
       ];
     if (!one.sentAt)
       return [
-        `A message for ${one.to}${beside} waits since ${whenWords(one.at, now)}: ${one.why}. It is tried again every five minutes.`,
+        `A message for ${one.to}${beside} waits since ${whenWords(one.at, now)}: ${one.machine ? notFetchedThereWhy(one, now) : one.why}. It is tried again every five minutes.`,
       ];
     if (now - one.sentAt > SENT_KEPT) {
       rmSync(one.file, { force: true });
@@ -21447,32 +21574,47 @@ function optionCommand([key, value, ...more]) {
  * **`plans machine`** (decisions.md#machine-approved-once): prints this
  * machine's line for the `machines` key of a project that takes every
  * project's messages from here; `<Project> <key> <address>` names one every
- * project here sends to and takes from, `<Project> --unset` no longer. It
- * starts nothing and sends nothing.
+ * project here sends to and takes from, `<Project> --unset` no longer. The word
+ * `fetch` after the address is for a machine with no address, whose projects
+ * fetch that project's messages there, and whose line ends in the word
+ * `fetches` (decisions.md#machine-fetches). It starts nothing and sends nothing.
  */
-function machineCommand([name, key, address, ...more]) {
+function machineCommand([name, key, address, word, ...more]) {
   const wrong =
-    "plans machine prints this machine's line; plans machine <Project> <its public key> <address> names a project every project here sends to and takes messages from, the key as that project's plans send --key prints it, the address beginning http:// or https://; plans machine <Project> --unset takes that back.";
+    "plans machine prints this machine's line; plans machine <Project> <its public key> <address> names a project every project here sends to and takes messages from, the key as that project's plans send --key prints it, the address beginning http:// or https://, and after it the word fetch on a machine with no address, whose projects then fetch that project's messages there; plans machine <Project> --unset takes that back.";
   if (name !== undefined && key === "--unset" && address === undefined) {
     if (!machineLinks().some((one) => one.name === name))
       return `${name} was not named for this machine.`;
     setMachineLink(name, null);
     return `${name} is no longer named for every project on this machine. A project here still sends to it or takes its messages with a line of its own under projects or senders.`;
   }
-  if (name !== undefined && (more.length || !machineLinkFits(name, { key, address })))
+  const fetch = word === "fetch";
+  if (
+    name !== undefined &&
+    (more.length || (word !== undefined && !fetch) || !machineLinkFits(name, { key, address }))
+  )
     return refuse(wrong);
   const { name: label, set } = machine();
   // The private file reads a name of these characters alone.
-  const line = `  ${label.replace(/[^A-Za-z0-9_-]/g, "-")}: ${machineKey().publicKey} <address>`;
+  const line = (end) =>
+    `  ${label.replace(/[^A-Za-z0-9_-]/g, "-")}: ${machineKey().publicKey} ${end}`;
   const webhook = "with the address of this machine's webhook in place of <address>";
+  if (name !== undefined && fetch) {
+    setMachineLink(name, { key, address, fetch });
+    return `Every project on this machine now sends ${name} its messages at ${address} and fetches ${name}'s messages for it there. ${name} takes theirs once its ${LOCAL_FILE} has this line under machines, as it is:\n${line("fetches")}`;
+  }
   if (name !== undefined) {
     setMachineLink(name, { key, address });
-    return `Every project on this machine now sends ${name} its messages at ${address} and takes ${name}'s. ${name} takes theirs once its ${LOCAL_FILE} has this line under machines, ${webhook}:\n${line}`;
+    return `Every project on this machine now sends ${name} its messages at ${address} and takes ${name}'s. ${name} takes theirs once its ${LOCAL_FILE} has this line under machines, ${webhook}:\n${line("<address>")}`;
   }
-  const links = machineLinks().map((one) => `${one.name} at ${one.address}`);
+  const named = machineLinks();
+  const fetches = named.length > 0 && named.every((one) => one.fetch);
+  const links = named.map(
+    (one) => `${one.name} at ${one.address}${one.fetch ? ", where they fetch" : ""}`,
+  );
   return [
-    `This machine's line, for a project that takes messages from every project on this machine and sends to them. It goes under machines in that project's ${LOCAL_FILE}, ${webhook}:`,
-    line,
+    `This machine's line, for a project that takes messages from every project on this machine and sends to them. It goes under machines in that project's ${LOCAL_FILE}, ${fetches ? "as it is" : webhook}:`,
+    line(fetches ? "fetches" : "<address>"),
     links.length
       ? `Named for every project on this machine: ${links.join(", ")}.`
       : "No project is named for every project on this machine; plans machine <Project> <its public key> <the address of a webhook on its machine> names one.",
@@ -21583,10 +21725,12 @@ function messageCommand(rest) {
     return undefined;
   }
   if (rest[0] === "--give") {
-    const [, flag, asker] = rest;
+    // The asker's name last, as `takeThere` has the sender's.
+    const by = rest[1] === "--machine" ? rest[2] : "";
+    const [flag, asker] = rest.slice(by ? 3 : 1);
     const request = fetchRequest(readFileSync(0));
     if (flag !== "--from" || !asker || !request) return { said: "", status: 1 };
-    const { status, headers, body } = giveMessages({ from: asker, ...request });
+    const { status, headers, body } = giveMessages({ from: asker, machine: by, ...request });
     const head = Buffer.from(`${JSON.stringify({ status, headers })}\n`);
     process.stdout.write(body ? Buffer.concat([head, body]) : head);
     return undefined;
@@ -22140,7 +22284,7 @@ const COMMANDS = [
     word: "machine",
     usage: [
       "plans machine         print this machine's line, for the machines key of a project that takes every project's messages from this machine",
-      "plans machine <Project> <key> <address> | --unset   name, or no longer name, a project every project on this machine sends to and takes messages from",
+      "plans machine <Project> <key> <address> [fetch] | --unset   name, or no longer name, a project every project on this machine sends to and takes messages from; with fetch, on a machine with no address, they fetch those messages there",
     ],
     run: machineCommand,
   },

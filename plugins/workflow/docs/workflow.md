@@ -290,7 +290,8 @@ by `plans send <Project>`: its steps are in `docs/handing-on.md`,
 `docs/linking.md`. (decisions.md#handed-to-the-assistant,
 decisions.md#another-projects-chat, decisions.md#sibling-projects,
 decisions.md#one-listener-a-machine,
-decisions.md#machine-approved-once, decisions.md#messages-fetched)
+decisions.md#machine-approved-once, decisions.md#messages-fetched,
+decisions.md#machine-fetches)
 
 **A compact project takes other projects' messages.** It sends by
 `plans send` and is linked as any project, its maker's chat standing
@@ -431,7 +432,7 @@ projects:                 # where this project sends a message for another proje
   Other: /home/me/other
 senders:                  # the public key of each project whose messages this one takes, in the form that project's plans send --key prints
   Other: <key>
-machines:                 # each machine whose every project this one takes messages from and sends to: the line plans machine prints there, its <address> replaced by the address of that machine's webhook
+machines:                 # each machine whose every project this one takes messages from and sends to: the line plans machine prints there, its <address> replaced by the address of that machine's webhook, or the line as printed, ending in the word fetches, for a machine with no address
   desktop: <key> http://192.0.2.7:8789/
 assistant: paseo          # the assistant chat runs in Paseo in place of the Claude app; the only value, left out for the Claude app
 # these five replace the project file's value whole when written here

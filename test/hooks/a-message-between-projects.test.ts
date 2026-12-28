@@ -2277,7 +2277,7 @@ if (process.argv.includes("message") && mode) {
     it("a machines line that is no key and address is a fault of plans check", async () => {
       const { attic, home, shedLine, lists } = await approved();
       const fault = (name: string) =>
-        `.claude/workflow.local.md: machines: ${name}'s value is not a machine's public key followed by the address of its webhook, as plans machine prints the line.\n`;
+        `.claude/workflow.local.md: machines: ${name}'s value is not a machine's public key followed by the address of its webhook, or by the word fetches for a machine with no address, as plans machine prints the line.\n`;
       expect(plans(attic, home, ["check"]).stdout).not.toContain("machines: ");
       const [name, key] = shedLine.trim().split(/:? /);
       lists(`  ${name}: ${key} <address>`, `  barn: http://127.0.0.1:1/ ${key}`);
@@ -2350,6 +2350,475 @@ if (process.argv.includes("message") && mode) {
       expect(stdout.split("\n").at(-2)).toMatch(
         /^This machine is named by its hostname, \S+, and its key and the projects named for it are kept under that name: under another name it has a new key and names no project, and is approved again\. The plugin's "machine" option names the machine; set it before the machine is approved\.$/,
       );
+    });
+
+    // decisions.md#machine-fetches
+    describe("a machine with no address, approved once", () => {
+      const file = ".claude/workflow.local.md";
+      /** `act` with the queue of the project at `root`, in this process, on the machine `at`. */
+      const on = async <T>(
+        at: Machine,
+        root: string,
+        act: (queue: Awaited<ReturnType<typeof queueAt>>) => Promise<T>,
+      ) => {
+        const own = { WORKFLOW_DATA: at.data, CLAUDE_PLUGIN_OPTION_MACHINE: at.label };
+        const before = Object.fromEntries(Object.keys(own).map((one) => [one, process.env[one]]));
+        Object.assign(process.env, own);
+        try {
+          return await act(await queueAt(root));
+        } finally {
+          for (const [name, value] of Object.entries(before))
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+        }
+      };
+      /** Names Home on a machine to fetch at, and gives that machine's line as printed. */
+      const names = (
+        at: Machine,
+        root: string,
+        { attic, key }: { attic: Machine; key: string },
+      ) => {
+        const said = plans(at, root, ["machine", "Home", key, attic.address, "fetch"]);
+        expect(said.status).toBe(0);
+        return said.stdout.split("\n").at(-2) as string;
+      };
+      const listens = (at: Machine, root: string) =>
+        vi.waitFor(() => expect(plans(at, root, ["webhook"]).status).toBe(0), 15_000);
+      /** The hub, listening, and the laptop, approved with no address, with Garden on it. */
+      const fetching = async () => {
+        const one = await hub();
+        const laptop = await machineCalled("laptop");
+        const garden = fixture("Garden");
+        const laptopLine = names(laptop, garden, one);
+        one.lists(laptopLine);
+        await listens(one.attic, one.home);
+        return { ...one, laptop, garden, laptopLine };
+      };
+      const fetches = (at: Machine, root: string) => plans(at, root, ["fetch"]).stdout;
+      const askedFile = (root: string) => join(root, ".claude", "message-fetch.asked.json");
+      /** Every request noted is ten minutes old, so no send waits for the next one. */
+      const askedLongAgo = (root: string) => {
+        if (!existsSync(askedFile(root))) return;
+        const all = JSON.parse(readFileSync(askedFile(root), "utf8"));
+        for (const name of Object.keys(all)) all[name] -= 600_000;
+        writeFileSync(askedFile(root), JSON.stringify(all));
+      };
+      const sendLater = (at: Machine, root: string, to: string, text?: string) => {
+        askedLongAgo(root);
+        return send(at, root, to, text);
+      };
+      const waits = (name: string, when: string) =>
+        `${name} is on the machine laptop, which has no address and fetches its messages from this machine's webhook, and ${name} ${when}`;
+      const textIn = (root: string) =>
+        inbox(root).map((name) =>
+          readFileSync(join(root, "plans", "inbox", name), "utf8")
+            .split("\n\n")
+            .slice(1)
+            .join(""),
+        );
+
+      it("a project on it sends to the hub and fetches the answer", async () => {
+        const { attic, home, laptop, garden } = await fetching();
+        expect(send(laptop, garden, "Home").stdout).toMatch(/^Sent to Home Assistant, /);
+        expect(firstLine(home, inbox(home)[0])).toContain(
+          "# Message from Garden's assistant chat on the machine laptop, ",
+        );
+        const sent = send(attic, home, "Garden", "The answer\n");
+        expect(sent).toMatchObject({
+          stdout: `Not sent to Garden yet: ${waits("Garden", "has not asked yet")}. The message is kept here until that project's queue fetches it. The chat that ran this command tells Javi now, and only this once, that the message waits and why.\n`,
+          status: 0,
+        });
+        expect(plans(attic, home, ["list"]).stdout).toMatch(
+          new RegExp(
+            `A message for Garden waits since \\d\\d:\\d\\d: ${waits("Garden", "has not asked yet")}\\.\n`,
+          ),
+        );
+        expect(fetches(laptop, garden)).toMatch(
+          /^Fetched from Home: plans\/inbox\/\S+\.md\. This project's assistant chat is told of each\.\n$/,
+        );
+        expect(textIn(garden)).toEqual(["The answer\n"]);
+        expect(firstLine(garden, inbox(garden)[0])).toMatch(
+          /^# Message from Home's assistant chat, \d/,
+        );
+        expect(fetches(laptop, garden)).toBe("Nothing waits at Home.\n");
+        expect(plans(attic, home, ["list"]).stdout).toMatch(
+          /A message for Garden that waited since \d\d:\d\d was taken by Garden's queue at \d\d:\d\d\./,
+        );
+        // Nothing is opened on the laptop, and nothing written for Garden.
+        expect(plans(laptop, garden, ["webhook"]).status).toBe(1);
+        expect(listener(laptop)).toBeNull();
+        expect(existsSync(join(garden, file))).toBe(false);
+      });
+
+      it("a send waits for a project there that asked lately", async () => {
+        const { attic, home, laptop, garden } = await fetching();
+        expect(fetches(laptop, garden)).toBe("Nothing waits at Home.\n");
+        const path = join(temp("message-files-"), "a.bin");
+        writeFileSync(path, everyByte);
+        let looks = 0;
+        const pause = async () => {
+          if ((looks += 1) === 2) fetches(laptop, garden);
+        };
+        const sent = await on(attic, home, (queue) =>
+          queue.sendCommand(["Garden", "--file", path], { input: () => "Hello", pause }),
+        );
+        expect(looks).toBe(2);
+        expect(sent.said).toMatch(
+          /^Sent to Garden Assistant, that project's assistant chat: its queue fetched the message at \d\d:\d\d and kept it as /,
+        );
+        expect(outbox(home)).toEqual([]);
+        const id = inbox(garden).find((name) => !name.endsWith(".md")) as string;
+        expect(readFileSync(join(garden, "plans", "inbox", id, "a.bin")).equals(everyByte)).toBe(
+          true,
+        );
+      });
+
+      it("a project added later is reached once it has asked", async () => {
+        const { attic, home, laptop } = await fetching();
+        const lessons = fixture("Lessons");
+        // Its first chat's start arms the fetch, and no listener.
+        expect(startsAt(lessons, envOn(laptop, lessons)).status).toBe(0);
+        expect(readFileSync(log, "utf8")).toMatch(/^fetch at \d+$/m);
+        expect(listener(laptop)).toBeNull();
+        expect(fetches(laptop, lessons)).toBe("Nothing waits at Home.\n");
+        expect(routes(home)).toEqual({ Lessons: { machine: "laptop", at: expect.any(Number) } });
+        expect(sendLater(attic, home, "Lessons").stdout).toMatch(
+          new RegExp(`^Not sent to Lessons yet: ${waits("Lessons", "last asked \\S+")}\\. `),
+        );
+        expect(fetches(laptop, lessons)).toMatch(/^Fetched from Home: /);
+        expect(inbox(lessons)).toHaveLength(1);
+        // A folder the plugin runs in with no project file is no project: it asks nothing.
+        const bare = temp("message-bare-");
+        writeFileSync(log, "");
+        startsAt(bare, envOn(laptop, bare));
+        expect(readFileSync(log, "utf8")).not.toMatch(/^fetch at /m);
+        expect(fetches(laptop, bare)).toMatch(/^No project under projects in /);
+        expect(Object.keys(routes(home))).toEqual(["Lessons"]);
+      });
+
+      it("a project is given its own messages alone", async () => {
+        const { attic, home, laptop, garden } = await fetching();
+        const lessons = fixture("Lessons");
+        for (const root of [garden, lessons]) fetches(laptop, root);
+        for (const to of ["Garden", "Lessons"]) sendLater(attic, home, to, `For ${to}\n`);
+        expect(outbox(home)).toHaveLength(2);
+        for (const root of [lessons, garden]) fetches(laptop, root);
+        expect(textIn(garden)).toEqual(["For Garden\n"]);
+        expect(textIn(lessons)).toEqual(["For Lessons\n"]);
+      });
+
+      it("one name on two machines", async () => {
+        const { attic, home, laptop, garden, laptopLine, line, lists } = await fetching();
+        const barn = await machineCalled("barn");
+        const second = fixture("Garden");
+        lists(laptopLine, line(barn, second));
+        await listens(barn, second);
+        expect(send(laptop, garden, "Home").stdout).toMatch(/^Sent to /);
+        expect(send(barn, second, "Home").stdout).toMatch(/^Sent to /);
+        expect(fetches(laptop, garden)).toBe("Nothing waits at Home.\n");
+        expect(routes(home).Garden.machine).toBe("barn");
+        expect(existsSync(askedFile(home))).toBe(false);
+        expect(send(attic, home, "Garden").stdout).toContain(" on the machine barn: ");
+        expect(fetches(laptop, garden)).toBe("Nothing waits at Home.\n");
+        expect([inbox(second).length, inbox(garden).length]).toEqual([1, 0]);
+        // The laptop's sends last: the next one waits for its fetch.
+        expect(send(laptop, garden, "Home").stdout).toMatch(/^Sent to /);
+        expect(send(attic, home, "Garden").stdout).toContain(waits("Garden", "has not asked yet"));
+        expect(fetches(laptop, garden)).toMatch(/^Fetched from Home: /);
+        expect([inbox(second).length, inbox(garden).length]).toEqual([1, 1]);
+        // One kept for the laptop's says why it waits once the barn's sent last.
+        expect(sendLater(attic, home, "Garden").stdout).toContain(waits("Garden", "last asked "));
+        expect(send(barn, second, "Home").stdout).toMatch(/^Sent to /);
+        expect(fetches(laptop, garden)).toBe("Nothing waits at Home.\n");
+        expect(plans(attic, home, ["list"]).stdout).toMatch(
+          /A message for Garden waits since \d\d:\d\d: it is kept for Garden on the machine laptop, and Garden was last heard from on barn: it is fetched once Garden on laptop has sent this project a message again\.\n/,
+        );
+        const front = readFileSync(join(home, file), "utf8");
+        writeFileSync(
+          join(home, file),
+          front.replace(/---\n$/, `projects:\n  Garden: ${barn.address}\n---\n`),
+        );
+        expect(plans(attic, home, ["list"]).stdout).toContain(
+          `it is kept for Garden on the machine laptop, and Garden has a line of its own now under projects in ${file}: it is fetched once that line is taken out.\n`,
+        );
+        writeFileSync(join(home, file), front);
+        expect(send(laptop, garden, "Home").stdout).toMatch(/^Sent to /);
+        expect(fetches(laptop, garden)).toMatch(/^Fetched from Home: /);
+      });
+
+      it("a machine whose line is gone holds no name", async () => {
+        const { attic, home, laptop, garden, key, lists } = await fetching();
+        const old = await machineCalled("old");
+        lists(names(old, garden, { attic, key }));
+        expect(send(old, garden, "Home").stdout).toMatch(/^Sent to /);
+        lists(names(laptop, garden, { attic, key }));
+        expect(send(attic, home, "Garden")).toMatchObject({
+          stdout: expect.stringContaining(" No project of that name was heard from on laptop, "),
+          status: 1,
+        });
+        expect(outbox(home)).toEqual([]);
+        expect(fetches(laptop, garden)).toBe("Nothing waits at Home.\n");
+        expect(routes(home).Garden.machine).toBe("laptop");
+      });
+
+      it("a name never heard from is said at once", async () => {
+        const { attic, home, garden, key, laptopLine, lists } = await fetching();
+        const unheard = (on_: string) =>
+          `Third is not under projects in ${file}, and no machine under machines in ${file} kept it. No project of that name was heard from on ${on_}: a project there is known once it has sent this project a message or a chat of it has opened. The message was not kept.\n`;
+        expect(send(attic, home, "Third")).toMatchObject({
+          stdout: unheard("laptop, which fetches"),
+          status: 1,
+        });
+        expect(outbox(home)).toEqual([]);
+        const tablet = await machineCalled("tablet");
+        lists(laptopLine, names(tablet, garden, { attic, key }));
+        expect(send(attic, home, "Third").stdout).toBe(unheard("laptop or tablet, which fetch"));
+      });
+
+      it("a message kept while a machine slept goes to the one its project is heard from on", async () => {
+        const { attic, home, laptop, laptopLine, line, lists } = await fetching();
+        const lessons = fixture("Lessons");
+        const barn = await machineCalled("barn");
+        lists(laptopLine, line(barn, fixture("Meadow")));
+        // The barn sleeps: it may have the project.
+        expect(send(attic, home, "Lessons").stdout).toContain("did not answer (ECONNREFUSED)");
+        expect(outbox(home)).toHaveLength(1);
+        expect(fetches(laptop, lessons)).toBe("Nothing waits at Home.\n");
+        const posted = vi.fn();
+        await on(attic, home, (queue) => queue.retryMessages({ fetch: posted }));
+        expect(posted).not.toHaveBeenCalled();
+        expect(plans(attic, home, ["list"]).stdout).toContain(waits("Lessons", "last asked "));
+        expect(fetches(laptop, lessons)).toMatch(/^Fetched from Home: /);
+        expect(inbox(lessons)).toHaveLength(1);
+      });
+
+      it("a try that began before its machine was known keeps the machine the message is for", async () => {
+        const { attic, home, laptop, laptopLine, line, lists } = await fetching();
+        const lessons = fixture("Lessons");
+        const barn = await machineCalled("barn");
+        lists(laptopLine, line(barn, fixture("Meadow")));
+        await on(attic, home, async (queue) => {
+          const posted = vi.fn(async () => {
+            // Meanwhile the project asks from the laptop, and the timer runs.
+            fetches(laptop, lessons);
+            await queue.retryMessages();
+            throw new Error("asleep");
+          });
+          await queue.sendCommand(["Lessons"], { input: () => "Hello", fetch: posted });
+          expect(posted).toHaveBeenCalledTimes(1);
+        });
+        expect(fetches(laptop, lessons)).toMatch(/^Fetched from Home: /);
+        expect(inbox(lessons)).toHaveLength(1);
+      });
+
+      it("a hub that signs with another key than the one named is said as that", async () => {
+        const { attic, home, laptop, garden } = await fetching();
+        const other = keyPair(join(temp("message-key-"), "k.pem")).publicKey;
+        plans(laptop, garden, ["machine", "Home", other, attic.address, "fetch"]);
+        fetches(laptop, garden);
+        sendLater(attic, home, "Garden");
+        const why = (cause: string) =>
+          `Not fetched from Home: this project's queue refused a message from there (HTTP 401): ${cause}, or the two machines' clocks are over five minutes apart.\n`;
+        expect(fetches(laptop, garden)).toBe(
+          why("the public key plans machine was given here for Home is not the one it signs with"),
+        );
+        mine(garden, `senders:\n  Home: ${other}\n`);
+        expect(fetches(laptop, garden)).toBe(
+          why("Home's public key is not under senders in .claude/workflow.local.md here"),
+        );
+      });
+
+      it("its line taken out, nothing more is taken or given", async () => {
+        const { attic, home, laptop, garden, laptopLine, lists } = await fetching();
+        expect(send(laptop, garden, "Home").stdout).toMatch(/^Sent to /);
+        expect(send(attic, home, "Garden").stdout).toMatch(/^Not sent to Garden yet: /);
+        const { pid } = listener(attic);
+        mine(home, "");
+        expect(send(laptop, garden, "Home").stdout).toMatch(/refused it \(HTTP 401\)/);
+        expect(fetches(laptop, garden)).toMatch(
+          /^Not fetched from Home: its queue refused the request \(HTTP 401\)/,
+        );
+        expect(refusals(home)).toBe(2);
+        expect(listener(attic).pid).toBe(pid);
+        expect([inbox(home).length, inbox(garden).length]).toEqual([1, 0]);
+        const gone = new RegExp(
+          `A message for Garden waits since \\d\\d:\\d\\d: the machine laptop, where Garden fetches its messages, is no longer a machine that fetches under machines in ${file}\\. It is tried again every five minutes\\.\n`,
+        );
+        expect(plans(attic, home, ["list"]).stdout).toMatch(gone);
+        const posted = vi.fn();
+        await on(attic, home, (queue) => queue.retryMessages({ fetch: posted }));
+        expect(posted).not.toHaveBeenCalled();
+        // The line with an address in the word's place gives it nothing either.
+        lists(laptopLine.replace(/fetches$/, "http://127.0.0.1:1/hook"));
+        expect(plans(attic, home, ["list"]).stdout).toMatch(gone);
+        expect(fetches(laptop, garden)).toBe("Nothing waits at Home.\n");
+        expect(inbox(garden)).toEqual([]);
+      });
+
+      it("a request no approved machine signed is given nothing", async () => {
+        const { attic, home, laptop, garden } = await fetching();
+        fetches(laptop, garden);
+        sendLater(attic, home, "Garden");
+        const pairOf = keyPair(keyFile(laptop));
+        const ask = (
+          { privateKey, publicKey }: { privateKey: KeyObject; publicKey: string },
+          { from = "Garden", ...headers }: Record<string, string> = {},
+        ) => {
+          const body = '{"taken":[],"after":""}';
+          const signed = messageHeaders({
+            ...{ from, to: "Home", machine: publicKey, id: "20261228T120000-0a1b2c3d" },
+            ...{ body, privateKey, asks: true },
+          });
+          expect(signed["x-workflow-signature"]).toMatch(/^v6=/);
+          return post(attic.address, { ...signed, ...headers }, body);
+        };
+        const stranger = keyPair(join(temp("message-key-"), "k.pem"));
+        expect(await ask(stranger)).toBe(401);
+        expect(refusals(home)).toBe(1);
+        expect(await ask({ ...pairOf, privateKey: stranger.privateKey })).toBe(401);
+        // The name asked for is under the signature.
+        expect(await ask(pairOf, { "x-workflow-from": "Lessons" })).toBe(401);
+        expect(await ask(pairOf, { from: "Garden\n" })).toBe(400);
+        expect(routes(home)).toEqual({ Garden: expect.anything() });
+        expect(await ask(pairOf)).toBe(200);
+      });
+
+      it("the hub beside another project's listener gives a project there its own", async () => {
+        const one = await hub();
+        const { attic, home } = one;
+        const laptop = await machineCalled("laptop");
+        const garden = fixture("Garden");
+        one.lists(names(laptop, garden, one));
+        expect(startsAt(home, envOn(attic, home)).status).toBe(0);
+        await vi.waitFor(() => expect(listener(attic)).not.toBeNull(), 10_000);
+        process.kill(listener(attic).pid);
+        await vi.waitFor(() => fetch(attic.address).then(Promise.reject, () => {}), 5_000);
+        const other = fixture("Other");
+        mine(other, `senders:\n  Home: ${one.key}\n`);
+        await listens(attic, other);
+        expect(listener(attic).project).toBe("Other");
+        expect(fetches(laptop, garden)).toBe("Nothing waits at Home.\n");
+        sendLater(attic, home, "Garden");
+        expect(fetches(laptop, garden)).toMatch(/^Fetched from Home: /);
+        expect(inbox(garden)).toHaveLength(1);
+      });
+
+      it("lines by hand still count", async () => {
+        const { attic, home, laptop, garden, key, laptopLine } = await fetching();
+        const own = keyPair(join(garden, ".claude", "message-key.pem")).publicKey;
+        mine(garden, `projects:\n  Home: ${attic.address} fetch\nsenders:\n  Home: ${key}\n`);
+        mine(
+          home,
+          `projects:\n  Garden: fetches\nsenders:\n  Garden: ${own}\nmachines:\n${laptopLine}\n`,
+        );
+        expect(send(laptop, garden, "Home").stdout).toMatch(/^Sent to Home Assistant, /);
+        expect(firstLine(home, inbox(home)[0])).toMatch(
+          /^# Message from Garden's assistant chat, /,
+        );
+        expect(send(attic, home, "Garden").stdout).toMatch(
+          /^Not sent to Garden yet: Garden has no address and fetches its messages /,
+        );
+        expect(fetches(laptop, garden)).toMatch(/^Fetched from Home: /);
+        expect(existsSync(join(home, ".claude", "message-routes.json"))).toBe(false);
+        // The hub's line by hand counts there also for a request the machine signs.
+        sendLater(attic, home, "Garden");
+        rmSync(join(garden, file));
+        expect(fetches(laptop, garden)).toBe("Nothing waits at Home.\n");
+        // A line by hand that only posts opens no listener for the machine's.
+        mine(garden, `projects:\n  Home: ${attic.address}\n`);
+        expect(plans(laptop, garden, ["webhook"]).status).toBe(1);
+        expect(listener(laptop)).toBeNull();
+      });
+
+      it("its projects gain nothing towards each other", async () => {
+        const { laptop, garden } = await fetching();
+        const lessons = fixture("Lessons");
+        fetches(laptop, lessons);
+        expect(send(laptop, garden, "Lessons")).toMatchObject({
+          stdout: expect.stringMatching(
+            /^Lessons is not under projects in \.claude\/workflow\.local\.md\. The projects named there: none\. Named for every project on this machine: Home\. The message was not kept\./,
+          ),
+          status: 1,
+        });
+        expect(outbox(garden)).toEqual([]);
+        expect(inbox(lessons)).toEqual([]);
+      });
+
+      it("a checkout of the hub's own name is told why", async () => {
+        const { laptop } = await fetching();
+        const twin = fixture("Home");
+        const said = send(laptop, twin, "Home");
+        expect(said.stdout).toMatch(/^Home is not under projects in /);
+        expect(said.stdout).toMatch(
+          / Home is this project's own name: what this machine names for every project is not for a checkout of Home itself\. Link this checkout by hand, as docs\/linking\.md says of two checkouts of one repository\.\n$/,
+        );
+        expect(said.status).toBe(1);
+        expect(send(laptop, twin, "Third").stdout).not.toContain("own name");
+      });
+
+      it("plans machine names a hub its projects fetch at", async () => {
+        const { attic, home, key, lists } = await hub();
+        const laptop = await machineCalled("laptop");
+        const garden = fixture("Garden");
+        const machine = (...args: string[]) => plans(laptop, garden, ["machine", ...args]);
+        const said = machine("Home", key, attic.address, "fetch").stdout;
+        const { publicKey } = keyPair(keyFile(laptop));
+        expect(said).toBe(
+          `Every project on this machine now sends Home its messages at ${attic.address} and fetches Home's messages for it there. Home takes theirs once its ${file} has this line under machines, as it is:\n  laptop: ${publicKey} fetches\n`,
+        );
+        expect(machine().stdout).toBe(
+          `This machine's line, for a project that takes messages from every project on this machine and sends to them. It goes under machines in that project's ${file}, as it is:\n  laptop: ${publicKey} fetches\nNamed for every project on this machine: Home at ${attic.address}, where they fetch.\n`,
+        );
+        // With one it posts to beside it, the line is the one to complete.
+        machine("Barn", key, attic.address);
+        expect(machine().stdout).toContain(
+          `:\n  laptop: ${publicKey} <address>\nNamed for every project on this machine: Home at ${attic.address}, where they fetch, Barn at ${attic.address}.\n`,
+        );
+        // Named again without the word, it is taken back.
+        machine("Home", key, attic.address);
+        expect(machine().stdout).not.toContain("where they fetch");
+        for (const words of [["fetches"], ["fetch", "more"]])
+          expect(machine("Home", key, attic.address, ...words)).toMatchObject({
+            stderr: expect.stringContaining(
+              "the address beginning http:// or https://, and after it the word fetch on a machine with no address, whose projects then fetch that project's messages there; ",
+            ),
+            status: 2,
+          });
+        const fault = `${file}: machines: laptop's value is not a machine's public key followed by the address of its webhook, or by the word fetches for a machine with no address, as plans machine prints the line.\n`;
+        for (const [value, wrong] of [
+          [`${publicKey} fetches`, false],
+          [`${publicKey} fetch`, true],
+          ["fetches", true],
+          [`${publicKey} ${attic.address} fetches`, true],
+        ] as const) {
+          lists(`  laptop: ${value}`);
+          expect(plans(attic, home, ["check"]).stdout.includes(fault), value).toBe(wrong);
+        }
+      });
+
+      it("an older listener's refusal of a machine's fetch is said", async () => {
+        const { key } = await hub();
+        const laptop = await machineCalled("laptop");
+        const garden = fixture("Garden");
+        // One from before this takes `v6=` for no form of its own.
+        const seen: string[] = [];
+        const address = await listening({
+          answerMessage: (headers: Record<string, string>) => {
+            seen.push(headers["x-workflow-signature"].slice(0, 3));
+            return { status: 401 };
+          },
+        } as never);
+        plans(laptop, garden, ["machine", "Home", key, address, "fetch"]);
+        const lines = await on(laptop, garden, async (queue) => {
+          await queue.fetchMessages();
+          return queue.fetchLines();
+        });
+        expect(seen).toEqual(["v6="]);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatch(
+          /^Messages waiting at Home are not fetched since \d\d:\d\d: its queue refused the request \(HTTP 401\): this machine's line is not under machines in that project's \.claude\/workflow\.local\.md \(plans machine prints it\), the two machines' clocks are over five minutes apart, or the webhook there runs a copy of the plugin from before a machine could fetch\. It is tried again every minute\.$/,
+        );
+      });
     });
   });
 

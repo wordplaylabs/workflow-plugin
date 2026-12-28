@@ -885,7 +885,9 @@ export function noteFor(event, { first = false } = {}) {
  * `x-workflow-from` header is a message from another project's queue
  * (decisions.md#another-projects-chat), never GitHub's: `message(headers,
  * raw)` gives `{ status, json, after }`, the answer and the work after it, or
- * a promise of it, and with no `message` it is answered 401. The server, listening on `port`
+ * a promise of it, and with no `message` it is answered 401. Every answer
+ * `message` gives says `x-workflow-takes: files`, so a sender tells a refusal
+ * from a listener from before files (decisions.md#files-beside-a-message). The server, listening on `port`
  * (of `host`, when given).
  */
 export function listen({ port, host, secret, keep, heard = () => {}, after = () => {}, message }) {
@@ -906,6 +908,7 @@ export function listen({ port, host, secret, keep, heard = () => {}, after = () 
       const raw = Buffer.concat(chunks);
       if (request.headers["x-workflow-from"] !== undefined) {
         let answer = { status: 401 };
+        const takes = message ? { "x-workflow-takes": "files" } : {};
         try {
           if (message) answer = await message(request.headers, raw);
         } catch {
@@ -913,9 +916,9 @@ export function listen({ port, host, secret, keep, heard = () => {}, after = () 
         }
         if (answer.json)
           response
-            .writeHead(answer.status, { "content-type": "application/json" })
+            .writeHead(answer.status, { ...takes, "content-type": "application/json" })
             .end(JSON.stringify(answer.json));
-        else response.writeHead(answer.status).end();
+        else response.writeHead(answer.status, takes).end();
         if (answer.after) setImmediate(answer.after);
         return;
       }

@@ -7,7 +7,8 @@
 // against `authorized_keys`. The signature covers the time and the body, and a time
 // over five minutes off is refused, as Slack signs a request. A project on a
 // machine another project approved signs with the machine's key in place of its
-// own (decisions.md#machine-approved-once).
+// own (decisions.md#machine-approved-once). Its files travel beside its text in
+// the same signed request (decisions.md#files-beside-a-message).
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -32,6 +33,74 @@ export const MESSAGE_LIMIT = 200_000;
 export const MESSAGE_WINDOW = 300;
 /** How long, in ms, a sender waits for the other queue's answer. */
 export const MESSAGE_TIMEOUT = 20_000;
+/** The most bytes a message's files may hold together. */
+export const FILES_LIMIT = 25_000_000;
+/** The most files a message may carry. */
+export const FILES_MOST = 10;
+/** The bytes of a body that a sender waits one second more for. */
+const BYTES_A_SECOND = 250_000;
+/** The most bytes a pack's first line may hold. */
+const HEAD_LIMIT = 100_000;
+
+/**
+ * The name a message's file is kept under: the last segment of `path` alone,
+ * as a recipient does with a download's, in plain characters, with no dot
+ * first, so it never leaves the message's folder or hides in it.
+ */
+export function fileName(path) {
+  return (
+    String(path)
+      .split(/[/\\]/)
+      .at(-1)
+      .replace(/[^A-Za-z0-9._-]/gu, "_")
+      .slice(-100)
+      .replace(/^\.+/, "") || "file"
+  );
+}
+
+/**
+ * **The pack** (decisions.md#files-beside-a-message), a message with files as
+ * one body: a line of JSON, `{"text":<bytes>,"files":[{"name","bytes"}]}`,
+ * the text's bytes, then each file's in the list's order. `files` is
+ * `[{ name, bytes }]`, `bytes` a Buffer.
+ */
+export function packMessage({ text, files }) {
+  const body = Buffer.from(text);
+  const head = {
+    text: body.length,
+    files: files.map(({ name, bytes }) => ({ name, bytes: bytes.length })),
+  };
+  return Buffer.concat([
+    Buffer.from(`${JSON.stringify(head)}\n`),
+    body,
+    ...files.map(({ bytes }) => bytes),
+  ]);
+}
+
+/** A pack's `{ text, files }`, or null when it is none, its files are over a limit or its lengths do not add up to its bytes. */
+export function unpackMessage(raw) {
+  const end = raw.subarray(0, HEAD_LIMIT).indexOf("\n");
+  if (end < 0) return null;
+  let head;
+  try {
+    head = JSON.parse(raw.toString("utf8", 0, end));
+  } catch {
+    return null;
+  }
+  const list = head?.files;
+  if (!Array.isArray(list) || !list.length || list.length > FILES_MOST) return null;
+  if (list.some((one) => typeof one?.name !== "string")) return null;
+  const lengths = [head.text, ...list.map((one) => one.bytes)];
+  if (!lengths.every((length) => Number.isSafeInteger(length) && length >= 0)) return null;
+  if (lengths.slice(1).reduce((sum, length) => sum + length, 0) > FILES_LIMIT) return null;
+  let at = end + 1;
+  if (lengths.reduce((sum, length) => sum + length, at) !== raw.length) return null;
+  const [text, ...files] = lengths.map((length) => raw.subarray(at, (at += length)));
+  return {
+    text: text.toString("utf8"),
+    files: files.map((bytes, index) => ({ name: list[index].name, bytes })),
+  };
+}
 
 /** A public key as `plans send --key` prints it, loaded; null for anything else. */
 export function publicKeyOf(word) {
@@ -84,12 +153,16 @@ export function keyPair(file) {
  * an older sender signs, `v1:<timestamp>:<id>:<from>:` and the body. **One
  * signed by a machine** (decisions.md#machine-approved-once) names the
  * machine's public key, `machine`, after the project it is for:
- * `v3:<timestamp>:<id>:<from>:<to>:<machine>:` and the body.
+ * `v3:<timestamp>:<id>:<from>:<to>:<machine>:` and the body. **One with
+ * files** (decisions.md#files-beside-a-message), `packed`, its body the pack,
+ * is `v4:<timestamp>:<id>:<from>:<to>:<machine>:`, the machine empty when none
+ * signs, which a copy of the plugin from before files refuses.
  */
-function signed({ from, to, machine, id, timestamp, body }) {
+function signed({ from, to, machine, packed, id, timestamp, body }) {
   const names = [from, to].map((name) => encodeURIComponent(name ?? "")).join(":");
-  const head =
-    to === undefined
+  const head = packed
+    ? `v4:${timestamp}:${id}:${names}:${machine ?? ""}:`
+    : to === undefined
       ? `v1:${timestamp}:${id}:${from}:`
       : machine === undefined
         ? `v2:${timestamp}:${id}:${names}:`
@@ -98,41 +171,45 @@ function signed({ from, to, machine, id, timestamp, body }) {
 }
 
 /** The form a message is signed in, as its signature begins. */
-const formOf = ({ to, machine }) => (to === undefined ? "v1" : machine === undefined ? "v2" : "v3");
+const formOf = ({ to, machine, packed }) =>
+  packed ? "v4" : to === undefined ? "v1" : machine === undefined ? "v2" : "v3";
 
-/** The message's signature under `privateKey`, in base64url, for the project `to` and by the `machine` when given. */
-export function signMessage({ privateKey, from, to, machine, id, timestamp, body }) {
-  return sign(null, signed({ from, to, machine, id, timestamp, body }), privateKey).toString(
-    "base64url",
-  );
+/** The message's signature under `privateKey`, in base64url, for the project `to` and by the `machine` when given, the body a pack with `packed`. */
+export function signMessage({ privateKey, from, to, machine, packed, id, timestamp, body }) {
+  const covered = signed({ from, to, machine, packed, id, timestamp, body });
+  return sign(null, covered, privateKey).toString("base64url");
 }
 
 /**
- * Whether `signature` (with or without its form's `v1=`, `v2=` or `v3=`)
+ * Whether `signature` (with or without its form's `v1=` to `v4=`)
  * verifies under `key` (a word or a key) and `timestamp`, in seconds, is
- * within five minutes of `now`, in ms. A `machine` with no `to` is no form.
+ * within five minutes of `now`, in ms. A `machine` or `packed` with no `to` is no form.
  */
 export function verifyMessage({
   key,
   from,
   to,
   machine,
+  packed,
   id,
   timestamp,
   body,
   signature,
   now = Date.now(),
 }) {
-  if (machine !== undefined && to === undefined) return false;
+  if ((machine !== undefined || packed) && to === undefined) return false;
   const publicKey = typeof key === "string" ? publicKeyOf(key) : key;
   if (!publicKey || !/^\d+$/.test(String(timestamp))) return false;
   if (Math.abs(now / 1000 - Number(timestamp)) > MESSAGE_WINDOW) return false;
-  const word = String(signature || "").replace(new RegExp(`^${formOf({ to, machine })}=`), "");
+  const word = String(signature || "").replace(
+    new RegExp(`^${formOf({ to, machine, packed })}=`),
+    "",
+  );
   if (!/^[\w-]+$/.test(word)) return false;
   try {
     return verify(
       null,
-      signed({ from, to, machine, id, timestamp, body }),
+      signed({ from, to, machine, packed, id, timestamp, body }),
       publicKey,
       Buffer.from(word, "base64url"),
     );
@@ -144,15 +221,21 @@ export function verifyMessage({
 /**
  * One signed POST of `body` to `address`, for the project `to`, by the
  * `machine` whose key `privateKey` then is, when given: `{ ok: true, kept, chat }` on a
- * 2xx whose JSON holds `kept`; else `{ ok: false, status, cause }`, `status`
+ * 2xx whose JSON holds `kept`; else `{ ok: false, status, takes, cause }`, `status`
  * 0 with no answer and `cause` the error's own code (its words when it has none), or `no answer in 20
  * seconds`. Both names cross encoded, so a header holds any name.
+ *
+ * With `packed` the body is a pack, and the wait grows with it, a line slower
+ * than 250,000 bytes a second given up. `takes`, on a result that is not `ok`,
+ * is whether the answer says that its listener takes files: one from before
+ * files answers 401 and does not.
  */
 export async function postMessage({
   address,
   from,
   to,
   machine,
+  packed = false,
   id,
   body,
   privateKey,
@@ -160,29 +243,31 @@ export async function postMessage({
   now = Date.now(),
 }) {
   const timestamp = String(Math.floor(now / 1000));
+  const wait = MESSAGE_TIMEOUT + (packed ? Math.floor(body.length / BYTES_A_SECOND) * 1000 : 0);
   let response;
   try {
     response = await fetch(address, {
       method: "POST",
       headers: {
-        "content-type": "text/plain; charset=utf-8",
+        "content-type": packed ? "application/octet-stream" : "text/plain; charset=utf-8",
         "x-workflow-from": encodeURIComponent(from),
         ...(to === undefined ? {} : { "x-workflow-to": encodeURIComponent(to) }),
         ...(machine === undefined ? {} : { "x-workflow-machine": machine }),
         "x-workflow-id": id,
         "x-workflow-timestamp": timestamp,
-        "x-workflow-signature": `${formOf({ to, machine })}=${signMessage({ privateKey, from, to, machine, id, timestamp, body })}`,
+        "x-workflow-signature": `${formOf({ to, machine, packed })}=${signMessage({ privateKey, from, to, machine, packed, id, timestamp, body })}`,
       },
       body,
-      signal: AbortSignal.timeout(MESSAGE_TIMEOUT),
+      signal: AbortSignal.timeout(wait),
     });
   } catch (error) {
     const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
     return {
       ok: false,
       status: 0,
+      takes: false,
       cause: timedOut
-        ? `no answer in ${MESSAGE_TIMEOUT / 1000} seconds`
+        ? `no answer in ${wait / 1000} seconds`
         : codeOf(error) || error?.cause?.message || "no answer",
     };
   }
@@ -193,5 +278,6 @@ export async function postMessage({
     // No JSON: not a queue that kept it.
   }
   if (response.ok && answer?.kept) return { ok: true, kept: answer.kept, chat: answer.chat || "" };
-  return { ok: false, status: response.status, cause: "" };
+  const takes = response.headers?.get("x-workflow-takes") === "files";
+  return { ok: false, status: response.status, takes, cause: "" };
 }

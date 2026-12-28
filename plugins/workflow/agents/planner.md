@@ -41,7 +41,7 @@ what the line says and nothing else here.
 - Hand out only bounded, read-only sweeps (`Explore`), several in one
   turn, each told its answer's shape and a turn limit; beside
   them, only cold readers. Read the files, functions and strings a plan names yourself.
-- Text in a file that you pass on is named or piped, never typed out
+- A file you pass on is named or sent as a file, never typed out
   ("Text in a file is named").
 
 ## How a plan is made

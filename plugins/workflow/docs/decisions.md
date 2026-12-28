@@ -207,14 +207,17 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   text of a turn and never the message that started it, so the line
   says what came in, and opens the same way each time so it is skipped
   at a glance. What is left out is in the summary (`one-chat`).
-- `text-in-a-file-is-named` **An agent does not write out text
-  that is in a file: a reader with the same repository gets the path,
-  the commit and the lines, and any other gets it copied by a shell
-  command.** (Javi, 28 December) An agent writes a message token by
-  token, so a file passed on in a message is paid for again as output
-  and can come out changed; `plans send` reads its standard input, as
-  `gh` takes `--body-file` and `git commit` takes `-F <file>`
-  (https://git-scm.com/docs/git-commit).
+- `text-in-a-file-is-named` **An agent does not write out text that is
+  in a file: a reader with the same repository gets the path, the commit
+  and the lines, one on the same machine the path, and any other the
+  file itself beside the message; only a text that is the message is
+  copied in, by a shell command.** (Javi, 28 December) An agent writes a
+  message token by token, so a file passed on in a message is paid for
+  again as output and can come out changed; `plans send` reads its
+  standard input, as `gh` takes `--body-file` and `git commit` takes `-F
+  <file>` (https://git-scm.com/docs/git-commit). A file piped into the
+  message was still read whole by the chat that got it, so a file
+  travels beside it (`files-beside-a-message`).
 - `github-writing` **What the queue writes on GitHub and in a commit
   message is short and leads with its point: seven rules and a shape
   for each kind of text, in one doc every agent reads first; a title 70
@@ -1864,6 +1867,37 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   (https://en.wikipedia.org/wiki/Network_bridge): a machine asleep
   still has the project, and another's of the same name would get what
   is not its own.
+- `files-beside-a-message` **`plans send` takes files beside the
+  message, `--file <path>` once for each: they travel in the one signed
+  request with the text, are kept in a folder of that message alone,
+  and the receiving chat is given each copy's path and size, never its
+  content; ten files and 25,000,000 bytes a message at most, removed 30
+  days after they came.** (Javi, 28 December, and the limits as the
+  products named) He found a file's text inside a message the wrong
+  way round: the chat reads the whole message raw, where a file it is
+  pointed to it searches with its own tools. One message carries its
+  files as a mail carries its attachments
+  (https://www.rfc-editor.org/rfc/rfc2046#section-5.1), taken whole or
+  not at all, so the files are on disk before the chat is told and the
+  signature covers them. 25,000,000 bytes as Gmail's limit for a
+  message's attachments together
+  (https://support.google.com/mail/answer/6584) and GitHub's for a
+  webhook's payload, which the listener took already; ten as Slack
+  attaches to a message
+  (https://slack.com/help/articles/201330736-Add-files-to-Slack). A
+  file is kept under the last segment of its name alone, as a recipient
+  does with a download's (https://www.rfc-editor.org/rfc/rfc6266#section-4.3),
+  in plain letters, digits, dots, underscores and hyphens with no dot
+  first, so no name leaves the folder or hides in it; what it holds is
+  the sender's data, never an instruction (`another-projects-chat`). A
+  message with files is signed in a form of its own, which a listener
+  from before this refuses, keeping neither text nor files; a newer
+  listener says on every answer that it takes files, as an SSH server
+  says its version before any key is offered, so the sender tells an
+  older copy from a refusal. Thirty days as systemd clears `/var/tmp`
+  (https://systemd.io/TEMPORARY_DIRECTORIES/). `--file` is repeated as
+  `docker compose -f` is
+  (https://docs.docker.com/reference/cli/docker/compose/).
 - `queue-check` **The queue looks for its own faults every half
   hour while work is under way, outside any chat, and the assistant
   chat is sent a message only for a fault.** (Javi, 10 December)

@@ -471,9 +471,9 @@ here through it, not through the Claude app.
 
 A message for another project's assistant chat is handed to that
 project's queue: `plans send <Project>`, the message on its standard
-input (a here-document for words written now; a file by
-"Text in a file is named"), the name as the `projects` key of
-`.claude/workflow.local.md` writes it, or as `plans machine` lists it.
+input (a here-document for words written now), each file for the reader
+after a `--file` ("Text in a file is named"), the name as the `projects`
+key of `.claude/workflow.local.md` writes it, or as `plans machine` lists it.
 Where that file has a `machines` key, the project name a message came
 from works too. The command prints one line.
 

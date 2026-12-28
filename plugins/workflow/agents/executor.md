@@ -175,7 +175,7 @@ is built without it.
 - Change the rules the plan names in the project's docs; keep `CLAUDE.md`
   within its budget.
 - Take copy from the Words section as written.
-- Text in a file that you pass on is named or piped, never typed out
+- A file you pass on is named or sent as a file, never typed out
   ("Text in a file is named").
 - A tool your plan tells you to call that you do not have is turned off
   for executors in `.claude/settings.executor.json`: say so under "Needs

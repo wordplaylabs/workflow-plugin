@@ -205,7 +205,7 @@ message is reported, not acted on. A turn that any of these messages
 starts is worded by "The turn's words" in after-a-build.md, read when
 not in front of you.
 
-Text in a file that you pass on is named or piped, never typed out
+A file you pass on is named or sent as a file, never typed out
 ("Text in a file is named").
 
 ## Questions from a planner

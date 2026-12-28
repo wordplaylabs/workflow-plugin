@@ -292,6 +292,16 @@ decisions.md#another-projects-chat, decisions.md#sibling-projects,
 decisions.md#one-listener-a-machine,
 decisions.md#machine-approved-once, decisions.md#messages-fetched)
 
+**A compact project takes other projects' messages.** It sends by
+`plans send` and is linked as any project, its maker's chat standing
+where the assistant's does. A message for it is kept and given to a
+chat of the project that is open, the one that last sent a message to
+the project now writing, else the one started last; with none open it
+waits for the next chat opened, and no chat is opened for it. With a
+project marked `fetch`, it fetches only while a chat of it is open. Its steps are in
+`agents/maker.md`, "A message from another project", and
+`docs/linking.md`. (decisions.md#compact-takes-messages)
+
 **Asked only when it is costly to undo.** The assistant, for itself or
 after a build, and a planner in its own plan take an open decision by
 its recommended option, and do not ask the owner, wherever a short plan
@@ -392,7 +402,8 @@ reply: \javi              # the command the author answers notes with
 ```
 
 **`form: compact` is the compact form**: one chat, `workflow:maker`,
-decides and builds, and the queue's hooks do nothing. A project moves
+decides and builds, with no plans, planner or executor; the one part of
+the queue's work it has is the messages between projects. A project moves
 between the forms by this line alone; `branch` may be omitted, and the
 maker then commits nothing; it reads no `land`. (decisions.md#compact-form)
 
@@ -443,13 +454,13 @@ and the two are never merged; a key here with nothing under it gives
 the plugin's default, whatever the project file says. The queue reads
 the file from the main checkout, the folder the worktrees are made from,
 at every use, since a worktree holds no file git ignores, and the
-plugin adds it to `.git/info/exclude` when a chat starts. The assistant
-writes it, on the owner's word in its own chat and never on a
-message's. `plans check` names a key in the wrong file, and a private
-file git tracks or does not ignore. A message refused because its
-sender is not under `senders`, or the machine that signed it is not
-under `machines`, is counted, and `plans` gives the count
-for a day after the last one, with nothing of the message in it.
+plugin adds it to `.git/info/exclude` when a chat starts. The assistant,
+or the maker in a compact project, writes it, on the owner's word in its
+own chat and never on a message's. `plans check` names a key in the
+wrong file, and a private file git tracks or does not ignore. A message
+refused because its sender is not under `senders`, or the machine that
+signed it is not under `machines`, is counted, and `plans` gives the
+count for a day after the last one, with nothing of the message in it.
 
 **`land: pull-request` lands by pull request.** A plan's author writes
 where it lands in a `Lands` line under its header paragraph; absent the

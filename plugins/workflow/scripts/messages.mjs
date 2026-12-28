@@ -269,7 +269,8 @@ function noAnswerWhy(error, wait) {
 /**
  * One signed POST of `body` to `address`, for the project `to`, by the
  * `machine` whose key `privateKey` then is, when given: `{ ok: true, kept, chat }` on a
- * 2xx whose JSON holds `kept`; else `{ ok: false, status, takes, cause }`, `status`
+ * 2xx whose JSON holds `kept`, with `compact: true` when it says the project is in
+ * the compact form (decisions.md#compact-takes-messages); else `{ ok: false, status, takes, cause }`, `status`
  * 0 with no answer and `cause` `noAnswerWhy`'s.
  *
  * With `packed` the body is a pack, and the wait grows with it, a line slower
@@ -307,7 +308,11 @@ export async function postMessage({
   } catch {
     // No JSON: not a queue that kept it.
   }
-  if (response.ok && answer?.kept) return { ok: true, kept: answer.kept, chat: answer.chat || "" };
+  if (response.ok && answer?.kept)
+    return {
+      ...{ ok: true, kept: answer.kept, chat: answer.chat || "" },
+      ...(answer.compact ? { compact: true } : {}),
+    };
   const takes = response.headers?.get("x-workflow-takes") === "files";
   return { ok: false, status: response.status, takes, cause: "" };
 }
@@ -331,7 +336,8 @@ async function bodyOf(response) {
  * **One request for the messages waiting** (decisions.md#messages-fetched), a
  * signed POST to `address` for the project `to`, `id` its own: `taken`, the
  * ids kept so far, and `after`, the id the next message comes after, "" for
- * the oldest. `{ status, headers, body }`, the headers by their lower-case
+ * the oldest; `compact`, that the project asking is in the compact form
+ * (decisions.md#compact-takes-messages). `{ status, headers, body }`, the headers by their lower-case
  * names and `body` a Buffer read whole, of a 200 alone; `{ status: 0, cause }`
  * with no answer; and with `id` too, the message's, when its headers came and its body
  * was cut.
@@ -343,11 +349,12 @@ export async function fetchWaiting({
   id,
   taken = [],
   after = "",
+  compact = false,
   privateKey,
   fetch = globalThis.fetch,
   now = Date.now(),
 }) {
-  const body = JSON.stringify({ taken, after });
+  const body = JSON.stringify({ taken, after, ...(compact ? { compact } : {}) });
   let given = "";
   try {
     const response = await fetch(address, {

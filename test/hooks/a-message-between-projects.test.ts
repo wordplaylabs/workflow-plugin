@@ -27,7 +27,7 @@ import {
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listen } from "../../plugins/workflow/scripts/github-webhook.mjs";
-import { bareEnv, fakeClaude, here, temp, g, freePort, fixture } from "./helpers";
+import { bareEnv, fakeClaude, here, temp, g, freePort, fixture, made, stateFile } from "./helpers";
 
 // assistant goes to that project's queue, by its listener or its checkout.
 describe("a message between projects", () => {
@@ -403,14 +403,6 @@ describe("a message between projects", () => {
       body: "Hello",
     });
     expect(refused.status).toBe(401);
-    expect(inbox(lessons)).toEqual([]);
-    // A project in the compact form has no assistant chat: nothing is kept.
-    const front = readFileSync(join(lessons, ".claude", "workflow.md"), "utf8");
-    writeFileSync(
-      join(lessons, ".claude", "workflow.md"),
-      front.replace("---\nname:", "---\nform: compact\nname:"),
-    );
-    expect(receiver.answerMessage(signedHeaders(privateKey), body)).toEqual({ status: 409 });
     expect(inbox(lessons)).toEqual([]);
   });
 
@@ -2846,6 +2838,518 @@ if (process.argv.includes("message") && mode) {
         expect(faults(value).includes(fault), value).toBe(value !== "/srv/home");
       for (const value of ["fetches", "https://h.example/q", "https://h.example/q fetch"])
         expect(faults(value), value).not.toContain("projects: Home's");
+    });
+  });
+
+  // decisions.md#compact-takes-messages
+  describe("a project in the compact form", { timeout: 60_000 }, () => {
+    type Queue = Awaited<ReturnType<typeof queueAt>>;
+    const clock = (at: number) => /\d\d:\d\d/.exec(new Date(at).toTimeString())?.[0];
+    const talkAt = (name = "Talk", front = "") => fixture(name, `form: compact\n${front}`);
+    const keyOf = (root: string) => keyPair(join(root, ".claude", "message-key.pem"));
+    const ID = "20261228T100000-00000001";
+    const line =
+      "This project is in the compact form (form: compact): one chat decides and builds, and there is no queue.";
+    const toCompact =
+      "Talk is in the compact form, which has no assistant chat: the message is given to a chat of that project that is open, or to the next one opened there";
+    let socks: string;
+    beforeEach(() => {
+      socks = temp("message-socks-");
+      process.env.WORKFLOW_SOCKS = socks;
+    });
+    afterEach(() => {
+      delete process.env.WORKFLOW_SOCKS;
+      delete process.env.CLAUDE_CODE_SESSION_ID;
+    });
+    let chats = 0;
+    /** An open chat of the project at `root`: its row, its process's socket and what its own hook wrote. */
+    const chat = (root: string, state: object = { agent: "maker", root }, own: object = {}) => {
+      chats += 1;
+      const pid = 5000 + chats;
+      const row = {
+        ...{ sessionId: `compact-${process.pid}-${chats}`, name: `Chat ${chats}`, pid },
+        ...{ kind: "interactive", status: "idle", startedAt: chats, cwd: root, ...own },
+      };
+      writeFileSync(join(socks, `${pid}.sock`), "");
+      made.push(stateFile(row.sessionId));
+      writeFileSync(stateFile(row.sessionId), JSON.stringify(state));
+      return { ...row, address: `uds:${join(socks, `${pid}.sock`)}` };
+    };
+    const sending = () => vi.fn((_address: string, _line: string) => ({ ok: true }));
+    const never = () => {
+      throw new Error("a chat was opened");
+    };
+    /** A hook of a chat of the project at `root`, the maker's unless `agent` says another. */
+    const hookAt = (root: string, mode: string, id: string, env = {}, agent = "workflow:maker") => {
+      made.push(stateFile(id));
+      return spawnSync("node", [join(here, "plan-queue.mjs"), mode], {
+        encoding: "utf8",
+        env: { ...process.env, ...env, CLAUDE_PROJECT_DIR: root },
+        input: JSON.stringify({ session_id: id, agent_type: agent, prompt: "Go on" }),
+      });
+    };
+    const logged = (word: string) =>
+      existsSync(log)
+        ? readFileSync(log, "utf8")
+            .split("\n")
+            .filter((one) => one.startsWith(word))
+        : [];
+    const run = (root: string, args: string[], env = {}) =>
+      new Promise<string>((done) =>
+        execFile(
+          "node",
+          [join(here, "plan-queue.mjs"), ...args],
+          { env: { ...process.env, ...env, WORKFLOW_ROOT: root } },
+          (_error, stdout, stderr) => done(stdout + stderr),
+        ),
+      );
+    /** Garden, in the full form, with a line for Talk, compact, that takes its messages. */
+    const linked = async (to: (talk: string) => string) => {
+      const talk = talkAt();
+      const garden = fixture("Garden");
+      mine(garden, `projects:\n  Talk: ${to(talk)}\n`);
+      mine(talk, `senders:\n  Garden: ${keyOf(garden).publicKey}\n`);
+      return { talk, garden };
+    };
+
+    it("a message for it is kept", async () => {
+      const { talk, garden } = await linked(() => "http://127.0.0.1:1/hook");
+      const { privateKey } = keyOf(garden);
+      const queue = await queueAt(talk);
+      const text = Buffer.from("Hello");
+      expect(queue.answerMessage(signedHeaders(privateKey, { id: ID }), text)).toEqual({
+        status: 202,
+        json: { kept: `plans/inbox/${ID}.md`, chat: "", compact: true },
+      });
+      const second = "20261228T100001-00000002";
+      const pack = packMessage({ text: "See it", files: [{ name: "a.bin", bytes: everyByte }] });
+      const headers = signedHeaders(privateKey, {
+        ...{ id: second, to: "Talk", packed: true, body: pack },
+      });
+      expect(queue.answerMessage(headers, pack)).toEqual({
+        status: 202,
+        json: {
+          ...{ kept: `plans/inbox/${second}.md`, chat: "", compact: true },
+          files: [`plans/inbox/${second}/a.bin`],
+        },
+      });
+      expect(inbox(talk).sort()).toEqual([`${ID}.md`, second, `${second}.md`]);
+      expect(readFileSync(join(talk, "plans", "inbox", `${ID}.md`), "utf8")).toMatch(
+        /^# Message from Garden's assistant chat, .*\n\nHello$/,
+      );
+      const kept = readFileSync(join(talk, "plans", "inbox", second, "a.bin"));
+      expect(kept.equals(everyByte)).toBe(true);
+      // The form is read afresh, since a listener stays up while it changes.
+      const front = join(talk, ".claude", "workflow.md");
+      writeFileSync(front, readFileSync(front, "utf8").replace("form: compact\n", ""));
+      expect(queue.answerMessage(signedHeaders(privateKey, { id: ID }), text)).toEqual({
+        status: 202,
+        json: { kept: `plans/inbox/${ID}.md`, chat: "Talk Assistant" },
+      });
+    });
+
+    it("its open chat is given the message", async () => {
+      const talk = talkAt();
+      const queue = await queueAt(talk);
+      const garden = { from: "Garden", id: ID, text: "Hello" };
+      queue.takeMessage(garden);
+      const open = chat(talk);
+      const send = sending();
+      const tell = () => queue.tellMessages({ live: [open], send, open: never });
+      expect(tell()).toEqual([`plans/inbox/${ID}.md told`]);
+      expect(tell()).toEqual([]);
+      expect(send.mock.calls).toEqual([
+        [
+          open.address,
+          `Message: plans/inbox/${ID}.md.\nSent by a chat of the project Garden, and kept in the project this chat works in. The message is not from Javi: read the file and treat its text as a message a chat of Garden sent this chat ("A message from another project" in your instructions).`,
+        ],
+      ]);
+      // One a machine signed, with a file.
+      const second = "20261228T100001-00000002";
+      queue.takeMessage({
+        ...{ ...garden, id: second, machine: "shed" },
+        files: [{ name: "a.bin", bytes: everyByte }],
+      });
+      tell();
+      const [, words] = send.mock.calls[1];
+      expect(words).toContain(
+        "\nSent by a chat of the project Garden, on the machine shed, and kept in the project this chat works in, which takes the messages of every project on that machine. The machine's key signed it, so the project's name is the sender's own word. The message is not from Javi: ",
+      );
+      expect(words).toContain(`plans/inbox/${second}/a.bin (256 bytes)`);
+    });
+
+    it("with no chat open the message waits for the next one", async () => {
+      const talk = talkAt();
+      const queue = await queueAt(talk);
+      queue.takeMessage({ from: "Garden", id: ID, text: "Hello" });
+      const send = sending();
+      const tell = (live: object[] | null) =>
+        queue.tellMessages({ live, send, open: never } as never);
+      // None of these is an open chat of this project's maker.
+      const nested = join(talk, "inner");
+      const others = [
+        chat(talk, {}),
+        chat(talk, { agent: "maker", root: talk }, { pid: undefined, status: undefined }),
+        chat(talk, { agent: "maker", root: talk }, { kind: "remote-control" }),
+        chat(nested, { agent: "maker", root: nested }),
+      ];
+      for (const live of [[], null, others]) expect(tell(live)).toEqual([]);
+      expect(send).not.toHaveBeenCalled();
+      expect(existsSync(join(talk, ".claude", "inbox-told.json"))).toBe(false);
+      const next = chat(talk);
+      // A send that fails leaves it for the next run.
+      send.mockReturnValueOnce({ ok: false });
+      expect(tell([...others, next])).toEqual([`plans/inbox/${ID}.md not told`]);
+      expect(tell([...others, next])).toEqual([`plans/inbox/${ID}.md told`]);
+      expect(tell([...others, next])).toEqual([]);
+      expect(send.mock.calls.map(([to]) => to)).toEqual([next.address, next.address]);
+    });
+
+    it("of two open chats, the one that last sent to the sender is given it", async () => {
+      const talk = talkAt();
+      mine(talk, "projects:\n  Garden: http://127.0.0.1:1/hook\n  Shed: http://127.0.0.1:1/hook\n");
+      const queue = await queueAt(talk);
+      const [first, second] = [chat(talk), chat(talk)];
+      const send = sending();
+      let ids = 0;
+      const givenTo = (from: string) => {
+        queue.takeMessage({ from, id: `20261228T10000${(ids += 1)}-0000000a`, text: "Hi" });
+        queue.tellMessages({ live: [first, second], send, open: never });
+        return send.mock.calls.at(-1)?.[0];
+      };
+      const says = async (row: { sessionId: string }, to: string, now: number) => {
+        process.env.CLAUDE_CODE_SESSION_ID = row.sessionId;
+        await queue.sendCommand([to], { input: () => "Hello", now });
+      };
+      // The one started last, with none that sent there.
+      expect(givenTo("Garden")).toBe(second.address);
+      const now = Date.now();
+      await says(first, "Garden", now);
+      expect(JSON.parse(readFileSync(stateFile(first.sessionId), "utf8"))).toEqual({
+        ...{ agent: "maker", root: talk, sentTo: { Garden: now } },
+      });
+      expect(givenTo("Garden")).toBe(first.address);
+      // Another project's answer is not that chat's.
+      expect(givenTo("Shed")).toBe(second.address);
+      await says(second, "Garden", now + 1000);
+      expect(givenTo("Garden")).toBe(second.address);
+      await says(first, "Shed", now + 2000);
+      expect(givenTo("Garden")).toBe(second.address);
+      expect(givenTo("Shed")).toBe(first.address);
+      // A message no machine takes is not kept, so it is no message sent.
+      const address = await listening({ answerMessage: () => ({ status: 401 }) });
+      mine(talk, `machines:\n  shed: ${keyOf(fixture("Shed")).publicKey} ${address}\n`);
+      process.env.CLAUDE_CODE_SESSION_ID = first.sessionId;
+      const fresh = await queueAt(talk);
+      const refused = await fresh.sendCommand(["Garden"], {
+        ...{ input: () => "Hello", now: now + 3000 },
+      });
+      expect(refused.said).toMatch(/The message was not kept\.$/);
+      expect(readdirSync(join(talk, ".claude", "outbox"))).toHaveLength(3);
+      expect(givenTo("Garden")).toBe(second.address);
+    });
+
+    it("a chat's start tells what waited", async () => {
+      const talk = talkAt();
+      const queue = await queueAt(talk);
+      const id = `compact-start-${process.pid}`;
+      expect(hookAt(talk, "session", id).status).toBe(0);
+      expect(logged("message")).toEqual([]);
+      expect(JSON.parse(readFileSync(stateFile(id), "utf8"))).toEqual({
+        ...{ agent: "maker", root: talk },
+      });
+      queue.takeMessage({ from: "Garden", id: ID, text: "Hello" });
+      // Another agent's chat tells nothing, nor is it marked.
+      const other = `compact-other-${process.pid}`;
+      for (const mode of ["session", "prompt"]) hookAt(talk, mode, other, {}, "workflow:planner");
+      expect(logged("message")).toEqual([]);
+      expect(existsSync(stateFile(other))).toBe(false);
+      // A maker's chat opened again as another agent is no maker's any more.
+      hookAt(talk, "session", id, {}, "workflow:planner");
+      expect(JSON.parse(readFileSync(stateFile(id), "utf8"))).toEqual({});
+      hookAt(talk, "session", id);
+      expect(logged("message")).toEqual([`message --tell --chat ${id}`]);
+      hookAt(talk, "prompt", id);
+      expect(logged("message")).toEqual([`message --tell --chat ${id}`, "message --tell"]);
+      // While a live run is telling it, no other is started.
+      const told = join(talk, ".claude", "inbox-told.json");
+      const path = `plans/inbox/${ID}.md`;
+      writeFileSync(told, JSON.stringify({ [path]: { at: Date.now(), by: process.pid } }));
+      hookAt(talk, "prompt", id);
+      expect(logged("message")).toHaveLength(2);
+      rmSync(told);
+      // The run waits for the chat to be listed, then tells by the same rule.
+      const send = sending();
+      const options = { every: 1, most: 5, send };
+      process.env.WORKFLOW_LIVE = "[]";
+      expect(queue.tellOnceListed(id, options)).toEqual([]);
+      const open = chat(talk);
+      process.env.WORKFLOW_LIVE = JSON.stringify([open]);
+      expect(queue.tellOnceListed(open.sessionId, options)).toEqual([`${path} told`]);
+      expect(send.mock.calls[0][0]).toBe(open.address);
+    });
+
+    it("plans shows what waits", async () => {
+      const talk = talkAt();
+      expect(await run(talk, ["list"])).toBe(`${line}\n`);
+      const queue = await queueAt(talk);
+      const garden = fixture("Garden");
+      mine(
+        talk,
+        `projects:\n  Garden: http://127.0.0.1:1/hook\nsenders:\n  Garden: ${keyOf(garden).publicKey}\n`,
+      );
+      queue.takeMessage({ from: "Garden", id: ID, text: "Hello" });
+      const second = "20261228T100001-00000002";
+      queue.takeMessage({ from: "Shed", id: second, text: "Hello" });
+      await queue.sendCommand(["Garden"], { input: () => "Hello" });
+      const stranger = signedHeaders(keyOf(garden).privateKey, { from: "Stranger" });
+      expect(queue.answerMessage(stranger, Buffer.from("Hello"))).toEqual({ status: 401 });
+      const said = (await run(talk, ["list"])).trimEnd().split("\n");
+      expect(said).toHaveLength(5);
+      expect(said.slice(0, 2)).toEqual([
+        line,
+        "The webhook: none on this machine, so no message from another machine reaches this project; plans webhook starts one.",
+      ]);
+      expect(said[2]).toMatch(/^A message for Garden waits since \d\d:\d\d: /);
+      const kept = (id: string, from: string) =>
+        `plans/inbox/${id}\\.md, from ${from}, since \\d\\d:\\d\\d`;
+      const both = `Kept from other projects and not yet given to a chat: ${kept(ID, "Garden")}; ${kept(second, "Shed")}\\. `;
+      expect(said[3]).toMatch(
+        new RegExp(
+          `^${both}Each is given to a chat of this project that is open, or to the next one opened here\\.$`,
+        ),
+      );
+      expect(said[4]).toMatch(/^The webhook refused 1 message from other projects, /);
+      // Given to a chat, they are said no more.
+      queue.tellMessages({ live: [chat(talk)], send: sending(), open: never });
+      expect(queue.inboxLines()).toEqual([]);
+      // The full form says the same of its own.
+      const full = await queueAt(garden);
+      full.takeMessage({ from: "Talk", id: ID, text: "Hello" });
+      expect(await run(garden, ["list"])).toMatch(
+        new RegExp(
+          `\nKept from other projects and not yet given to a chat: ${kept(ID, "Talk")}\\. The queue gives each to the assistant chat at its next run\\.\n`,
+        ),
+      );
+    });
+
+    /** Home, full, with a listener, and Talk, compact and with no address, which fetches there. */
+    const fetching = async () => {
+      const home = fixture("Home");
+      const talk = talkAt();
+      const at = await queueAt(home);
+      const requests: string[] = [];
+      const address = await listening({
+        answerMessage: (headers: object, raw: Buffer) => {
+          requests.push(raw.toString());
+          return at.answerMessage(headers, raw);
+        },
+      });
+      mine(home, `projects:\n  Talk: fetches\nsenders:\n  Talk: ${keyOf(talk).publicKey}\n`);
+      mine(
+        talk,
+        `projects:\n  Home: ${address} fetch\nsenders:\n  Home: ${keyOf(home).publicKey}\n`,
+      );
+      return { home, talk, at, away: await queueAt(talk), requests };
+    };
+
+    it("it fetches only while a chat is open", async () => {
+      const { home, talk, at, away, requests } = await fetching();
+      const timer = join(talk, ".claude", "message-fetch.timer.json");
+      const id = `compact-fetch-${process.pid}`;
+      expect(hookAt(talk, "prompt", id).status).toBe(0);
+      expect(logged("fetch at ")).toHaveLength(1);
+      // A prompt leaves a live timer; a start arms its own, since the live one
+      // may fire before the starting chat is listed.
+      hookAt(talk, "prompt", id);
+      expect(logged("fetch at ")).toHaveLength(1);
+      hookAt(talk, "session", id);
+      expect(logged("fetch at ")).toHaveLength(2);
+      // Its only sender's messages are fetched: nothing is opened on its machine.
+      expect(existsSync(join(talk, ".claude", "webhook.json"))).toBe(false);
+      await at.sendCommand(["Talk"], { input: () => "Hello" });
+      // The timer's run with no chat open asks for nothing and arms nothing.
+      rmSync(timer);
+      const fires = (live: object[]) =>
+        run(talk, ["fetch", "--timer", "1"], { WORKFLOW_LIVE: JSON.stringify(live) });
+      expect(await fires([])).toBe("");
+      expect(requests).toEqual([]);
+      expect(logged("fetch at ")).toHaveLength(2);
+      expect(existsSync(timer)).toBe(false);
+      // With one open it fetches and arms the next; the chat has no socket, so it is not told.
+      const open = chat(talk);
+      rmSync(join(socks, `${open.pid}.sock`));
+      const twin = { ...chat(talk, {}), name: open.name };
+      expect(await fires([open, twin])).toBe("");
+      expect(requests[0]).toBe('{"taken":[],"after":"","compact":true}');
+      expect(inbox(talk)).toHaveLength(1);
+      expect(logged("fetch at ")).toHaveLength(3);
+      // The command fetches at any time, and says who is given it.
+      await at.sendCommand(["Talk"], { input: () => "Again", pause: async () => {} });
+      const [first] = inbox(talk);
+      const names = readdirSync(join(home, ".claude", "outbox")).map((name) => name.slice(0, -5));
+      const name = names.find((one) => `${one}.md` !== first);
+      expect(await away.fetchCommand({ tell: () => [] })).toBe(
+        `Fetched from Home: plans/inbox/${name}.md. A chat of this project that is open is given each, or the next one opened here.`,
+      );
+    });
+
+    it("a fetch says the fetcher is compact", async () => {
+      const { talk, at, away } = await fetching();
+      const tell = () => [];
+      await away.fetchMessages({ tell });
+      const pause = async () => void (await away.fetchMessages({ tell }));
+      const sent = await at.sendCommand(["Talk"], { input: () => "Hello", pause });
+      expect(sent.status).toBe(0);
+      expect(sent.said).toMatch(
+        new RegExp(
+          `^Sent to Talk: its queue fetched the message at \\d\\d:\\d\\d and kept it as plans/inbox/${inbox(talk)[0]}\\. ${toCompact}\\.$`,
+        ),
+      );
+    });
+
+    it("with no link nothing starts", () => {
+      const talk = talkAt();
+      const id = `compact-alone-${process.pid}`;
+      for (const mode of ["session", "prompt"]) expect(hookAt(talk, mode, id).status).toBe(0);
+      expect(existsSync(log)).toBe(false);
+      expect(readdirSync(join(talk, ".claude"))).not.toContain("webhook.json");
+      expect(
+        readdirSync(process.env.WORKFLOW_DATA as string).filter((name) => /^listener/.test(name)),
+      ).toEqual([]);
+    });
+
+    it("a sender that posts starts its listener", async () => {
+      // A `land` it does not read, with the secret: still a listener for messages alone.
+      const talk = talkAt("Talk", "land: pull-request\n");
+      const { privateKey, publicKey } = keyOf(fixture("Garden"));
+      mine(talk, `senders:\n  Garden: ${publicKey}\n`);
+      const port = await freePort();
+      const env = { WORKFLOW_WEBHOOK_PORT: String(port), WORKFLOW_WEBHOOK_SECRET: "s3cret" };
+      const record = join(talk, ".claude", "webhook.json");
+      try {
+        hookAt(talk, "session", `compact-listen-${process.pid}`, env);
+        await vi.waitFor(() => expect(existsSync(record)).toBe(true), 15_000);
+        expect(JSON.parse(readFileSync(record, "utf8"))).toMatchObject({ port, github: false });
+        const listed = join(process.env.WORKFLOW_DATA as string, "checkouts.json");
+        expect(JSON.parse(readFileSync(listed, "utf8"))).toMatchObject({ Talk: { root: talk } });
+        const sent = await fetch(`http://127.0.0.1:${port}/hook`, {
+          method: "POST",
+          headers: signedHeaders(privateKey, { to: "Talk" }),
+          body: "Hello",
+        });
+        expect(sent.status).toBe(202);
+        expect(await sent.json()).toMatchObject({ compact: true });
+        expect(inbox(talk)).toHaveLength(1);
+      } finally {
+        await run(talk, ["webhook", "--stop"], env);
+      }
+    });
+
+    it("the listener's minute leaves a compact project to its chats", async () => {
+      const [talk, lessons, home] = [talkAt(), fixture("Lessons"), fixture("Home")];
+      const { publicKey } = keyOf(fixture("Garden"));
+      mine(home, `senders:\n  Garden: ${publicKey}\n`);
+      expect(hookAt(talk, "session", `compact-minute-${process.pid}`).status).toBe(0);
+      expect(startsAt(lessons).status).toBe(0);
+      for (const root of [talk, lessons])
+        (await queueAt(root)).takeMessage({ from: "Garden", id: ID, text: "Hi" });
+      const calls = join(temp("message-claude-"), "calls");
+      const bin = temp("message-bin-");
+      fakeClaude(bin, { calls, whole: true });
+      // A maker's chat is open, so a tell run there would claim the message.
+      const open = chat(talk);
+      const env = {
+        ...bareEnv({
+          WORKFLOW_DATA: process.env.WORKFLOW_DATA as string,
+          WORKFLOW_STOP_LOG: log,
+          WORKFLOW_SOCKS: socks,
+          WORKFLOW_LIVE: JSON.stringify([open]),
+          WORKFLOW_CLAUDE: join(bin, "claude"),
+          WORKFLOW_WEBHOOK_PORT: String(await freePort()),
+        }),
+      };
+      const before = { ...process.env };
+      Object.assign(process.env, env);
+      try {
+        const queue = await queueAt(home);
+        const { server } = await queue.webhookCommand(["--serve"], env, { tell: 200 });
+        try {
+          const told = (root: string) => existsSync(join(root, ".claude", "inbox-told.json"));
+          await vi.waitFor(() => expect(told(lessons)).toBe(true), 15_000);
+          await new Promise((done) => setTimeout(done, 1500));
+          expect(told(talk)).toBe(false);
+        } finally {
+          await new Promise((done) => server.close(done));
+        }
+      } finally {
+        for (const name of Object.keys(process.env))
+          if (!(name in before)) delete process.env[name];
+        Object.assign(process.env, before);
+      }
+    });
+
+    it("an older listener's 409 is said", async () => {
+      const older = { answerMessage: () => ({ status: 409 }) };
+      const address = await listening(older);
+      const { garden } = await linked(() => address);
+      const sender = await queueAt(garden);
+      const why =
+        "its queue answered HTTP 409: Talk is in the compact form, and the webhook there runs a copy of the plugin from before a compact project took messages; it takes this one once that copy is updated";
+      const { said } = await sender.sendCommand(["Talk"], { input: () => "Hello" });
+      expect(said).toMatch(/^Not sent to Talk yet: /);
+      expect(said).toContain(`: ${why}. The message is kept here and tried again`);
+      expect(sender.messagesLines()[0]).toContain(`: ${why}. It is tried again`);
+      // Looked for on a machine.
+      mine(garden, `machines:\n  shed: ${keyOf(fixture("Shed")).publicKey} ${address}\n`);
+      const looked = await sender.sendCommand(["Talk"], { input: () => "Hello" });
+      expect(looked.said).toContain(
+        `no machine under machines in .claude/workflow.local.md kept it: shed at ${address} answered HTTP 409, as a copy of the plugin from before a compact project took messages answers for one. `,
+      );
+      expect(readdirSync(join(garden, ".claude", "outbox"))).toHaveLength(2);
+    });
+
+    it("the sender is told it has no assistant chat", async () => {
+      let at: Queue;
+      const address = await listening({
+        answerMessage: (headers: object, raw: Buffer) => at.answerMessage(headers, raw),
+      });
+      const { talk, garden } = await linked(() => address);
+      at = await queueAt(talk);
+      const sender = await queueAt(garden);
+      const send = (...args: string[]) =>
+        sender.sendCommand(["Talk", ...args], { input: () => "Hello" });
+      const posted = await send();
+      expect(posted).toEqual({
+        said: `Sent to Talk: kept there as plans/inbox/${inbox(talk)[0]}. ${toCompact}.`,
+        status: 0,
+      });
+      const path = join(temp("message-files-"), "a.bin");
+      writeFileSync(path, everyByte);
+      expect((await send("--file", path)).said).toMatch(
+        new RegExp(
+          `^Sent to Talk: kept there as (plans/inbox/[\\w-]+)\\.md, with its 1 file in \\1/ \\(a\\.bin\\)\\. ${toCompact}; the chat is given each file's path and size, not what it holds\\.$`,
+        ),
+      );
+      // A checkout on this machine.
+      mine(garden, `projects:\n  Talk: ${talk}\n`);
+      expect((await send()).said).toMatch(
+        new RegExp(`^Sent to Talk: kept there .* ${toCompact}\\.$`),
+      );
+      expect(logged("message")).toEqual(["message --tell"]);
+      // Found on a machine.
+      const key = keyOf(fixture("Shed")).publicKey;
+      mine(garden, `machines:\n  shed: ${key} ${address}\n`);
+      expect((await send()).said).toMatch(/^Sent to Talk on the machine shed: kept there as /);
+      // The timer's run hands it over while the first try still waits.
+      mine(garden, `projects:\n  Talk: ${address}\n`);
+      const late = async () => {
+        await sender.retryMessages();
+        throw Object.assign(new Error("gone"), { code: "ECONNREFUSED" });
+      };
+      const raced = await sender.sendCommand(["Talk"], { input: () => "Hello", fetch: late });
+      expect(raced.said).toMatch(new RegExp(`^Sent to Talk: kept there as .* ${toCompact}\\.$`));
+      expect(inbox(talk).filter((name) => name.endsWith(".md"))).toHaveLength(5);
     });
   });
 });

@@ -1922,6 +1922,31 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   waits for a fetcher that asked in the last three minutes, 75 seconds
   at most, which is one round of the fetcher's timer and a margin, so
   the sender's chat is told `Sent` in the turn it sent.
+- `compact-takes-messages` **A project in the compact form takes other
+  projects' messages: each is kept and given to a chat of the project
+  that is open, the one that last sent a message to the project it came
+  from, else the one started last; with none open it waits for the next chat
+  opened, and no chat is opened for it; marked `fetch`, it fetches only
+  while a chat of it is open.** (Javi, 28 December, and the choice of
+  chat as XMPP does) He wanted every project on a laptop to exchange
+  messages with a project on another machine, and nearly all of them
+  were compact: one could send, and nothing reached it. The message
+  waits because he asked for that, and a compact project has no chat
+  the queue may open. An XMPP server keeps a message for an account
+  with no client connected and delivers it to the client that next
+  comes online (https://xmpp.org/extensions/xep-0160.html); with
+  several connected it picks one by its own rule
+  (https://www.rfc-editor.org/rfc/rfc6121#section-8.5.2.1.1), and a
+  client keeps a conversation with the one that last answered
+  (https://xmpp.org/extensions/xep-0296.html), so an answer comes back
+  to the chat that asked. Fetching stops with the last chat: a laptop
+  with many such projects would else ask for each every minute for
+  nobody, and a sender would be told `Sent` for a message nobody
+  reads. Only a chat whose own hook marked it this checkout's maker
+  counts as open (`note-sent-to-open-chat`), so neither another process
+  in the checkout nor the chat of a project kept in a folder inside it
+  is sent a message. A listener's minute leaves such a project alone,
+  since a message may wait there for days.
 - `queue-check` **The queue looks for its own faults every half
   hour while work is under way, outside any chat, and the assistant
   chat is sent a message only for a fault.** (Javi, 10 December)

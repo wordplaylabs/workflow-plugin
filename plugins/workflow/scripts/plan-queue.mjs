@@ -7110,6 +7110,10 @@ function recordFollows(paths, now = dailyNow()) {
   return said;
 }
 
+/** The id of the chat running this command, as Claude Code gives it to its shell, or "". */
+const shellSession = () =>
+  process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || "";
+
 /**
  * The name of the chat running this command, from the session id Claude Code
  * gives its shell, looked up in every chat on the machine (`liveAll`), so a
@@ -7117,7 +7121,7 @@ function recordFollows(paths, now = dailyNow()) {
  * "a terminal" for the owner's own.
  */
 function starterName(live) {
-  const id = process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || "";
+  const id = shellSession();
   return (id && (liveAll || live)?.find((row) => row.sessionId === id)?.name) || "a terminal";
 }
 
@@ -10772,8 +10776,19 @@ function draftsAlone() {
  * for the tests.
  */
 export function list({ all = false, live, related = true, readers = null } = {}) {
-  // **The compact form has no queue**: one line, and no session is read.
-  if (proj().found && proj().form === "compact") return COMPACT;
+  // **The compact form has no queue**: one line, and the messages between
+  // projects that wait (decisions.md#compact-takes-messages); no session is read.
+  if (proj().found && proj().form === "compact") {
+    clearOldFiles();
+    return [
+      COMPACT,
+      ...(takesMessages() ? [messagesWebhookLine()] : []),
+      ...messagesLines(),
+      ...fetchLines(),
+      ...inboxLines(),
+      ...refusedLine(),
+    ].join("\n");
+  }
   live = live === undefined ? liveSessions() : live;
   const plans = withAsking(readPlans(join(root, "plans"), liveIds(live)), live);
   const locks = readLocks();
@@ -10884,6 +10899,9 @@ export function list({ all = false, live, related = true, readers = null } = {})
   // **A project whose messages for this one cannot be fetched**
   // (decisions.md#messages-fetched).
   out.push(...fetchLines());
+  // **A message kept here that no chat was given yet**
+  // (decisions.md#compact-takes-messages).
+  out.push(...inboxLines());
   clearOldFiles();
   // **A message refused for its sender**, for a day
   // (decisions.md#private-project-file).
@@ -13978,6 +13996,28 @@ function armOpenCopy(live, except = "") {
     armCopy(open.sessionId, { live, usage: () => sessionUsage(transcriptOf(open)) });
 }
 
+/**
+ * **A maker's chat keeps its project's messages moving**
+ * (decisions.md#compact-takes-messages), at its start and at each prompt: its
+ * state says it is this checkout's maker, so a message is given to no other
+ * chat; the timers of the outbox and of the fetch are armed; and a message no
+ * chat was given is told. A start also arms the listener, and waits for its
+ * own chat to be listed before it tells.
+ */
+function makerHook(mode, { session_id: sessionId }) {
+  const start = mode === "session";
+  // Under its guard, as `noteSentTo` writes it too.
+  update(files.state(sessionId), (state) =>
+    state?.agent === "maker" && state.root === root
+      ? undefined
+      : { ...state, agent: "maker", root },
+  );
+  if (start) armWebhook().catch(() => {});
+  armSendSafely();
+  armFetchSafely({ anew: start });
+  if (messagesUnclaimed().length) tellMessagesLater(start ? sessionId : "");
+}
+
 function hook(mode, input) {
   // **No agent marks a pull request ready**, in every session with the
   // plugin, whatever its project or agent
@@ -14006,9 +14046,17 @@ function hook(mode, input) {
   // (decisions.md#chats-open-as-the-agent): before the compact return, since
   // a compact project needs its maker.
   const saidAgent = mode === "session" && sayAgent(input);
-  // **The compact form has no queue**: the maker is one chat, and the queue's
-  // hooks do nothing (the catalogue's hooks run in both forms).
-  if (proj().form === "compact") return;
+  // **The compact form has no queue**: the maker is one chat, and of the
+  // queue's work its hooks keep the messages between projects alone
+  // (decisions.md#compact-takes-messages); the catalogue's hooks run in both forms.
+  if (proj().form === "compact") {
+    if (!["session", "prompt"].includes(mode)) return;
+    if (kindOf(input) === "maker") makerHook(mode, input);
+    // A maker's chat opened again as another agent is no maker's.
+    else if (readJson(files.state(input.session_id))?.agent === "maker")
+      update(files.state(input.session_id), ({ agent: _agent, root: _root, ...rest }) => rest);
+    return;
+  }
   // **A timer sleeping in another copy is started again**
   // (decisions.md#timer-runs-installed), at a chat's start and at each stop.
   if (mode === "session" || mode === "stop") renewTimersSafely();
@@ -15194,8 +15242,8 @@ function namesake() {
  * one's project file still gives it.
  */
 function noteCheckout() {
-  const { found, form, name } = proj();
-  if (!found || form === "compact" || checkoutListed(name) === root) return;
+  const { found, name } = proj();
+  if (!found || checkoutListed(name) === root) return;
   try {
     update(files.checkouts(), (all) =>
       namesake() ? undefined : { ...all, [name]: { root, at: Date.now() } },
@@ -15206,22 +15254,27 @@ function noteCheckout() {
 }
 
 /**
- * Whether this project takes other projects' messages: a full project with a
- * line under `senders` or `machines`, or on a machine that names a project
+ * Whether this project takes other projects' messages: a project of either
+ * form (decisions.md#compact-takes-messages) with a line under `senders` or `machines`, or on a machine that names a project
  * (decisions.md#machine-approved-once), which `project` adds to `senders`. A
  * sender whose messages are fetched is no reason to listen: nothing is opened
  * on a machine with no address (decisions.md#messages-fetched).
  */
 function takesMessages() {
-  const { found, form, projects, senders, machines } = proj();
+  const { found, projects, senders, machines } = proj();
   const fetched = projects.filter((one) => one.fetch).map((one) => one.name);
   const posting = Object.keys(senders).filter((name) => !fetched.includes(name));
-  return found && form !== "compact" && posting.length + machines.length > 0;
+  return found && posting.length + machines.length > 0;
 }
 
-/** Whether this project has a GitHub webhook: pull requests and the webhook's secret. */
+/** Whether this project has a GitHub webhook: pull requests, which the compact form reads no key for, and the webhook's secret. */
 const hasGithubWebhook = (env = process.env) =>
-  Boolean(proj().found && proj().land === "pull-request" && secret("WORKFLOW_WEBHOOK_SECRET", env));
+  Boolean(
+    proj().found &&
+    proj().form !== "compact" &&
+    proj().land === "pull-request" &&
+    secret("WORKFLOW_WEBHOOK_SECRET", env),
+  );
 
 /** The records of this machine's listeners whose process is alive and a listener of the queue's. */
 function machineListeners() {
@@ -18281,8 +18334,9 @@ function labeller(events, label) {
  * (decisions.md#another-projects-chat): `plans/inbox/<id>.md`, its first
  * line who sent it and when, a blank line, the text; an id kept already is
  * kept once and given the same answer, as GitHub advises for a delivery's
- * id. `{ kept, chat }`, `chat` this project's assistant chat's name. With
- * `machine`, the machine whose key signed it, by its name in the private file,
+ * id. `{ kept, chat }`, `chat` this project's assistant chat's name; in the
+ * compact form, which has none, "" and `compact: true`
+ * (decisions.md#compact-takes-messages). With `machine`, the machine whose key signed it, by its name in the private file,
  * the first line says it and the answer goes there
  * (decisions.md#machine-approved-once).
  *
@@ -18330,9 +18384,13 @@ export function takeMessage({
   if (by) noteRoute(from, by, at);
   clearOldFiles();
   const paths = messageFiles(kept).map((one) => one.path);
+  // Read afresh: a listener stays up while the project file changes.
+  const { form, name } = project(root);
   return {
     kept,
-    chat: sessionName("assistant", 0, { project: proj().name }),
+    ...(form === "compact"
+      ? { chat: "", compact: true }
+      : { chat: sessionName("assistant", 0, { project: name }) }),
     ...(paths.length ? { files: paths } : {}),
   };
 }
@@ -18562,8 +18620,6 @@ export function answerMessage(headers, raw, { now = Date.now(), fetched = false 
   const pack = packed ? unpackMessage(raw) : null;
   if (packed && !pack) return { status: 400 };
   if ((pack ? Buffer.byteLength(pack.text) : raw.length) > MESSAGE_LIMIT) return { status: 413 };
-  // The compact form has no assistant chat to tell: nothing is kept.
-  if (receiver.form === "compact") return { status: 409 };
   if (at !== root)
     return takeThere(at, { from, id, text: raw, packed, machine: by?.name }).then(({ answer }) =>
       answer?.kept ? { status: 202, json: answer } : { status: 503 },
@@ -18639,12 +18695,12 @@ async function takeThere(at, { from, id, text, packed = false, machine: by = "" 
   return { answer, cause: answer?.error || cause };
 }
 
-/** The body of a request to fetch, `{ taken, after }`, or null when it is none. */
+/** The body of a request to fetch, `{ taken, after, compact }`, `compact` whether the project asking is in the compact form, or null when it is none. */
 function fetchRequest(raw) {
   try {
-    const { taken, after } = JSON.parse(raw.toString("utf8"));
+    const { taken, after, compact } = JSON.parse(raw.toString("utf8"));
     const fits = Array.isArray(taken) && [...taken, after].every((id) => typeof id === "string");
-    return fits ? { taken, after } : null;
+    return fits ? { taken, after, compact: compact === true } : null;
   } catch {
     return null;
   }
@@ -18657,9 +18713,11 @@ function fetchRequest(raw) {
  * noted; each message it says it kept, `taken`, is marked as sent; and the
  * oldest one left whose id sorts after `after` is given as the request this
  * project would have posted, signed now, so the other queue judges it as any
- * message. A message is given again until it is said to be kept.
+ * message. A message is given again until it is said to be kept. One taken by
+ * a project that says it is `compact` is marked so, with no assistant chat's
+ * name (decisions.md#compact-takes-messages).
  */
-function giveMessages({ from, taken, after, now = Date.now() }) {
+function giveMessages({ from, taken, after, compact = false, now = Date.now() }) {
   const here_ = project(root);
   if (!here_.projects.some((one) => one.name === from && one.kind === "fetch"))
     return { status: 204 };
@@ -18669,10 +18727,12 @@ function giveMessages({ from, taken, after, now = Date.now() }) {
     // Not noted: a send to it does not wait, and the message is given all the same.
   }
   const waiting = () => outboxMessages().filter((one) => one.to === from && !one.sentAt);
-  const chat = sessionName("assistant", 0, { project: from });
+  const by = compact
+    ? { chat: "", compact }
+    : { chat: sessionName("assistant", 0, { project: from }) };
   for (const { id, file } of waiting().filter((one) => taken.includes(one.id))) {
     const marked = update(file, (record) =>
-      !record || record.sentAt ? undefined : { ...record, sentAt: now, chat },
+      !record || record.sentAt ? undefined : { ...record, sentAt: now, ...by },
     );
     // Not marked, it is given again, and its pack is still needed.
     if (marked) rmSync(packOf(id), { force: true });
@@ -18699,12 +18759,8 @@ function giveMessages({ from, taken, after, now = Date.now() }) {
  * there: a line of JSON, `{ status, headers }`, then the body's bytes; 503 when
  * it gave no whole answer.
  */
-async function giveThere(at, { from, taken, after }) {
-  const { out, ok } = await messageThere(
-    at,
-    ["--give", "--from", from],
-    JSON.stringify({ taken, after }),
-  );
+async function giveThere(at, { from, ...request }) {
+  const { out, ok } = await messageThere(at, ["--give", "--from", from], JSON.stringify(request));
   if (!ok) return { status: 503 };
   const end = out.indexOf("\n");
   try {
@@ -18727,18 +18783,24 @@ function inboxMessages(checkout = root) {
   }
 }
 
-/** The inbox's messages the assistant chat was not told of. */
+/** The inbox's messages no chat was told of. */
 function messagesUntold(checkout = root) {
   const told = readJson(files.inboxTold(checkout)) || {};
   return inboxMessages(checkout).filter((path) => !told[path]?.told);
 }
 
-/**
- * The line the assistant chat is given for a message: one row of the plan's
- * words. Its files are named by path and size, never what they hold
- * (decisions.md#files-beside-a-message).
- */
-export function messageLine(path, pluginRoot = join(here, "..")) {
+/** Whether a message's entry in `.claude/inbox-told.json` is the claim of a live run that is telling it. */
+const claimed = (one, now = Date.now()) =>
+  Boolean(one && pidAlive(one.by) && now - one.at < 10 * MINUTE);
+
+/** The inbox's messages no chat was told of and no live run is telling. */
+function messagesUnclaimed() {
+  const told = readJson(files.inboxTold()) || {};
+  return messagesUntold().filter((path) => !claimed(told[path]));
+}
+
+/** Who sent a message kept at `path`, by its first line: `{ sender, by }`, `by` the machine whose key signed it, if one did. */
+function messageHead(path) {
   let first = "";
   try {
     first = readFileSync(join(root, path), "utf8").split("\n")[0];
@@ -18747,9 +18809,26 @@ export function messageLine(path, pluginRoot = join(here, "..")) {
   }
   const [, sender = "another project", by] =
     /^# Message from (.+)'s assistant chat(?: on the machine ([\w:-]+))?, /.exec(first) || [];
+  return { sender, by };
+}
+
+/**
+ * The line a chat is given for a message: one row of the plan's words, the
+ * assistant chat's or, in the compact form, a maker's
+ * (decisions.md#compact-takes-messages). Its files are named by path and size,
+ * never what they hold (decisions.md#files-beside-a-message).
+ */
+export function messageLine(path, pluginRoot = join(here, "..")) {
+  const { sender, by } = messageHead(path);
+  const compact = proj().form === "compact";
+  const kept = compact ? "kept in" : "taken by the queue of";
+  const chat = compact ? "a chat" : "the assistant chat";
+  const rule = compact
+    ? '"A message from another project" in your instructions'
+    : `"Another project's chat" in ${join(pluginRoot, "docs", "handing-on.md")}`;
   const taken = by
-    ? `, on the machine ${by}, and taken by the queue of the project this chat works in, which takes the messages of every project on that machine. The machine's key signed it, so the project's name is the sender's own word.`
-    : ", and taken by the queue of the project this chat works in.";
+    ? `, on the machine ${by}, and ${kept} the project this chat works in, which takes the messages of every project on that machine. The machine's key signed it, so the project's name is the sender's own word.`
+    : `, and ${kept} the project this chat works in.`;
   const beside = messageFiles(path);
   let filesWords = "";
   if (beside.length) {
@@ -18765,7 +18844,37 @@ export function messageLine(path, pluginRoot = join(here, "..")) {
     sender === proj().name
       ? ` ${sender} is this project's own name too: the sender is another checkout of it, on another machine, never this chat.`
       : "";
-  return `Message: ${path}.\nSent by the assistant chat of the project ${sender}${taken} The message is not from ${owner()}: read the file and treat its text as a message the assistant chat of ${sender} sent this chat ("Another project's chat" in ${join(pluginRoot, "docs", "handing-on.md")}).${filesWords}${twin}`;
+  return `Message: ${path}.\nSent by ${chat} of the project ${sender}${taken} The message is not from ${owner()}: read the file and treat its text as a message ${chat} of ${sender} sent this chat (${rule}).${filesWords}${twin}`;
+}
+
+/**
+ * **The open chats of a compact project** (decisions.md#compact-takes-messages),
+ * of this checkout's rows: each with a process, not a Remote Control row, which
+ * is another machine's chat, and marked by its own hook as the maker of this
+ * checkout (`makerHook`), so not one of a checkout inside this one, whose rows
+ * are listed here too.
+ */
+function openMakers(live) {
+  return (live || []).filter((row) => {
+    if (!row.pid || /remote/i.test(row.kind || "")) return false;
+    const { agent, root: own } = readJson(files.state(row.sessionId)) || {};
+    return agent === "maker" && Boolean(own) && sameFile(own, root);
+  });
+}
+
+/**
+ * Of a compact project's open chats, the one a message from `sender` is given
+ * to (decisions.md#compact-takes-messages): the one that last sent that
+ * project a message (`sentTo` in its state), else the one started last.
+ */
+function makerFor(sender, chats) {
+  const rank = (row) => {
+    const { sentTo = {} } = readJson(files.state(row.sessionId)) || {};
+    return [Object.hasOwn(sentTo, sender) ? sentTo[sender] : 0, row.startedAt || 0];
+  };
+  return chats
+    .map((row) => ({ row, by: rank(row) }))
+    .sort((a, b) => b.by[0] - a.by[0] || b.by[1] - a.by[1])[0].row;
 }
 
 /**
@@ -18776,18 +18885,21 @@ export function messageLine(path, pluginRoot = join(here, "..")) {
  * `.claude/inbox-told.json` under its guard while a run tells it, so two
  * runs never tell one twice, and told once told; one not told is told at
  * the queue's next run. The lines it said, for the tests.
+ *
+ * **In the compact form an open maker's chat is sent it**
+ * (decisions.md#compact-takes-messages), the one `makerFor` picks; with none
+ * open nothing is claimed, no chat is opened, and the message waits for the
+ * next one.
  */
 export function tellMessages({ live, send = relay, open = start, mayOpen = true } = {}) {
   const waiting = messagesUntold();
-  if (!waiting.length || proj().form === "compact") return [];
+  const makers = proj().form === "compact" ? openMakers(live) : null;
+  if (!waiting.length || makers?.length === 0) return [];
   const patch = (change) => update(files.inboxTold(), (told) => change(told || {}));
   const now = Date.now();
   let fresh = [];
   const took = patch((told) => {
-    fresh = waiting.filter((path) => {
-      const one = told[path];
-      return !one?.told && !(one && pidAlive(one.by) && now - one.at < 10 * MINUTE);
-    });
+    fresh = waiting.filter((path) => !told[path]?.told && !claimed(told[path], now));
     return {
       ...told,
       ...Object.fromEntries(fresh.map((path) => [path, { at: now, by: process.pid }])),
@@ -18798,11 +18910,14 @@ export function tellMessages({ live, send = relay, open = start, mayOpen = true 
   let rows = live;
   for (const path of fresh) {
     const line = messageLine(path);
-    const cold = rows ? coldOpen(rows) : null;
-    const chat = rows ? assistantChat(rows) : null;
+    const cold = rows && !makers ? coldOpen(rows) : null;
+    const chat = rows && !makers ? assistantChat(rows) : null;
     let ok = false;
     let opened = false;
-    if (cold && !mayOpen) ok = false;
+    if (makers) {
+      const address = addressOf(makerFor(messageHead(path).sender, makers), liveAll || live);
+      ok = Boolean(address) && send(address, line).ok;
+    } else if (cold && !mayOpen) ok = false;
     else if (cold && / was opened for /.test(open([], { agent: "assistant", message: line })))
       ok = opened = true;
     else if (chat?.address) ok = send(chat.address, line).ok;
@@ -18817,16 +18932,41 @@ export function tellMessages({ live, send = relay, open = start, mayOpen = true 
   return said;
 }
 
-/** `tellMessages` in a child of its own, detached, so the one who asked never waits on it. */
-function tellMessagesLater(env = process.env) {
+/**
+ * `tellMessages` in a child of its own, detached, so the one who asked never
+ * waits on it; with `chat`, the id of a chat that is starting, once that chat
+ * is listed (`tellOnceListed`).
+ */
+function tellMessagesLater(chat = "") {
+  const args = ["message", "--tell", ...(chat ? ["--chat", chat] : [])];
   if (process.env.WORKFLOW_STOP_LOG) {
-    appendFileSync(process.env.WORKFLOW_STOP_LOG, "message --tell\n");
+    appendFileSync(process.env.WORKFLOW_STOP_LOG, `${args.join(" ")}\n`);
     return;
   }
-  detached(process.execPath, [join(here, "plan-queue.mjs"), "message", "--tell"], {
-    ...env,
+  detached(process.execPath, [join(here, "plan-queue.mjs"), ...args], {
+    ...process.env,
     WORKFLOW_ROOT: root,
   });
+}
+
+/**
+ * `tellMessages` for the chat `id`, whose start hook asked for it
+ * (decisions.md#compact-takes-messages): a chat may not be listed yet while
+ * that hook runs, so the list is read afresh `every` so many ms, `most` at
+ * most, until it has the chat with a process. The message then goes to the
+ * chat `makerFor` picks, this one or another.
+ */
+export function tellOnceListed(id, { every = 3000, most = 30_000, send = relay } = {}) {
+  const until = Date.now() + most;
+  let live = null;
+  for (;;) {
+    const timeout = Math.max(1000, until - Date.now());
+    live = liveSessions({ fresh: true, timeout, tries: 1, keep: true }) || live;
+    if (live?.some((row) => row.sessionId === id && row.pid)) break;
+    if (Date.now() + every > until) break;
+    sleep(every);
+  }
+  return tellMessagesSafely({ live, send });
 }
 
 /** `tellMessages`, breaking nothing when it fails: the next run tells. */
@@ -18895,7 +19035,7 @@ function notSentWhy(result, target, packed = false) {
     return `no machine under machines in ${LOCAL_FILE} kept it: ${result.tried
       .map(
         ({ name, address, status, takes, cause }) =>
-          `${name} at ${address} ${status === 0 ? `did not answer (${cause})` : older({ status, takes }) ? "refused it (HTTP 401) and does not say that it takes files, so it runs a copy of the plugin from before a message could carry files" : status === 401 ? "refused it (HTTP 401)" : `answered HTTP ${status}`}`,
+          `${name} at ${address} ${status === 0 ? `did not answer (${cause})` : older({ status, takes }) ? "refused it (HTTP 401) and does not say that it takes files, so it runs a copy of the plugin from before a message could carry files" : status === 401 ? "refused it (HTTP 401)" : status === 409 ? "answered HTTP 409, as a copy of the plugin from before a compact project took messages answers for one" : `answered HTTP ${status}`}`,
       )
       .join(
         ", ",
@@ -18907,6 +19047,9 @@ function notSentWhy(result, target, packed = false) {
     return "its queue refused it (HTTP 401), and its answer does not say that it takes files: the webhook there runs a copy of the plugin from before a message could carry files, and takes this one once that copy is updated";
   if (result.status === 401 && target.machine)
     return `its queue refused it (HTTP 401): this machine's line is not under machines in that project's ${LOCAL_FILE} (plans machine prints it), no project named ${target.name} has run its queue on that machine, the two machines' clocks are over five minutes apart, or the webhook there runs an older copy of the plugin than this one`;
+  // A listener from before decisions.md#compact-takes-messages.
+  if (result.status === 409)
+    return `its queue answered HTTP 409: ${target.name} is in the compact form, and the webhook there runs a copy of the plugin from before a compact project took messages; it takes this one once that copy is updated`;
   if (result.status === 401)
     return `its queue refused it (HTTP 401): this project's public key is not under senders in that project's ${LOCAL_FILE}, no project named ${target.name} has run its queue on that machine, the two machines' clocks are over five minutes apart, or the webhook there runs an older copy of the plugin than this one`;
   return `its queue answered HTTP ${result.status} and did not say it kept the message`;
@@ -18915,8 +19058,8 @@ function notSentWhy(result, target, packed = false) {
 /**
  * One try at handing `message` to its project's queue, the project file read
  * afresh: by a signed POST to an address, or by `message --take` run in a
- * checkout on this machine. `{ ok: true, kept, chat }` or `{ ok: false, why }`,
- * the second always for a project that fetches its messages here
+ * checkout on this machine. `{ ok: true, kept, chat }`, with `compact: true` from a
+ * project in the compact form, or `{ ok: false, why }`, the second always for a project that fetches its messages here
  * (decisions.md#messages-fetched).
  *
  * **Without a line of its own** (decisions.md#machine-approved-once), a
@@ -18970,9 +19113,13 @@ async function handOverOnce(message, { fetch = globalThis.fetch, now = Date.now(
     text: body,
     packed,
   });
-  if (answer?.kept) return { ok: true, kept: answer.kept, chat: answer.chat || "" };
+  if (answer?.kept)
+    return { ok: true, kept: answer.kept, chat: answer.chat || "", ...compactOf(answer) };
   return { ok: false, why: notSentWhy({ cause }, target) };
 }
+
+/** `{ compact: true }` from an answer or a record that says its project is in the compact form (decisions.md#compact-takes-messages), else {}. */
+const compactOf = (one) => (one.compact ? { compact: true } : {});
 
 /** The machines a project may be looked for on: none when the private file has a line for it by hand, even a wrong one. */
 const machinesFor = ({ written, machines }, name) =>
@@ -19107,6 +19254,7 @@ export async function sendCommand(
     dropMessage(file, message.id);
     throw error;
   }
+  if (target) noteSentTo(to, now);
   if (target?.kind === "fetch") return waitForFetch(message, { file, now, pause });
   // Its first try may take two minutes, and the command be ended before it
   // is over: the timer is there already.
@@ -19116,9 +19264,15 @@ export async function sendCommand(
   if (!result.ok)
     update(file, (record) => {
       if (record?.sentAt)
-        result = { ok: true, kept: `plans/inbox/${message.id}.md`, chat: record.chat };
+        result = {
+          ...{ ok: true, kept: `plans/inbox/${message.id}.md`, chat: record.chat },
+          ...compactOf(record),
+        };
       else return { ...message, tries: 1, why: result.why };
     });
+  // Every machine refused a name none was ever heard under: no message to it is kept.
+  const unknown = Boolean(result.refused) && !routeOf(to);
+  if (!target && !unknown) noteSentTo(to, now);
   if (result.ok) {
     dropMessage(file, message.id);
     const beside = sent.length
@@ -19127,13 +19281,19 @@ export async function sendCommand(
     const told = sent.length
       ? "; the chat is given each file's path and size, not what it holds"
       : "";
+    const where = result.machine ? ` on the machine ${result.machine}` : "";
+    if (result.compact)
+      return {
+        said: `Sent to ${to}${where}: kept there as ${result.kept}${beside}. ${toCompact(to)}${told}.`,
+        status: 0,
+      };
     return {
-      said: `Sent to ${result.chat || `${to} Assistant`}, that project's assistant chat${result.machine ? ` on the machine ${result.machine}` : ""}: kept there as ${result.kept}${beside}. That project's queue starts that chat with the message as its first prompt, or sends the message to the chat when it is already open${told}.`,
+      said: `Sent to ${result.chat || `${to} Assistant`}, that project's assistant chat${where}: kept there as ${result.kept}${beside}. That project's queue starts that chat with the message as its first prompt, or sends the message to the chat when it is already open${told}.`,
       status: 0,
     };
   }
-  // Every machine refused a name none was ever heard under: said at once, as a misspelt one is.
-  if (result.refused && !routeOf(to)) {
+  // Said at once, as a misspelt one is.
+  if (unknown) {
     dropMessage(file, message.id);
     return {
       said: `${to} is not under projects in ${LOCAL_FILE}, and ${result.why}. The message was not kept.`,
@@ -19148,6 +19308,25 @@ export async function sendCommand(
     said: `Not sent to ${to} yet: ${result.why}. The message is kept here${withFiles} tried again every five minutes. The chat that ran this command tells ${owner()} now, and only this once, that the message waits and why.`,
     status: 0,
   };
+}
+
+/** What becomes of a message a compact project kept, in the words of `plans send` (decisions.md#compact-takes-messages). */
+const toCompact = (to) =>
+  `${to} is in the compact form, which has no assistant chat: the message is given to a chat of that project that is open, or to the next one opened there`;
+
+/**
+ * **The chat that sends to a project is given its answer**
+ * (decisions.md#compact-takes-messages): in the compact form its state says
+ * when it last sent there. A state that cannot be written stops no message.
+ */
+function noteSentTo(to, now) {
+  const id = shellSession();
+  if (!id || proj().form !== "compact") return;
+  try {
+    update(files.state(id), (state) => ({ ...state, sentTo: { ...state?.sentTo, [to]: now } }));
+  } catch {
+    // Not noted: the answer goes to the chat started last.
+  }
 }
 
 /** How lately, in ms, a project asked for its messages for a send to it to wait. */
@@ -19183,8 +19362,10 @@ async function waitForFetch({ id, to }, { file, now, pause }) {
     }
   if (record?.sentAt) {
     dropMessage(file, id);
+    const fetched = `its queue fetched the message at ${hhmm(record.sentAt)} and kept it as plans/inbox/${id}.md`;
+    if (record.compact) return { said: `Sent to ${to}: ${fetched}. ${toCompact(to)}.`, status: 0 };
     return {
-      said: `Sent to ${record.chat}, that project's assistant chat: its queue fetched the message at ${hhmm(record.sentAt)} and kept it as plans/inbox/${id}.md. That project's queue starts that chat with the message as its first prompt, or sends the message to the chat when it is already open.`,
+      said: `Sent to ${record.chat}, that project's assistant chat: ${fetched}. That project's queue starts that chat with the message as its first prompt, or sends the message to the chat when it is already open.`,
       status: 0,
     };
   }
@@ -19291,7 +19472,7 @@ export async function retryMessages({ fetch, now } = {}) {
       if (!record || record.sentAt) return undefined;
       ours = result.ok;
       return result.ok
-        ? { ...kept, sentAt: at, chat: result.chat || "" }
+        ? { ...kept, sentAt: at, chat: result.chat || "", ...compactOf(result) }
         : { ...kept, tries: (kept.tries || 0) + 1, why: result.why };
     });
     if (!ours) continue;
@@ -19346,7 +19527,7 @@ function fetchFailedWhy(result, target) {
  * when the requests ran out before the messages, the id the next fetch begins
  * after, so messages that are never kept hold back none behind them.
  */
-async function fetchFrom(target, { from, after = "", fetch, now }) {
+async function fetchFrom(target, { from, compact, after = "", fetch, now }) {
   const took = new Set();
   const taken = [];
   let why = "";
@@ -19357,7 +19538,7 @@ async function fetchFrom(target, { from, after = "", fetch, now }) {
       const at = now ?? Date.now();
       const result = await fetchWaiting({
         ...{ address: target.at, from, to: target.name, id: messageId(at) },
-        ...{ taken, after, privateKey, fetch, now: at },
+        ...{ taken, after, compact, privateKey, fetch, now: at },
       });
       if (result.status === 204) return ended(why);
       const id = result.status === 200 ? result.headers["x-workflow-id"] : result.id;
@@ -19418,14 +19599,17 @@ function fetchedAt(name) {
  * `[{ name, took, why }]`.
  */
 export async function fetchMessages({ fetch, now, tell = tellMessagesSafely } = {}) {
-  const { name: from, projects } = project(root);
+  const { name: from, form, projects } = project(root);
+  const compact = form === "compact";
   return Promise.all(
     projects
       .filter((target) => target.fetch)
       .map(async (target) => {
         const { name } = target;
         const { after: begin } = fetchedAt(name);
-        const { took, why, after } = await fetchFrom(target, { from, after: begin, fetch, now });
+        const { took, why, after } = await fetchFrom(target, {
+          ...{ from, compact, after: begin, fetch, now },
+        });
         const at = now ?? Date.now();
         const next = after ? { after } : {};
         try {
@@ -19442,19 +19626,34 @@ export async function fetchMessages({ fetch, now, tell = tellMessagesSafely } = 
   );
 }
 
+/**
+ * The fetch's timer fires (decisions.md#messages-fetched): it fetches and arms
+ * the next. **A compact project fetches only while a chat of it is open**
+ * (decisions.md#compact-takes-messages): the list of chats read and none open,
+ * nothing is asked and nothing armed, and the next chat's start arms it.
+ */
+async function fireFetch() {
+  const live = proj().form === "compact" ? liveSessions() : null;
+  if (live && !openMakers(live).length) return;
+  await fetchMessages().catch(() => {});
+  armFetchSafely();
+}
+
 /** **`plans fetch`** (decisions.md#messages-fetched): `fetchMessages` now, a line for each project. */
 export async function fetchCommand(options) {
   ignoreQueueFiles(root);
   const each = await fetchMessages(options);
   armFetchSafely();
+  const told =
+    proj().form === "compact"
+      ? "A chat of this project that is open is given each, or the next one opened here."
+      : "This project's assistant chat is told of each.";
   if (!each.length)
     return `No project under projects in ${LOCAL_FILE} is marked fetch, so this project fetches nowhere.`;
   return each
     .map(({ name, took, why }) => {
       const parts = [
-        took.length
-          ? `Fetched from ${name}: ${took.join(", ")}. This project's assistant chat is told of each.`
-          : "",
+        took.length ? `Fetched from ${name}: ${took.join(", ")}. ${told}` : "",
         why ? `Not fetched from ${name}: ${why}.` : "",
       ].filter(Boolean);
       return parts.join(" ") || `Nothing waits at ${name}.`;
@@ -19465,11 +19664,14 @@ export async function fetchCommand(options) {
 /**
  * **The timer of the fetch** (decisions.md#messages-fetched): `plan-queue.mjs
  * fetch --timer <at>`, as the outbox's is, a minute on, while a project is
- * marked `fetch` and no live timer is armed.
+ * marked `fetch` and no live timer is armed; `anew`, one is armed beside a live
+ * one, at the start of a compact project's chat: the live one may fire before
+ * that chat is listed, and then arms no next (`fireFetch`). Where it does
+ * fetch, it finds this one armed and arms none.
  */
-function armFetch({ now = Date.now() } = {}) {
+function armFetch({ now = Date.now(), anew = false } = {}) {
   if (!project(root).projects.some((one) => one.fetch)) return;
-  if (timerRuns("fetch", readJson(files.fetchTimer()))) return;
+  if (!anew && timerRuns("fetch", readJson(files.fetchTimer()))) return;
   const at = now + FETCH_EVERY;
   writeJson(files.fetchTimer(), { pid: startTimer("fetch", at), at });
 }
@@ -19495,6 +19697,25 @@ export function fetchLines(now = Date.now()) {
           ]
         : [];
     });
+}
+
+/** The listing's line for the messages kept here and not yet given to a chat, in either form (decisions.md#compact-takes-messages). */
+export function inboxLines(now = Date.now()) {
+  const waiting = messagesUntold().flatMap((path) => {
+    try {
+      const { mtimeMs } = statSync(join(root, path));
+      return [`${path}, from ${messageHead(path).sender}, since ${whenWords(mtimeMs, now)}`];
+    } catch {
+      // Gone meanwhile.
+      return [];
+    }
+  });
+  if (!waiting.length) return [];
+  const next =
+    proj().form === "compact"
+      ? "Each is given to a chat of this project that is open, or to the next one opened here."
+      : "The queue gives each to the assistant chat at its next run.";
+  return [`Kept from other projects and not yet given to a chat: ${waiting.join("; ")}. ${next}`];
 }
 
 /**
@@ -19825,10 +20046,12 @@ export async function webhookCommand(
       }
       // A message the assistant chat was not told of is told again, in each
       // project this listener takes messages for: one with no chat open runs
-      // nothing that would.
+      // nothing that would. A compact project's waits for its chats, perhaps for
+      // days (decisions.md#compact-takes-messages), so it is left to them.
       for (const at of new Set([root, ...checkoutsListed()]))
         try {
-          if (!tells.get(at)?.child && messagesUntold(at).length) tellLane(at);
+          if (!tells.get(at)?.child && messagesUntold(at).length && project(at).form !== "compact")
+            tellLane(at);
         } catch {
           // An inbox that cannot be read is read at the next minute.
         }
@@ -21349,13 +21572,14 @@ function chatHere(rest) {
 
 /**
  * **A message taken from a checkout on this machine**, its JSON answer on
- * stdout, and the assistant chat told of it by a process of its own; `--tell`
- * tells it alone, and `--give` gives another project what waits here for it
+ * stdout, and the chat told of it by a process of its own; `--tell` tells it
+ * alone, with `--chat <id>` once that chat is listed, and `--give` gives another project what waits here for it
  * (`giveThere`). None is a command a person types.
  */
 function messageCommand(rest) {
   if (rest[0] === "--tell") {
-    tellMessagesSafely({ live: liveSessions() });
+    if (rest[1] === "--chat" && rest[2]) tellOnceListed(rest[2]);
+    else tellMessagesSafely({ live: liveSessions() });
     return undefined;
   }
   if (rest[0] === "--give") {
@@ -21378,20 +21602,18 @@ function messageCommand(rest) {
   const pack = packed ? unpackMessage(raw) : { text: raw.toString("utf8") };
   const fault = !proj().found
     ? `no ${PROJECT_FILE} there`
-    : proj().form === "compact"
-      ? "that project is in the compact form, which has no assistant chat"
-      : !from ||
-          !(packed ? FILES_ID : MESSAGE_ID).test(id) ||
-          rest.indexOf("--from") < 0 ||
-          rest.indexOf("--id") < 0
-        ? "no sender or no id"
-        : !pack
-          ? "the files do not add up"
-          : !pack.text.trim()
-            ? "no message"
-            : (packed ? Buffer.byteLength(pack.text) : raw.length) > MESSAGE_LIMIT
-              ? `over ${MESSAGE_LIMIT} bytes`
-              : "";
+    : !from ||
+        !(packed ? FILES_ID : MESSAGE_ID).test(id) ||
+        rest.indexOf("--from") < 0 ||
+        rest.indexOf("--id") < 0
+      ? "no sender or no id"
+      : !pack
+        ? "the files do not add up"
+        : !pack.text.trim()
+          ? "no message"
+          : (packed ? Buffer.byteLength(pack.text) : raw.length) > MESSAGE_LIMIT
+            ? `over ${MESSAGE_LIMIT} bytes`
+            : "";
   if (fault) return { said: JSON.stringify({ error: fault }), status: 1 };
   // Answered before the chat is told: a tell that fails never loses the answer.
   say(JSON.stringify(takeMessage({ from, id, ...pack, machine: by })));
@@ -21903,16 +22125,13 @@ const COMMANDS = [
         .finally(() => armSendSafely()),
     run: (rest) => sendCommand(rest),
   },
-  // decisions.md#messages-fetched; its timer fetches every minute.
+  // decisions.md#messages-fetched; its timer fetches every minute, in a compact project while a chat of it is open.
   {
     word: "fetch",
     usage:
       "plans fetch          fetch now the messages waiting for this project at each project its private file marks fetch, without waiting for the next minute's look",
     options: {},
-    fire: () =>
-      fetchMessages()
-        .catch(() => {})
-        .finally(() => armFetchSafely()),
+    fire: fireFetch,
     run: ({ positionals }) =>
       positionals.length ? refuse("plans fetch takes no argument.") : fetchCommand(),
   },

@@ -1,7 +1,18 @@
 # Linking projects and machines
 
-The assistant reads this whole before it links two projects or approves
-a machine, on `<the owner>`'s word.
+The assistant, or the maker in a compact project, reads this whole
+before it links two projects or approves a machine, on `<the owner>`'s
+word.
+
+**A compact project** (`form: compact`) is linked by the same steps,
+its maker's chat standing wherever this file says the assistant chat.
+A message for it is given to a chat of the project that is open: the
+one that last sent a message to the project now writing, else the one
+started last. With none open it waits in `plans/inbox/`, no chat is
+opened for it, and the next chat opened there is given it. A compact
+project whose line for another is marked `fetch` asks there only while
+a chat of it is open, and at `plans fetch`; until it asks, a message
+for it waits at its sender, whose `plans` says so.
 
 **Linking two projects**, so that each takes the other's messages. A
 queue takes messages from other machines at its machine's webhook, one

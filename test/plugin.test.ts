@@ -1380,6 +1380,12 @@ describe("a line two files hold alike", () => {
       '"What reaches you from GitHub"',
     ],
     [
+      "## A message from another project",
+      ["agents/maker.md"],
+      "plan-queue.mjs",
+      '"A message from another project"',
+    ],
+    [
       "plans/decisions-taken.md",
       [assistant, after],
       "plan-queue.mjs",

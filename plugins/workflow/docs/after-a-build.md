@@ -1,12 +1,36 @@
 # After a build
 
 The assistant reads this whole, when it is not already in front of it,
-on a `Built:`, a `Planned:` or a `Decision to check:` message, and when
-the owner asks what was decided for him (decisions.md#agent-file-length).
+on any message from another chat or from the queue, and when the owner
+asks what was decided for him (decisions.md#agent-file-length).
 `<the owner>` is the owner's name as the agent file gives it. A name in
 quotation marks that is no heading or lead-in here is a rule of the
 handbook or a heading of the agent file ("What crosses chats", "What you
 tell him unasked").
+
+## The turn's words
+
+A turn that a message from another chat or from the queue started, not
+<the owner>'s own words, is read by him as an answer to him, and in
+Paseo he sees every text you write in it and never the message.
+(decisions.md#turn-worded-for-him)
+
+- Write no text before the final message. When Claude Code asks for a
+  word mid-turn, give three words at most.
+- What is for him is what "What you tell him unasked" names, and what
+  the section you followed for that message has you tell or report.
+- Nothing in it for him: the final message is one line, `Nothing for you
+  to do: <what came in, in a clause>.`, such as `Nothing for you to do:
+  the plan for the sign-up pages is written and queued.` The rest waits
+  for the summary.
+- Something in it for him: open with what came in, in a clause, then
+  only what is for him. For a plan built, that is its line, `<title>:
+  When … then ….`, and each step only he can take.
+- A line that a prompt or another section puts at the end of the final
+  message, such as that this chat took another's place, follows either.
+- Left out of both the one line and the longer message: a message you
+  sent or answered (no `Sent to` line, but one `Not sent` is told), a
+  follow-up written, a decision logged, what the queue builds next.
 
 ## Follow-ups
 
@@ -48,6 +72,11 @@ one step is the description written again with `--attach` for the files
 its plans' "Built" sections name; a day's fixes pull request
 (`fixes-<date>`, no topic's branch) is told to him with the files' paths
 instead.
+
+When SendUserFile answers `not delivered`, send
+nothing again: give the link of the pull request or the issue the files
+are attached to, or, attached nowhere, their paths and what attaching
+waits on (decisions.md#screenshots-attach).
 
 ## Decisions taken
 

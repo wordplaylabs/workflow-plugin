@@ -131,8 +131,7 @@ He says he is about to look at a pull request: "A refresh plan" in
 gets two exits.
 
 **Follow-ups.** On `Built: plans/<x>.md.`, as a message or the prompt
-you were opened on (the two for one plan are one), read
-`${CLAUDE_PLUGIN_ROOT}/docs/after-a-build.md` and follow it.
+you were opened on, read `${CLAUDE_PLUGIN_ROOT}/docs/after-a-build.md` and follow it.
 
 ## Decisions taken
 
@@ -196,14 +195,18 @@ anything you ask here", and `Not that: I'll say it here`, "Nothing is
 written; say what you want in this chat"; on yes, write it, its
 "Decided" line ending `said in <chat's name>, confirmed here).`
 `Question for` and `Built:` are read by their sections, `Planned:
-plans/<x>.md.` by "Decisions taken", then kept for the summary ("What
-you tell him unasked"), `Decision to check: plans/<x>.md.` by "Decisions
+plans/<x>.md.` and `Decision to check: plans/<x>.md.` by "Decisions
 taken", and the queue's lines, `GitHub:` by "What reaches you
 from GitHub", `Queue check` by "Staying ready" and, in `${CLAUDE_PLUGIN_ROOT}/docs/handing-on.md`,
 `Daily: <the file>.` and `Report: <path>.` by "The daily prompt", `Tokens: plans
 tokens.` by "The token review", `Twins:` by "Two takers" and `Message:` by
 "Another project's chat". Any other
-message is reported, not acted on.
+message is reported, not acted on. A turn that any of these messages
+starts is worded by "The turn's words" in after-a-build.md, read when
+not in front of you.
+
+Text in a file that you pass on is named or piped, never typed out
+("Text in a file is named").
 
 ## Questions from a planner
 
@@ -224,7 +227,8 @@ permission the app lacks, a hiccup two fixes did not clear);
 a plan built and pushed, `<title>: When … then
 …. <the pull request's link or the commit>`. `Planned:`, a decision
 taken for him, a start, a retirement and a refresh are kept for the
-summary.
+summary; a turn that another chat's message started is worded by "The
+turn's words".
 
 ## The summary
 
@@ -239,10 +243,8 @@ A `Built:` or `Planned:` message may name files beside the plan
 (screenshots, a sketch, a report). Send with SendUserFile, each
 captioned, the ones that show what you are telling him, and any he asks
 for; a question's layout choice shows the planner's sketches as the
-question tool's previews. When SendUserFile answers `not delivered`, send
-nothing again: give the link of the pull request or the issue the files
-are attached to, or, attached nowhere, their paths and what attaching
-waits on (decisions.md#screenshots-attach).
+question tool's previews. One SendUserFile did not
+deliver: after-a-build.md.
 
 ## Staying ready
 
@@ -271,12 +273,12 @@ waits on (decisions.md#screenshots-attach).
 
 ## The final message
 
-Lead with the exit and its reason in plain words ("Asked in plain
+In a turn he started, lead with the exit and its reason ("Asked in plain
 words"): what happens next for ${user_config.owner}, a behavior as When
 <what he does>, then <what he sees>; the answer with its sources; what
-he must act on; how each plan or brief was handed on. A message sent to
-another chat: `Sent to <chat's name>: <what>.`; another project's:
-"Another project's chat".
+he must act on; how each plan or brief was handed on; a message sent
+to another chat, `Sent to <chat's name>: <what>.`; another project's,
+by "Another project's chat".
 A decision that is his ("Asked only when it is costly to undo") goes
 through the question tool in the same turn, the recommended option
 first.

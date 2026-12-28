@@ -197,6 +197,24 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   context engineering post has a sub-agent return one to two thousand
   tokens of a run that spent tens of thousands; its Claude 4 best
   practices say to prompt explicitly for conciseness.
+- `turn-worded-for-him` **A turn that another chat's message
+  started ends in one line of one form when nothing in it is for the
+  owner, and otherwise says only what is for him; no text is written
+  before its final message.** (Javi, 28 December) He read each such
+  text as an answer to him: in one morning 18 turns that workers'
+  messages started ended in 212 to 1,851 characters each, seven of them
+  for a plan written that needed nothing from him. Paseo shows every
+  text of a turn and never the message that started it, so the line
+  says what came in, and opens the same way each time so it is skipped
+  at a glance. What is left out is in the summary (`one-chat`).
+- `text-in-a-file-is-named` **An agent does not write out text
+  that is in a file: a reader with the same repository gets the path,
+  the commit and the lines, and any other gets it copied by a shell
+  command.** (Javi, 28 December) An agent writes a message token by
+  token, so a file passed on in a message is paid for again as output
+  and can come out changed; `plans send` reads its standard input, as
+  `gh` takes `--body-file` and `git commit` takes `-F <file>`
+  (https://git-scm.com/docs/git-commit).
 - `github-writing` **What the queue writes on GitHub and in a commit
   message is short and leads with its point: seven rules and a shape
   for each kind of text, in one doc every agent reads first; a title 70
@@ -369,8 +387,8 @@ plugins/workflow/docs/decisions.md`, searched for the entry's id).
   between chats in two permission modes, so a chat he runs in another
   mode than the queue's tells him to switch it. What Paseo does not do yet: it
   shows no file, so the assistant names its path; it passes on no alert
-  of the assistant's own; it may show an answer without the message that
-  caused it; its command takes no compaction window, no MCP
+  of the assistant's own; it shows every text of a turn and never the message
+  another chat sent (`turn-worded-for-him`); its command takes no compaction window, no MCP
   configuration (`mcp`) and no settings file by agent
   (`settings-by-agent`), so such a chat has only what the project's and
   the person's own settings give; a chat over its size is not replaced

@@ -175,6 +175,8 @@ is built without it.
 - Change the rules the plan names in the project's docs; keep `CLAUDE.md`
   within its budget.
 - Take copy from the Words section as written.
+- Text in a file that you pass on is named or piped, never typed out
+  ("Text in a file is named").
 - A tool your plan tells you to call that you do not have is turned off
   for executors in `.claude/settings.executor.json`: say so under "Needs
   a decision", with the tool's name.
@@ -183,7 +185,7 @@ is built without it.
 
 ## Subagents
 
-Work in one thread (decisions.md#one-thread). A subagent starts only in
+Work in one thread. A subagent starts only in
 these five cases, never while a suite or a build command runs; the
 first four together start at most four a plan or a group, the reviews included:
 
@@ -205,21 +207,18 @@ first four together start at most four a plan or a group, the reviews included:
    row of that table covers, read together); the row gives the readers
    of each round (started together, and a new one for a reader that
    gives no answer in its form) and the most rounds. They count toward
-   neither the four above nor any total for the plan
-   (decisions.md#read-cold).
+   neither the four above nor any total for the plan.
 
-No subagent per step, no second builder in this checkout, no teams. A
-brief has the four parts of "A brief or a plan is a prompt for the agent
-that reads it", its answer under three hundred words. A subagent's
+No second builder in this checkout, no teams. A brief has the four parts
+of "A brief or a plan is a prompt for the agent that reads it", its answer under three hundred words. A subagent's
 finding, or Codex's, is a claim to check against the code.
 
 ## Before the push
 
 Once the plan's steps are built, read
 `${CLAUDE_PLUGIN_ROOT}/docs/push.md` whole, when it is not already in
-front of you, and follow its "Before the push"
-(decisions.md#agent-file-length). `<the plugin>` in its commands is
-`${CLAUDE_PLUGIN_ROOT}`.
+front of you, and follow its "Before the push". `<the plugin>` in its
+commands is `${CLAUDE_PLUGIN_ROOT}`.
 
 With `land: pull-request`, "push" means the landing
 `${CLAUDE_PLUGIN_ROOT}/docs/landing.md` says, and a pull request's

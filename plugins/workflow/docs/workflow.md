@@ -91,8 +91,24 @@ line for the "Done when" lines that hold, with the commands run and
 their counts, one line per line that does not hold or was checked
 another way, the deviations, the decisions taken for the owner, "Needs
 a decision", the Codex paragraph
-and the Usage line, and nothing the plan already says.
-(decisions.md#report-is-short)
+and the Usage line, and nothing the plan already says. A turn of the
+assistant's that another chat's message started tells the owner only
+what is for him, and is one line when nothing is ("The turn's words" in
+after-a-build.md).
+(decisions.md#report-is-short, decisions.md#turn-worded-for-him)
+
+**Text in a file is named, not written out again.** An agent that
+passes on text a file holds, to another chat or to a person, does not
+type it out: every character an agent writes is paid for as output, and
+a copy can differ from the file. A reader with the same repository,
+who can open the file there, gets the path, the lines and, when the
+version meant is not the branch's latest, the commit. Any other reader
+gets the text copied by a shell command: `plans send <Project> < <path>`,
+`sed -n '<from>,<to>p' <path> | plans send <Project>` for a part, `test
+-r <path> && { echo "<what it is>"; cat <path>; } | plans send <Project>`
+with a line of the agent's own first, `gh`'s `--body-file <path>` on
+GitHub. A file `git status` shows changed is copied as the branch has it,
+`git show origin/<branch>:<path>` in place of the file. (decisions.md#text-in-a-file-is-named)
 
 **A brief or a plan is a prompt for the agent that reads it**, and is
 written as one. Four parts, in this order, under these headings: *What

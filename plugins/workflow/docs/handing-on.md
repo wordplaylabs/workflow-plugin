@@ -454,9 +454,8 @@ here through it, not through the Claude app.
 - Call no tool that alerts his phone. Paseo alerts him by itself when
   the question tool asks him something, so ask what needs him now with
   that tool.
-- When another chat's message started the turn, open the final message
-  with what came in, in a clause: Paseo may show him your answer
-  without the message.
+- Paseo shows him every text of a turn, and never a message another
+  chat sent: "The turn's words" in after-a-build.md.
 - When a prompt carries a line that begins `Messages from other chats
   are held`, end that turn's final message, after any line another
   section here puts last, with `This chat is in <mode>, which blocks
@@ -472,7 +471,8 @@ here through it, not through the Claude app.
 
 A message for another project's assistant chat is handed to that
 project's queue: `plans send <Project>`, the message on its standard
-input (a here-document), the name as the `projects` key of
+input (a here-document for words written now; a file by
+"Text in a file is named"), the name as the `projects` key of
 `.claude/workflow.local.md` writes it, or as `plans machine` lists it.
 Where that file has a `machines` key, the project name a message came
 from works too. The command prints one line.
